@@ -1,0 +1,1104 @@
+use super::*;
+
+impl Editor {
+    pub(super) fn anchor_offset(&self) -> usize {
+        self.session
+            .mark_offset(self.anchor)
+            .expect("anchor mark 不被外部移除")
+    }
+
+    /// 当前选区（文档坐标，`start <= caret/anchor` 的正规化区间）。坍缩时返回 None。
+    pub fn selection(&self) -> Option<Range> {
+        let (c, a) = (self.caret(), self.anchor_offset());
+        if c == a {
+            None
+        } else {
+            Some(Range::new(c.min(a), c.max(a)))
+        }
+    }
+
+    /// 点击/视觉移动落点：移动光标并坍缩选区。非法偏移（越界/非字符边界）拒绝并返回 false。
+    pub fn set_caret(&mut self, offset: usize) -> bool {
+        self.set_marks(offset, offset)
+    }
+
+    /// 同时重置 caret（Bias::Right）与 anchor（Bias::Left）。同一偏移两次 create
+    /// 校验一致、同成同败，无半截状态；任一失败则旧标记原样保留。
+    pub(super) fn set_marks(&mut self, caret: usize, anchor: usize) -> bool {
+        match (
+            self.session.create_mark(caret, Bias::Right),
+            self.session.create_mark(anchor, Bias::Left),
+        ) {
+            (Ok(c), Ok(a)) => {
+                self.session.remove_mark(self.caret);
+                self.session.remove_mark(self.anchor);
+                self.caret = c;
+                self.anchor = a;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// 扩选落点（Shift+方向/拖选/Shift+点击）：仅移动 caret，anchor 不动。
+    pub fn set_caret_extend(&mut self, offset: usize) -> bool {
+        match self.session.create_mark(offset, Bias::Right) {
+            Ok(new) => {
+                self.session.remove_mark(self.caret);
+                self.caret = new;
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// 双击选词：选中 `offset` 处字符所属类别（词 / 空白 / 标点）的连续串。
+    /// 换行是硬边界（空白串不跨行）；游标落在行尾换行处时按前一字符取词。
+    /// 返回 false = 空文档 / 空行 / 无内容可选。
+    pub fn select_word_at(&mut self, offset: usize) -> bool {
+        let Some(text) = self.full_text() else {
+            return false;
+        };
+        let Some((start, end)) = word_run(&text, offset) else {
+            return false;
+        };
+        self.set_marks(end, start)
+    }
+
+    /// 三击选行：选中 `offset` 所在行（不含行尾换行）；空行无可选内容。
+    pub fn select_line_at(&mut self, offset: usize) -> bool {
+        let r = self.line_bounds(offset);
+        if r.start == r.end {
+            return false;
+        }
+        self.set_marks(r.end, r.start)
+    }
+
+    /// 全文文本（词边界扫描用）；空文档返回空串。
+    pub(super) fn full_text(&self) -> Option<String> {
+        self.session
+            .text_slice(Range::new(0, self.session.text_len()))
+    }
+
+    /// 单字节文本（CRLF 判定的 1 字节比较）；越界返回 None。
+    pub(super) fn byte_at(&self, i: usize) -> Option<u8> {
+        self.session
+            .text_slice(Range::new(i, i + 1))
+            .and_then(|s| s.as_bytes().first().copied())
+    }
+
+    /// 读取指定字节偏移处的单个字符；越界返回 None。
+    pub(super) fn char_at(&self, byte: usize) -> Option<char> {
+        let text = self.session.text_slice(Range::new(byte, byte + 1))?;
+        text.chars().next()
+    }
+
+    pub(super) fn is_open_bracket(c: char) -> bool {
+        matches!(c, '(' | '[' | '{' | '"' | '\'')
+    }
+
+    pub(super) fn is_close_bracket(c: char) -> bool {
+        matches!(c, ')' | ']' | '}' | '"' | '\'')
+    }
+
+    pub(super) fn matching_close(open: char) -> Option<char> {
+        match open {
+            '(' => Some(')'),
+            '[' => Some(']'),
+            '{' => Some('}'),
+            '"' => Some('"'),
+            '\'' => Some('\''),
+            _ => None,
+        }
+    }
+    /// 光标纯移动：同时坍缩选区（anchor 追齐 caret），不产脏块。
+    pub(super) fn collapse_to(&mut self, offset: usize) -> Vec<BlockId> {
+        self.set_caret(offset);
+        Vec::new()
+    }
+
+    /// 扩选移动：仅动 caret，不产脏块。
+    pub(super) fn extend_to(&mut self, offset: usize) -> Vec<BlockId> {
+        self.set_caret_extend(offset);
+        Vec::new()
+    }
+
+    /// 按词移动/扩选：目标与当前位置相同（文首向左/文末向右）视为无效果。
+    pub(super) fn word_move(
+        &mut self,
+        c: usize,
+        forward: bool,
+        extend: bool,
+    ) -> Option<Vec<BlockId>> {
+        let text = self.full_text()?;
+        let target = if forward {
+            word_right(&text, c)
+        } else {
+            word_left(&text, c)
+        };
+        if target == c {
+            return None;
+        }
+        Some(if extend {
+            self.extend_to(target)
+        } else {
+            self.collapse_to(target)
+        })
+    }
+
+    /// 先坍缩光标再返回脏块（替换/删除/撤销共用）。
+    pub(super) fn collapse_and_return(
+        &mut self,
+        dirty: Vec<BlockId>,
+        offset: usize,
+    ) -> Vec<BlockId> {
+        self.set_caret(offset);
+        dirty
+    }
+    /// 光标所在行的字节区间（不含行尾换行；CRLF 的 `\r` 一并剥除）。
+    pub(super) fn line_bounds(&self, offset: usize) -> Range {
+        let len = self.session.text_len();
+        let text = self
+            .session
+            .text_slice(Range::new(0, len))
+            .unwrap_or_default();
+        let starts = line_starts(&text);
+        let i = line_index(&starts, offset);
+        let mut end = starts.get(i + 1).map(|&s| s - 1).unwrap_or(len);
+        // 行尾 `\n` 前还挂着 `\r` 时再剥一字节：行内容不含 `\r`，list_marker/缩进
+        // 与选中语义才不会把 CRLF 的 `\r` 当成正文
+        if end > starts[i] && text.as_bytes().get(end - 1) == Some(&b'\r') {
+            end -= 1;
+        }
+        Range::new(starts[i], end)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 造带选区的编辑器：anchor 定锚、caret 扩选到 caret。
+    fn sel_ed(text: &str, anchor: usize, caret: usize) -> Editor {
+        let mut e = Editor::new(text);
+        assert!(e.set_caret(anchor));
+        assert!(e.set_caret_extend(caret));
+        e
+    }
+
+    fn ed(text: &str, caret: usize) -> Editor {
+        let mut e = Editor::new(text);
+        assert!(e.set_caret(caret));
+        e
+    }
+
+    /// DEF-T05-001：打开含 `[TOC]` 的文档不得被改写成生成目录——
+    /// 源码模式必须能看到原始标记，且加载不产生脏标/撤销步。
+    #[test]
+    fn toc_marker_is_preserved_verbatim_on_load() {
+        let src = "[TOC]\n\n# Hello\n\n# World";
+        let mut e = Editor::new(src);
+        assert_eq!(e.session().serialize(), src, "加载不得改写文档字节");
+        assert!(e.session().serialize().contains("[TOC]"));
+        assert!(!e.is_dirty(), "加载期的隐式改写不得置脏");
+        assert_eq!(e.session().undo_depth(), 0, "不得产生撤销步");
+        assert_eq!(e.apply(Intent::Undo), None);
+    }
+
+    /// 编辑与标题增删也不得把 `[TOC]` 替换成生成内容（不写回文档）。
+    #[test]
+    fn toc_marker_survives_edits() {
+        let mut e = ed("[TOC]\n\n# Hello\n", 0);
+        e.apply(Intent::InsertText("# Second\n\n".into()));
+        assert!(e.session().serialize().contains("[TOC]"));
+        assert!(!e.session().serialize().contains("- [Hello]"));
+    }
+
+    // ---- CRLF 编辑一致性（阶段 2 源码真值：不引入隐式规范化）----
+
+    #[test]
+    fn newline_uses_crlf_in_crlf_document() {
+        // 行尾回车：沿用文档 CRLF，不在 `\r` 前插入 LF 造出空行或混合换行
+        let mut e = ed("a\r\nb", 1); // a 之后、`\r` 之前（视觉行尾）
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "a\r\n\r\nb");
+        // 下一行行首回车同样给出 CRLF
+        let mut e = ed("a\r\nb", 3);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "a\r\n\r\nb");
+    }
+
+    #[test]
+    fn newline_keeps_lf_in_lf_document() {
+        let mut e = ed("a\nb", 1);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "a\n\nb");
+    }
+
+    #[test]
+    fn newline_replaces_selection_with_document_line_ending() {
+        let mut e = ed("a\r\nb", 0);
+        e.apply(Intent::SelectRight).unwrap(); // 选中 "a"
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "\r\n\r\nb");
+    }
+
+    #[test]
+    fn newline_continues_crlf_list() {
+        let mut e = ed("- a", 3);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "- a\n- "); // LF 文档照旧
+        let mut e = ed("- a\r\n", 3);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "- a\r\n- \r\n");
+    }
+
+    #[test]
+    fn backspace_at_crlf_line_start_removes_whole_break() {
+        // 行首退格必须吃掉整个 `\r\n`，否则留下孤立 `\r`
+        let mut e = ed("a\r\nb", 3);
+        e.apply(Intent::DeleteBackward).unwrap();
+        assert_eq!(e.session().serialize(), "ab");
+    }
+
+    #[test]
+    fn delete_forward_at_crlf_removes_whole_break() {
+        let mut e = ed("a\r\nb", 1);
+        e.apply(Intent::DeleteForward).unwrap();
+        assert_eq!(e.session().serialize(), "ab");
+    }
+
+    #[test]
+    fn line_bounds_excludes_crlf() {
+        // 行内容不含 `\r`：三击选行只含正文
+        let mut e = ed("ab\r\ncd", 0);
+        assert!(e.select_line_at(0));
+        assert_eq!(
+            e.session().text_slice(Range::new(0, 2)).as_deref(),
+            Some("ab")
+        );
+        assert_eq!(e.selection(), Some(Range::new(0, 2)));
+    }
+
+    #[test]
+    fn insert_moves_caret_after_text() {
+        let mut e = Editor::new("ab");
+        assert!(e.apply(Intent::InsertText("中".into())).is_some());
+        assert_eq!(e.session().serialize(), "中ab");
+        assert_eq!(e.caret(), 3);
+    }
+
+    #[test]
+    fn backspace_deletes_one_grapheme() {
+        let mut e = ed("a中b", 4); // 「中」= 3 字节，光标在其后
+        e.apply(Intent::DeleteBackward).unwrap();
+        assert_eq!(e.session().serialize(), "ab");
+        assert_eq!(e.caret(), 1);
+    }
+
+    #[test]
+    fn backspace_at_doc_start_is_noop() {
+        let mut e = Editor::new("ab");
+        assert_eq!(e.apply(Intent::DeleteBackward), None);
+        assert_eq!(e.session().serialize(), "ab");
+    }
+
+    #[test]
+    fn delete_forward_at_end_is_noop() {
+        let mut e = ed("ab", 2);
+        assert_eq!(e.apply(Intent::DeleteForward), None);
+    }
+
+    #[test]
+    fn delete_forward_removes_grapheme_caret_stays() {
+        let mut e = ed("a中b", 1);
+        e.apply(Intent::DeleteForward).unwrap();
+        assert_eq!(e.session().serialize(), "ab");
+        assert_eq!(e.caret(), 1);
+    }
+
+    #[test]
+    fn newline_splits_and_returns_dirty() {
+        let mut e = ed("ab", 1);
+        let dirty = e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "a\nb");
+        assert!(!dirty.is_empty());
+        assert_eq!(e.caret(), 2);
+    }
+
+    #[test]
+    fn move_left_right_crosses_multibyte() {
+        let mut e = ed("中a", 0);
+        e.apply(Intent::MoveRight).unwrap();
+        assert_eq!(e.caret(), 3);
+        e.apply(Intent::MoveRight).unwrap();
+        assert_eq!(e.caret(), 4);
+        assert_eq!(e.apply(Intent::MoveRight), None); // 文末
+        e.apply(Intent::MoveLeft).unwrap();
+        assert_eq!(e.caret(), 3);
+    }
+
+    #[test]
+    fn move_doc_bounds() {
+        let mut e = ed("ab\ncd", 2);
+        e.apply(Intent::MoveDocEnd).unwrap();
+        assert_eq!(e.caret(), 5);
+        e.apply(Intent::MoveDocStart).unwrap();
+        assert_eq!(e.caret(), 0);
+    }
+
+    #[test]
+    fn undo_redo_roundtrip_and_caret() {
+        let mut e = Editor::new("ab");
+        e.apply(Intent::InsertText("x".into())).unwrap();
+        assert_eq!(e.session().serialize(), "xab");
+        e.apply(Intent::Undo).unwrap();
+        assert_eq!(e.session().serialize(), "ab");
+        assert_eq!(e.caret(), 0); // 插入被撤销，光标坍缩回插入点
+        e.apply(Intent::Redo).unwrap();
+        assert_eq!(e.session().serialize(), "xab");
+    }
+
+    #[test]
+    fn undo_empty_stack_is_none() {
+        let mut e = Editor::new("ab");
+        assert_eq!(e.apply(Intent::Undo), None);
+    }
+
+    /// 输入保真审计：键击、换行、粘贴、选区替换、IME、光标移动交错后，
+    /// 全部撤销必须逐字节回到初始值，全部重做必须回到终态。
+    #[test]
+    fn mixed_edit_sequence_is_fully_reversible() {
+        let initial = "# 标题\r\n\r\n第一段 alpha beta\r\n\r\n- 项目一\r\n- 项目二\r\n";
+        let mut e = Editor::new(initial);
+        assert!(e.set_caret(initial.len()));
+
+        e.apply(Intent::InsertText("\r\n尾部".into())).unwrap();
+        e.apply(Intent::MoveDocStart).unwrap();
+        e.apply(Intent::SelectWordRight).unwrap();
+        e.apply(Intent::InsertText("替换".into())).unwrap();
+        e.apply(Intent::Newline).unwrap();
+        e.apply(Intent::InsertText("新行 a".into())).unwrap();
+        e.apply(Intent::MoveDocEnd).unwrap();
+        e.apply(Intent::InsertText(" 粘贴\t中文".into())).unwrap();
+        e.set_preedit("zhong".into(), Some((0, 5)));
+        e.commit_ime("中".into());
+        e.apply(Intent::MoveLeft).unwrap();
+        e.apply(Intent::DeleteBackward).unwrap();
+
+        let end = e.session().serialize();
+        assert_ne!(end, initial, "序列必须真的改变文档");
+        let mut undone = 0;
+        while e.apply(Intent::Undo).is_some() {
+            undone += 1;
+            assert!(undone <= 1000, "撤销不得无限循环");
+            assert!(e.caret() <= e.session().text_len());
+        }
+        assert_eq!(e.session().serialize(), initial, "全撤销逐字节回初始");
+
+        let mut redone = 0;
+        while e.apply(Intent::Redo).is_some() {
+            redone += 1;
+            assert!(redone <= 1000, "重做不得无限循环");
+            assert!(e.caret() <= e.session().text_len());
+        }
+        assert_eq!(e.session().serialize(), end, "全重做逐字节回终态");
+    }
+
+    #[test]
+    fn set_caret_rejects_non_boundary() {
+        let mut e = Editor::new("中");
+        assert!(!e.set_caret(1)); // 「中」内部
+        assert!(!e.set_caret(4)); // 越界
+        assert_eq!(e.caret(), 0); // 原光标不动
+    }
+
+    #[test]
+    fn preedit_blocks_delete_backward() {
+        let mut e = ed("hello", 5);
+        e.preedit = Some(Preedit {
+            text: "ime".into(),
+            cursor: None,
+        });
+        assert_eq!(e.apply(Intent::DeleteBackward), None);
+        assert_eq!(e.session().serialize(), "hello");
+    }
+
+    #[test]
+    fn preedit_blocks_insert_text_no_autopair() {
+        let mut e = Editor::new("");
+        e.preedit = Some(Preedit {
+            text: "ime".into(),
+            cursor: None,
+        });
+        assert_eq!(e.apply(Intent::InsertText("(".into())), None);
+        assert_eq!(e.session().serialize(), "");
+    }
+
+    #[test]
+    fn preedit_blocks_insert_text_no_modification() {
+        let mut e = Editor::new("");
+        e.preedit = Some(Preedit {
+            text: "ime".into(),
+            cursor: None,
+        });
+        assert_eq!(e.apply(Intent::InsertText("hello".into())), None);
+        assert_eq!(e.session().serialize(), "");
+    }
+
+    #[test]
+    fn preedit_blocks_intents_until_commit() {
+        let mut e = Editor::new("ab");
+        e.set_preedit("zhong".into(), Some((0, 5)));
+        assert_eq!(e.apply(Intent::InsertText("x".into())), None); // 组合期忽略
+        assert_eq!(e.apply(Intent::Newline), None);
+        assert!(e.preedit().is_some()); // preedit 不被意图清掉
+        e.commit_ime("中".into());
+        assert!(e.preedit().is_none());
+        assert_eq!(e.session().serialize(), "中ab");
+        assert_eq!(e.caret(), 3);
+    }
+
+    #[test]
+    fn empty_preedit_clears_state() {
+        let mut e = Editor::new("ab");
+        e.set_preedit("z".into(), None);
+        e.set_preedit(String::new(), None);
+        assert!(e.preedit().is_none());
+    }
+
+    #[test]
+    fn serialize_never_contains_preedit() {
+        // 不变量：preedit 是纯视图态，序列化产物恒无痕迹
+        let mut e = Editor::new("ab");
+        e.set_preedit("zhong".into(), None);
+        assert_eq!(e.session().serialize(), "ab");
+    }
+
+    // ---- 选区（切片 3）：anchor(Bias::Left) 与 caret(Bias::Right) 构成选区 ----
+    // 偏移逐字节手工核算：「a中b」a=[0,1) 中=[1,4) b=[4,5) 全长 5
+
+    #[test]
+    fn selection_collapsed_initially() {
+        let e = Editor::new("ab");
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn select_right_extends_over_grapheme() {
+        let mut e = Editor::new("a中b");
+        e.apply(Intent::SelectRight).unwrap();
+        assert_eq!(e.selection(), Some(Range::new(0, 1)));
+        e.apply(Intent::SelectRight).unwrap(); // 跨过「中」：1 → 4
+        assert_eq!(e.selection(), Some(Range::new(0, 4)));
+        assert_eq!(e.caret(), 4);
+    }
+
+    #[test]
+    fn select_left_extends_backward() {
+        let mut e = ed("a中b", 5);
+        e.apply(Intent::SelectLeft).unwrap();
+        assert_eq!(e.selection(), Some(Range::new(4, 5)));
+        e.apply(Intent::SelectLeft).unwrap(); // 4 → 1（跨过「中」）
+        assert_eq!(e.selection(), Some(Range::new(1, 5)));
+        assert_eq!(e.caret(), 1);
+    }
+
+    #[test]
+    fn select_shrinks_then_collapses_on_reverse() {
+        let mut e = Editor::new("abcd");
+        e.apply(Intent::SelectRight).unwrap();
+        e.apply(Intent::SelectRight).unwrap();
+        assert_eq!(e.selection(), Some(Range::new(0, 2)));
+        e.apply(Intent::SelectLeft).unwrap(); // 反向收缩 caret 2 → 1
+        assert_eq!(e.selection(), Some(Range::new(0, 1)));
+        e.apply(Intent::SelectLeft).unwrap(); // caret 与 anchor 重合于 0：坍缩
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn select_at_bounds_is_noop() {
+        let mut e = Editor::new("ab");
+        assert_eq!(e.apply(Intent::SelectLeft), None); // 文首
+        let mut e = ed("ab", 2);
+        assert_eq!(e.apply(Intent::SelectRight), None); // 文末
+    }
+
+    #[test]
+    fn insert_replaces_selection() {
+        let mut e = ed("a中b", 1);
+        e.apply(Intent::SelectRight).unwrap(); // 选中「中」[1,4)
+        e.apply(Intent::InsertText("X".into())).unwrap();
+        assert_eq!(e.session().serialize(), "aXb");
+        assert_eq!(e.caret(), 2); // X=[1,2)，光标停在插入物之后
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn replace_selection_is_single_undo_step() {
+        let mut e = ed("a中b", 1);
+        e.apply(Intent::SelectRight).unwrap();
+        e.apply(Intent::InsertText("X".into())).unwrap();
+        e.apply(Intent::Undo).unwrap();
+        assert_eq!(e.session().serialize(), "a中b"); // 一次撤销即还原，非「先撤插入再撤删除」
+        assert_eq!(e.selection(), None); // 撤销后选区坍缩（v0 不恢复历史选区）
+        e.apply(Intent::Redo).unwrap();
+        assert_eq!(e.session().serialize(), "aXb");
+    }
+
+    #[test]
+    fn backspace_deletes_selection() {
+        let mut e = ed("a中b", 1);
+        e.apply(Intent::SelectRight).unwrap();
+        e.apply(Intent::DeleteBackward).unwrap();
+        assert_eq!(e.session().serialize(), "ab");
+        assert_eq!(e.caret(), 1);
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn delete_forward_deletes_selection() {
+        let mut e = ed("a中b", 1);
+        e.apply(Intent::SelectRight).unwrap();
+        e.apply(Intent::DeleteForward).unwrap();
+        assert_eq!(e.session().serialize(), "ab");
+        assert_eq!(e.caret(), 1);
+        assert_eq!(e.selection(), None);
+    }
+
+    /// DEF-T67-E1-001：表格单元格内 Enter 不得裸插换行破坏表格结构。
+    #[test]
+    fn newline_inside_table_cell_keeps_structure() {
+        let src = "| A | B |\n| --- | --- |\n| 1 | 2 |\n";
+        // 表头单元格、分隔行、正文单元格都属表格块。
+        for caret in [2, 12, 25] {
+            let mut e = ed(src, caret);
+            assert_eq!(
+                e.apply(Intent::Newline),
+                None,
+                "caret={caret} 应为安全 no-op"
+            );
+            assert_eq!(e.session().serialize(), src, "表格源码不得改变");
+            assert_eq!(e.session().undo_depth(), 0, "不得产生撤销步");
+        }
+
+        // 选中单元格内容后 Enter 同样不得替换成裸换行。
+        let mut e = sel_ed(src, 24, 33);
+        assert_eq!(e.apply(Intent::Newline), None);
+        assert_eq!(e.session().serialize(), src);
+        assert!(
+            e.session()
+                .serialize()
+                .lines()
+                .all(|l| l.is_empty() || (l.starts_with('|') && l.ends_with('|'))),
+            "不得出现缺首尾竖线的畸形行"
+        );
+
+        // 表格块之外 Enter 仍正常换行。
+        let outside = "| A |\n| --- |\n| 1 |\n\npara";
+        let mut e = ed(outside, outside.len());
+        assert!(e.apply(Intent::Newline).is_some());
+        assert_eq!(e.session().serialize(), format!("{outside}\n"));
+    }
+
+    #[test]
+    fn newline_replaces_selection() {
+        let mut e = ed("abcd", 1);
+        e.apply(Intent::SelectRight).unwrap(); // 选中 [1,2) = "b"
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "a\ncd"); // "b" 被 "\n" 替换
+        assert_eq!(e.caret(), 2);
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn plain_move_collapses_forward_selection() {
+        let mut e = ed("abcd", 1);
+        e.apply(Intent::SelectRight).unwrap(); // anchor=1 caret=2
+        e.apply(Intent::MoveLeft).unwrap();
+        assert_eq!(e.caret(), 1); // 坍缩到选区起点，不再左移
+        assert_eq!(e.selection(), None);
+        let mut e = ed("abcd", 1);
+        e.apply(Intent::SelectRight).unwrap();
+        e.apply(Intent::MoveRight).unwrap();
+        assert_eq!(e.caret(), 2); // 坍缩到选区终点
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn plain_move_collapses_backward_selection() {
+        let mut e = ed("abcd", 2);
+        e.apply(Intent::SelectLeft).unwrap(); // anchor=2 caret=1，选区 [1,2)
+        e.apply(Intent::MoveRight).unwrap();
+        assert_eq!(e.caret(), 2);
+        assert_eq!(e.selection(), None);
+        let mut e = ed("abcd", 2);
+        e.apply(Intent::SelectLeft).unwrap();
+        e.apply(Intent::MoveLeft).unwrap();
+        assert_eq!(e.caret(), 1);
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn set_caret_collapses_selection() {
+        let mut e = Editor::new("abcd");
+        e.apply(Intent::SelectRight).unwrap();
+        e.apply(Intent::SelectRight).unwrap();
+        assert!(e.set_caret(3));
+        assert_eq!(e.selection(), None);
+        assert_eq!(e.caret(), 3);
+    }
+
+    #[test]
+    fn set_caret_extend_keeps_anchor_and_validates() {
+        let mut e = ed("abcd", 1);
+        assert!(e.set_caret_extend(3));
+        assert_eq!(e.selection(), Some(Range::new(1, 3)));
+        assert!(!e.set_caret_extend(9)); // 越界拒绝，选区不变
+        assert_eq!(e.selection(), Some(Range::new(1, 3)));
+    }
+
+    #[test]
+    fn undo_collapses_selection() {
+        let mut e = Editor::new("abcd");
+        e.apply(Intent::InsertText("x".into())).unwrap(); // "xabcd"，caret=1
+        e.apply(Intent::SelectRight).unwrap(); // 选区 [1,2) = "a"
+        e.apply(Intent::Undo).unwrap();
+        assert_eq!(e.session().serialize(), "abcd");
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn select_doc_bounds() {
+        let mut e = ed("ab\ncd", 1);
+        e.apply(Intent::SelectDocEnd).unwrap();
+        assert_eq!(e.selection(), Some(Range::new(1, 5)));
+        e.apply(Intent::SelectDocStart).unwrap(); // caret 5 → 0，anchor 仍为 1
+        assert_eq!(e.selection(), Some(Range::new(0, 1)));
+    }
+
+    #[test]
+    fn commit_ime_replaces_selection() {
+        let mut e = ed("abcd", 1);
+        e.apply(Intent::SelectRight).unwrap(); // 选中 [1,2) = "b"
+        e.commit_ime("中".into());
+        assert_eq!(e.session().serialize(), "a中cd"); // 中=[1,4)
+        assert_eq!(e.caret(), 4);
+        assert_eq!(e.selection(), None);
+    }
+
+    // ---- 剪贴板纯逻辑（切片 4）：系统读写由 shell 经 Clipboard trait 注入 ----
+    // 偏移逐字节手工核算：「abcdef」全长 6，选区 [1,4)="bcd"；「中」=3 字节
+
+    fn ed_sel(text: &str, anchor: usize, caret: usize) -> Editor {
+        let mut e = Editor::new(text);
+        assert!(e.set_caret(anchor));
+        assert!(e.set_caret_extend(caret));
+        e
+    }
+
+    #[test]
+    fn copy_returns_selected_text() {
+        let e = ed_sel("abcdef", 1, 4);
+        assert_eq!(e.copy().as_deref(), Some("bcd"));
+        assert_eq!(e.selection(), Some(Range::new(1, 4))); // 复制不动选区
+    }
+
+    #[test]
+    fn copy_collapsed_is_none() {
+        let e = ed("abcdef", 2);
+        assert_eq!(e.copy(), None);
+    }
+
+    #[test]
+    fn cut_removes_selection_single_undo() {
+        let mut e = ed_sel("abcdef", 1, 4);
+        let (text, _dirty) = e.cut().expect("有选区必可剪");
+        assert_eq!(text, "bcd");
+        assert_eq!(e.session().serialize(), "aef");
+        assert_eq!(e.caret(), 1);
+        assert_eq!(e.selection(), None);
+        e.apply(Intent::Undo).unwrap();
+        assert_eq!(e.session().serialize(), "abcdef"); // 单撤销步还原
+    }
+
+    #[test]
+    fn cut_collapsed_is_none() {
+        let mut e = ed("abcdef", 2);
+        assert_eq!(e.cut(), None);
+        assert_eq!(e.session().serialize(), "abcdef");
+    }
+
+    #[test]
+    fn paste_replaces_selection_single_undo() {
+        let mut e = ed_sel("abcdef", 1, 4);
+        e.paste("XY").unwrap();
+        assert_eq!(e.session().serialize(), "aXYef");
+        assert_eq!(e.caret(), 3); // 1 + len("XY")
+        assert_eq!(e.selection(), None);
+        e.apply(Intent::Undo).unwrap();
+        assert_eq!(e.session().serialize(), "abcdef"); // 替换为单撤销步
+    }
+
+    #[test]
+    fn paste_inserts_at_caret_multibyte() {
+        let mut e = ed("abcdef", 2);
+        e.paste("中").unwrap(); // 「中」=3 字节
+        assert_eq!(e.session().serialize(), "ab中cdef");
+        assert_eq!(e.caret(), 5);
+    }
+
+    #[test]
+    fn paste_empty_is_noop() {
+        let mut e = ed("abcdef", 2);
+        assert_eq!(e.paste(""), None);
+        assert_eq!(e.session().serialize(), "abcdef");
+    }
+
+    #[test]
+    fn cut_paste_ignored_during_preedit() {
+        let mut e = ed_sel("abcdef", 1, 4);
+        e.set_preedit("pin".into(), None);
+        assert_eq!(e.cut(), None);
+        assert_eq!(e.paste("X"), None);
+        assert_eq!(e.session().serialize(), "abcdef"); // 组合期文档不变
+    }
+
+    // ---- 连续键入（回归）：纯插入不得留下覆盖插入文本的伪选区 ----
+
+    #[test]
+    fn consecutive_inserts_do_not_replace_previous_char() {
+        let mut e = Editor::new("");
+        e.apply(Intent::InsertText("h".into())).unwrap();
+        assert_eq!(e.selection(), None, "纯插入后 anchor 须追齐 caret");
+        e.apply(Intent::InsertText("i".into())).unwrap();
+        assert_eq!(e.session().serialize(), "hi");
+        assert_eq!(e.caret(), 2);
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn newline_does_not_leave_selection() {
+        let mut e = ed("ab", 1);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "a\nb");
+        assert_eq!(e.selection(), None);
+    }
+
+    // ---- 脏标记（切片 5）：保存语义的视图层状态，v0 不追踪「撤销回到保存点」----
+
+    #[test]
+    fn dirty_lifecycle() {
+        let mut e = Editor::new("ab");
+        assert!(!e.is_dirty()); // 打开即干净
+        e.apply(Intent::MoveRight); // 光标移动不置脏
+        assert!(!e.is_dirty());
+        e.apply(Intent::InsertText("中".into())).unwrap();
+        assert!(e.is_dirty()); // 内容编辑置脏
+        e.mark_saved();
+        assert!(!e.is_dirty()); // 保存后干净
+        e.apply(Intent::Undo).unwrap(); // 撤销回到保存点：v0 仍置脏（记事本同语义）
+        assert!(e.is_dirty());
+    }
+
+    #[test]
+    fn failed_or_noop_edit_does_not_dirty() {
+        let mut e = Editor::new("");
+        assert_eq!(e.apply(Intent::DeleteBackward), None); // 文首退格无效果
+        assert!(!e.is_dirty());
+        assert_eq!(e.apply(Intent::Undo), None); // 空撤销栈
+        assert!(!e.is_dirty());
+    }
+
+    #[test]
+    fn clipboard_edits_dirty_but_copy_does_not() {
+        let mut e = ed_sel("abcdef", 1, 4);
+        assert!(e.copy().is_some());
+        assert!(!e.is_dirty()); // 复制纯读取
+        e.cut().unwrap();
+        assert!(e.is_dirty()); // 剪切即删除
+        e.mark_saved();
+        e.paste("Z").unwrap();
+        assert!(e.is_dirty()); // 粘贴即插入
+    }
+
+    // ---- 全选（Ctrl+A）----
+
+    #[test]
+    fn select_all_covers_whole_document() {
+        let mut e = ed("ab\ncd", 3); // 光标在中部
+        e.apply(Intent::SelectAll).unwrap();
+        assert_eq!(e.selection(), Some(Range::new(0, 5)));
+        assert_eq!(e.caret(), 5, "caret 落文末，Shift+← 可自尾回收");
+    }
+
+    #[test]
+    fn select_all_then_insert_replaces_document() {
+        let mut e = ed("ab\ncd", 0);
+        e.apply(Intent::SelectAll).unwrap();
+        e.apply(Intent::InsertText("x".into())).unwrap();
+        assert_eq!(e.session().serialize(), "x", "全选后输入整体替换");
+        assert_eq!(e.selection(), None);
+        assert_eq!(e.caret(), 1);
+    }
+
+    #[test]
+    fn select_all_then_undo_restores_document() {
+        let mut e = ed("ab\ncd", 0);
+        e.apply(Intent::SelectAll).unwrap();
+        e.apply(Intent::InsertText("x".into())).unwrap();
+        e.apply(Intent::Undo).unwrap();
+        assert_eq!(e.session().serialize(), "ab\ncd", "整体替换是单撤销步");
+    }
+
+    #[test]
+    fn select_all_on_empty_document_is_noop() {
+        let mut e = Editor::new("");
+        assert_eq!(e.apply(Intent::SelectAll), None);
+        assert_eq!(e.selection(), None);
+    }
+
+    #[test]
+    fn select_all_does_not_dirty() {
+        let mut e = ed("ab", 1);
+        e.apply(Intent::SelectAll);
+        assert!(!e.is_dirty(), "全选不是内容编辑，不置脏");
+    }
+
+    // ---- 按词移动 / 扩选（C6）----
+
+    #[test]
+    fn ctrl_arrows_stop_at_word_boundaries() {
+        let mut e = ed("foo bar_baz 中文字", 0);
+        e.apply(Intent::WordRight).unwrap();
+        assert_eq!(e.caret(), 3);
+        e.apply(Intent::WordRight).unwrap();
+        assert_eq!(e.caret(), 11);
+        e.apply(Intent::WordRight).unwrap();
+        assert_eq!(e.caret(), 21, "CJK 连续串按一个词");
+        assert_eq!(e.apply(Intent::WordRight), None, "文末向右无效果");
+        e.apply(Intent::WordLeft).unwrap();
+        assert_eq!(e.caret(), 12);
+        e.apply(Intent::WordLeft).unwrap();
+        assert_eq!(e.caret(), 4);
+        e.apply(Intent::WordLeft).unwrap();
+        assert_eq!(e.caret(), 0);
+        assert_eq!(e.apply(Intent::WordLeft), None, "文首向左无效果");
+    }
+
+    #[test]
+    fn ctrl_shift_arrows_extend_by_word() {
+        let mut e = ed("foo bar", 5);
+        e.apply(Intent::SelectWordRight).unwrap();
+        assert_eq!(e.selection(), Some(Range::new(5, 7)));
+        assert_eq!(
+            e.apply(Intent::SelectWordRight),
+            None,
+            "已在词尾：目标不动即无效果"
+        );
+        e.apply(Intent::SelectWordLeft).unwrap();
+        assert_eq!(e.selection(), Some(Range::new(4, 5)), "反向扩选收缩");
+        e.apply(Intent::SelectWordLeft).unwrap();
+        assert_eq!(e.selection(), Some(Range::new(0, 5)));
+    }
+
+    #[test]
+    fn word_move_with_selection_collapses_to_selection_edge() {
+        let mut e = ed("foo bar", 0);
+        e.apply(Intent::SelectAll).unwrap();
+        e.apply(Intent::WordRight).unwrap();
+        assert_eq!(e.selection(), None);
+        assert_eq!(e.caret(), 7, "有选区时先坍缩到选区末端");
+    }
+
+    #[test]
+    fn double_click_selects_word_space_and_handles_line_end() {
+        let mut e = ed("foo bar  baz\nqux", 0);
+        assert!(e.select_word_at(5));
+        assert_eq!(e.selection(), Some(Range::new(4, 7)));
+        assert!(e.select_word_at(8));
+        assert_eq!(e.selection(), Some(Range::new(7, 9)), "空白串不跨行");
+        assert!(e.select_word_at(12));
+        assert_eq!(
+            e.selection(),
+            Some(Range::new(9, 12)),
+            "行尾换行处按前一字符取词"
+        );
+        assert!(e.select_word_at(15));
+        assert_eq!(e.selection(), Some(Range::new(13, 16)));
+    }
+
+    #[test]
+    fn double_click_cjk_run_is_one_word() {
+        let mut e = ed("中文字 abc", 0);
+        assert!(e.select_word_at(4)); // 「文」内（字节 3..6）
+        assert_eq!(e.selection(), Some(Range::new(0, 9)));
+        assert!(e.select_word_at(1), "非字符边界退到所在字符起点");
+        assert_eq!(e.selection(), Some(Range::new(0, 9)));
+    }
+
+    #[test]
+    fn double_click_on_empty_line_selects_nothing() {
+        let mut e = ed("a\n\nb", 0);
+        assert!(!e.select_word_at(2), "空行无可选内容");
+    }
+
+    #[test]
+    fn triple_click_selects_line_without_newline() {
+        let mut e = ed("ab\ncd\n", 0);
+        assert!(e.select_line_at(1));
+        assert_eq!(e.selection(), Some(Range::new(0, 2)));
+        assert!(e.select_line_at(4));
+        assert_eq!(e.selection(), Some(Range::new(3, 5)));
+        assert!(!e.select_line_at(6), "文末幻影空行无可选内容");
+    }
+
+    // ---- 缩进 / 反缩进（C3）----
+
+    #[test]
+    fn tab_without_selection_inserts_four_spaces() {
+        let mut e = ed("ab", 1);
+        assert!(e.apply(Intent::Indent).is_some());
+        assert_eq!(e.session().serialize(), "a    b");
+        assert_eq!(e.caret(), 5, "光标停在插入空白之后");
+        assert!(e.is_dirty());
+    }
+
+    #[test]
+    fn tab_indents_touched_lines_in_one_undo_step() {
+        let mut e = ed("ab\ncd", 0);
+        e.apply(Intent::SelectAll).unwrap();
+        assert!(e.apply(Intent::Indent).is_some());
+        assert_eq!(
+            e.session().serialize(),
+            "  ab\n  cd",
+            "段落整行缩进用 2 空格，不触发 4 空格缩进代码块"
+        );
+        assert_eq!(e.caret(), 9, "caret 含行首缩进（Bias::Right）");
+        assert_eq!(
+            e.selection(),
+            Some(Range::new(0, 9)),
+            "anchor 留在新行首之前，缩进仍在选区内"
+        );
+        e.apply(Intent::Undo).unwrap();
+        assert_eq!(e.session().serialize(), "ab\ncd", "多行缩进是单撤销步");
+    }
+
+    #[test]
+    fn indent_skips_empty_lines_and_trailing_phantom_line() {
+        let mut e = ed("a\n\nb", 0);
+        e.apply(Intent::SelectAll).unwrap();
+        e.apply(Intent::Indent).unwrap();
+        assert_eq!(e.session().serialize(), "  a\n\n  b", "空行不缩进");
+
+        let mut e = ed("ab\n", 0);
+        e.apply(Intent::SelectAll).unwrap();
+        e.apply(Intent::Indent).unwrap();
+        assert_eq!(
+            e.session().serialize(),
+            "  ab\n",
+            "文末换行后的幻影行不产生尾随空格"
+        );
+    }
+
+    #[test]
+    fn tab_indents_only_the_selected_line() {
+        let mut e = ed("ab\ncd", 3);
+        e.set_caret(3);
+        assert!(e.set_caret_extend(5));
+        assert!(e.apply(Intent::Indent).is_some());
+        assert_eq!(e.session().serialize(), "ab\n  cd");
+        assert_eq!(e.selection(), Some(Range::new(3, 7)));
+    }
+
+    #[test]
+    fn dedent_strips_up_to_four_spaces_or_one_tab() {
+        let mut e = ed("    a\n  b\n\tc\nd", 0);
+        e.apply(Intent::SelectAll).unwrap();
+        assert!(e.apply(Intent::Dedent).is_some());
+        assert_eq!(e.session().serialize(), "a\nb\nc\nd");
+    }
+
+    #[test]
+    fn dedent_without_leading_whitespace_is_noop() {
+        let mut e = ed("abcd", 0);
+        assert_eq!(e.apply(Intent::Dedent), None);
+        assert_eq!(e.session().serialize(), "abcd");
+        assert!(!e.is_dirty(), "无变动不置脏");
+    }
+
+    #[test]
+    fn dedent_collapsed_caret_keeps_relative_position() {
+        let mut e = ed("  ab", 3);
+        assert!(e.apply(Intent::Dedent).is_some());
+        assert_eq!(e.session().serialize(), "ab");
+        assert_eq!(e.caret(), 1, "光标随被删前缀左移");
+    }
+
+    // ---- 列表续行（C4）----
+
+    #[test]
+    fn newline_continues_unordered_list() {
+        let mut e = ed("- a", 3);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "- a\n- ");
+        assert_eq!(e.caret(), 6);
+    }
+
+    #[test]
+    fn newline_increments_ordered_list() {
+        let mut e = ed("9. a", 4);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "9. a\n10. ");
+    }
+
+    #[test]
+    fn newline_continues_blockquote_and_task_list() {
+        let mut e = ed("> q", 3);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "> q\n> ");
+
+        let mut e = ed("- [x] done", 10);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(
+            e.session().serialize(),
+            "- [x] done\n- [ ] ",
+            "任务项续行一律未勾选"
+        );
+    }
+
+    #[test]
+    fn newline_preserves_list_indentation() {
+        let mut e = ed("  - a", 5);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "  - a\n  - ");
+    }
+
+    #[test]
+    fn newline_on_empty_item_ends_list() {
+        let mut e = ed("- ", 2);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "", "空项回车删标记收束列表");
+        assert_eq!(e.caret(), 0);
+
+        let mut e = ed("1. \ntext", 3);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "\ntext");
+        assert_eq!(e.caret(), 0);
+    }
+
+    #[test]
+    fn newline_mid_line_does_not_continue_list() {
+        let mut e = ed("- ab", 2);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "- \nab");
+    }
+
+    #[test]
+    fn newline_on_plain_text_is_plain() {
+        let mut e = ed("abc", 3);
+        e.apply(Intent::Newline).unwrap();
+        assert_eq!(e.session().serialize(), "abc\n");
+        assert_eq!(e.caret(), 4);
+    }
+}

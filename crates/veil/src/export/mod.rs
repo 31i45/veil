@@ -960,11 +960,9 @@ mod tests {
     }
     impl FileStore for MemStore {
         fn load(&mut self, path: &Path) -> Result<Vec<u8>, UiError> {
-            self.files
-                .borrow()
-                .get(path)
-                .cloned()
-                .ok_or_else(|| UiError::stub("文件不存在"))
+            self.files.borrow().get(path).cloned().ok_or_else(|| {
+                UiError::io_path(path, std::io::Error::from(std::io::ErrorKind::NotFound))
+            })
         }
         fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), UiError> {
             self.files

@@ -632,6 +632,14 @@ pub enum PrintError {
     WriteTemp { source: std::io::Error },
     /// 用临时文件替换目标失败；`detail` 为替换环节的可读诊断。
     ReplaceTarget { detail: String },
+    /// 启动打印作业（`StartDocW`）失败。
+    StartJob,
+    /// 打印过程中新起一页（`StartPage`）失败。
+    InterruptedNewPage,
+    /// 打印页面中途失败（贴帧或 `EndPage`）。
+    InterruptedPartial,
+    /// 结束打印作业（`EndDoc`）失败。
+    InterruptedEnd,
     /// 字体/渲染失败。
     Pdf(PdfError),
 }
@@ -658,6 +666,10 @@ impl fmt::Display for PrintError {
             PrintError::ReplaceTarget { detail } => {
                 f.write_str(&tf(Key::PrintErrReplaceTarget, &[detail]))
             }
+            PrintError::StartJob => f.write_str(t(Key::PrintErrStartJob)),
+            PrintError::InterruptedNewPage => f.write_str(t(Key::PrintErrInterruptedNewPage)),
+            PrintError::InterruptedPartial => f.write_str(t(Key::PrintErrInterruptedPartial)),
+            PrintError::InterruptedEnd => f.write_str(t(Key::PrintErrInterruptedEnd)),
             PrintError::Pdf(e) => write!(f, "{e}"),
         }
     }

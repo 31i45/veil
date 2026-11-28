@@ -33,29 +33,29 @@ release profile 为 `panic="abort"`：任何未捕获 panic 都是进程级终�
 ## 3. 恢复行为矩阵
 
 > 每行均可 grep 定位。`U=crates/veil-ui/src`，`V=crates/veil/src`，`P=V/platform`，`M=crates/veil-mermaid-offline/src`。
-> 行号是 2026-11-27 快照；2026-11-29 按语义拆分后（`export/`、`pdf_layout/`、`syntax/block/` 等），
-> 请以「文件 + 符号名」定位，模块目录见 `architecture-layering.md` §2。
+> 定位方式统一为「文件 + 符号名」（2026-11-29 语义拆分后不再记录行号，行号随拆分/格式化即过期）；
+> `grep -rn '符号名' U V P M` 即可命中当前实现。模块目录见 `architecture-layering.md` §2。
 > "诊断归因"列描述失败时原始原因如何被保留。
 
 | # | 失败点 | 源码位置 | 失败分类 | 恢复动作 | 用户可见性 | 诊断归因 | 守护测试 |
 |---|---|---|---|---|---|---|---|
-| 1 | 文档加载 | `V/lib.rs:28-31,138-160` | IO / 非 UTF-8 | `OpenFailure` 归因 → 空白草稿开窗 | 首帧可重试模态 | 是：路径+原因+下一步 | `open_failure_text` 各分支 |
-| 2 | 数学渲染（非法 tex） | `V/lib.rs:312-326`、`U/paint.rs` | TeX 解析/光栅 | `Err` + 记忆失败 | 源码显示 | 是：stderr | `invalid_tex_errs_for_source_fallback` |
-| 3 | 数学字体初始化 | `V/lib.rs:340-362` | 字体内嵌加载 | `NoMath`/`NoExport` 恒 `Err` | 公式降级源码、导出拒绝 | 是：stderr | 见 §4 门禁 G-数学字体 |
-| 4 | 本地图片加载 | `V/lib.rs:429-438` | IO / 解码 | `Err` + 记忆失败 | alt 文本 | 是：stderr | `image_loader_rejects_non_png_bytes`、`image_loader_reports_wic_failure` |
-| 5 | 远程图片加载 | `U/app.rs:1550-1566` | 网络 / 解码 | 记忆失败 + 通知 | alt + 状态栏 | 是：失败原因 stderr（G1 已补） | 远程失败注入用例 |
-| 6 | mermaid 渲染 | `M/lib.rs:89-100`、`U/app.rs:1590-1599` | JS / 超时 / SVG | `Err` + 三次熔断 | 源码 + 原因通知 | 是：原因裁剪进状态栏 | mermaid 失败计数用例 |
-| 7 | 剪贴板初始化 | `V/lib.rs:730-743` | arboard | `Noop` 兜底 | 无（Ctrl+C/V 静默无效） | 是：stderr | 见 §4 门禁 G-剪贴板 |
-| 8 | 文件保存 | `V/lib.rs:670-683` | 写 / rename | 清 tmp + `Err` + 保脏 | 模态/通知 | 是：路径+原因 | `fs_save_removes_tmp_when_rename_fails` |
-| 9 | 资产迁移 | `V/lib.rs:515-555` | IO / 越界 | 逐项跳过，另存继续 | 数量通知 | 是：`report.failed` | `migrate_relative_assets_*` |
-| 10 | HTTP 抓取 | `P/http.rs:373-385` | URL / HTTP / 线程 | URL 校验回传 Err；spawn 失败回传 Err（G3） | 经 #5 降级 | 是：Err 文本 | `actual_loopback_peer_fails_closed` 等 |
-| 11 | IPC 单实例 | `V/lib.rs:111-133`、`P/ipc.rs` | OS / 帧 | 入口 `Err` 退出；运行期帧失败诊断后继续（G4） | 模态 | 是：入口模态；帧失败 stderr | IPC 帧/超时用例 |
-| 12 | 打印 | `P/print.rs:721-748` | Win32 / GDI | 用户取消静默；API 失败诊断（G5）；版面失败回退 | 通知/模态 | 是：错误码 stderr | 打印版面回退用例 |
-| 13 | HTML 导出 | `V/export/`、`U/document/doc_state.rs` | 媒体 / IO | 公式源码、图片 alt 或 `Err` | 模态/降级产物 | 是 | 导出失败通知用例 |
-| 14 | PDF 导出 | `P/pdf_media.rs:56-69`、`P/print.rs` | 媒体 / IO | 公式经 `catch_unwind` 隔离为 Err + 媒体降级 | 模态 | 是 | `math_image_becomes_image_xobject_in_pdf` |
-| 15 | 配置/主题加载 | `U/app.rs:1087-1101`、`U/theme.rs:1165` | TOML / IO | 解析错→默认+通知；读取 NotFound 静默、其余诊断（G2） | 解析错通知 | 是：解析错含原因；读取失败 stderr | 配置损坏/忽略用例 |
-| 16 | 快照/会话/恢复 | `U/document/doc_state.rs:337-351` | IO / 损坏 | 写失败 `Err` 重试 + 通知；坏恢复清除 | 部分通知 | 是：stderr + 通知 | 恢复写入失败用例 |
-| 17 | 文件监听 | `P/watch.rs:26-32,94-99` | notify | watch 失败 `Err` 继续编辑；错误事件诊断后跳过（G6） | 初始化通知 | 是：事件错误 stderr | `same_target` 过滤用例 |
+| 1 | 文档加载 | `V/lib.rs` `load_document`；`P/error.rs` `open_failure_text` / `OpenFailure` | IO / 非 UTF-8 | `OpenFailure` 归因 → 空白草稿开窗 | 首帧可重试模态 | 是：`OpenFailure` 保留路径+IO 种类+原因+下一步 | `open_failure_text` 各分支 |
+| 2 | 数学渲染（非法 tex） | `V/lib.rs` `LatexMath::render`；`U/math.rs` `MathRenderer` | TeX 解析/光栅 | `Err` + 记忆失败 | 源码显示 | 是：`MathError { stage, detail }`（latex-rust 原文）+ stderr | `invalid_tex_errs_for_source_fallback` |
+| 3 | 数学字体初始化 | `V/lib.rs` `math_renderer`（`NoMath`） | 字体内嵌加载 | `NoMath`/`NoExport` 恒 `Err` | 公式降级源码、导出拒绝 | 是：`Err` + stderr | 见 §4 门禁 G-数学字体 |
+| 4 | 本地图片加载 | `V/lib.rs` `FsImages::load` / `decode_png_rgba` | IO / 解码 | `Err` + 记忆失败 | alt 文本 | 是：`ImageError { stage, detail }`（WIC HRESULT 结构化）+ stderr | `image_loader_rejects_non_png_bytes`、`image_loader_reports_wic_failure` |
+| 5 | 远程图片加载 | `U/app/assets.rs` `App::poll_remote_images`；`V/lib.rs` `FsImages::request_remote` / `poll_remote` | 网络 / 解码 | 记忆失败 + 通知 | alt + 状态栏 | 是：`HttpError`/`ImageError` 注入 `remote_failed`，原因 stderr（G1 已补） | 远程失败注入用例 |
+| 6 | mermaid 渲染 | `M/engine.rs` `Session`、`M/render.rs` `Session::render`；`U/app/assets.rs` `App::trigger_mermaid_auto` / `poll_remote_images` | JS / 超时 / SVG | `Err` + 三次熔断 | 源码 + 原因通知 | 是：`MermaidError { stage, detail }`（QuickJS 原文）裁剪进状态栏 | mermaid 失败计数用例 |
+| 7 | 剪贴板初始化 | `V/lib.rs` `clipboard`（`Noop`） | arboard | `Noop` 兜底 | 无（Ctrl+C/V 静默无效） | 是：stderr | 见 §4 门禁 G-剪贴板 |
+| 8 | 文件保存 | `V/lib.rs` `Fs::save`；`U/document/doc_state/save.rs` `App::save` | 写 / rename | 清 tmp + `Err` + 保脏 | 模态/通知 | 是：`IoError { op, path, source }` 保留路径+原因 | `fs_save_removes_tmp_when_rename_fails` |
+| 9 | 资产迁移 | `V/lib.rs` `FsAssets::migrate_relative_assets` | IO / 越界 | 逐项跳过，另存继续 | 数量通知 | 是：`AssetMigration::failed` 记录失败项 | `migrate_relative_assets_*` |
+| 10 | HTTP 抓取 | `P/http.rs` `HttpFetcher::request` / `fetch_once` / `validate_host` | URL / HTTP / 线程 | URL 校验回传 Err；spawn 失败回传 Err（G3） | 经 #5 降级 | 是：`HttpError` 结构化变体（URL/重定向/WinHTTP/线程） | `actual_loopback_peer_fails_closed` 等 |
+| 11 | IPC 单实例 | `V/lib.rs` `run`；`P/ipc.rs` `read_frame` / `write_frame` / `PrimaryInstance::acquire` | OS / 帧 | 入口 `Err` 退出；运行期帧失败诊断后继续（G4） | 模态 | 是：`IpcError`；入口模态、帧失败 stderr | IPC 帧/超时用例 |
+| 12 | 打印 | `P/print.rs` `WinPrint::print` / `run_print_job` / `run_layout_job` / `build_print_layout` | Win32 / GDI | 用户取消静默；API 失败诊断（G5）；版面失败回退 | 通知/模态 | 是：`PrintError`（启动/新页/中断/结束阶段变体）+ 错误码 stderr | 打印版面回退用例 |
+| 13 | HTML 导出 | `V/export/mod.rs` `HtmlExporter::export_html`；`U/document/doc_state/export.rs` `App::ensure_mermaid_for_export` | 媒体 / IO | 公式源码、图片 alt 或 `Err` | 模态/降级产物 | 是：`UiError::Export(ExportError)` / `MediaError` | 导出失败通知用例 |
+| 14 | PDF 导出 | `P/pdf_media.rs` `PdfMedia::image` / `PdfMedia::math`；`P/print.rs` `try_native_pdf` | 媒体 / IO | 公式经 `catch_unwind` 隔离为 Err + 媒体降级 | 模态 | 是：`MediaError::{Math,Image}` + `PrintError` | `math_image_becomes_image_xobject_in_pdf` |
+| 15 | 配置/主题加载 | `U/app/mod.rs` `App::new`（`ConfigStore::load` → `decode_config`）；`U/app/theme_config.rs` `App::save_config`；`U/theme/parse.rs` `decode_config` | TOML / IO | 解析错→默认+通知；读取 NotFound 静默、其余诊断（G2） | 解析错通知 | 是：`ConfigParse.ignored` + 解析原因；读取失败 `UiError::Io` | 配置损坏/忽略用例 |
+| 16 | 快照/会话/恢复 | `U/document/doc_state/autosave.rs` `App::maybe_recovery_write`；`U/document/doc_state/save.rs` `App::save`；`U/document/recovery.rs` `decode_recovery` | IO / 损坏 | 写失败 `Err` 重试 + 通知；坏恢复清除 | 部分通知 | 是：`RecoveryError` 结构化损坏原因 + stderr/通知 | 恢复写入失败用例 |
+| 17 | 文件监听 | `P/watch.rs` `NotifyWatcher::watch` / `NotifyWatcher::poll`；`U/document/doc_state/watch.rs` `App::poll_external` | notify | watch 失败 `Err` 继续编辑；错误事件诊断后跳过（G6） | 初始化通知 | 是：`WatchError::Path { dir, detail }` + 事件错误 stderr | `same_target` 过滤用例 |
 
 ## 4. 恢复门禁（回归测试）
 
@@ -86,9 +86,33 @@ release profile 为 `panic="abort"`：任何未捕获 panic 都是进程级终�
 既有 i18n key，因此用户可见文案与迁移前逐字一致。
 
 门禁（`crates/veil-ui/tests/boundary_guard.rs`）：
-- 产品源码（排除测试模块与测试目录）`Result<_, String>` 计数为 0；
+- 产品源码（排除测试模块与测试目录）未类型化错误 `Result<_, String | &str | &'static str>` 计数为 0；
 - 产品路径无 `pulldown_cmark`（渲染只能经 `veil_core::html`）；
-- 四个产品 crate 的清单不含 `thiserror`/`anyhow`。
+- 四个产品 crate 的清单不含 `thiserror`/`anyhow`；
+- 任意产品源码单个 `.rs` ≤1500 行（唯一豁免 vendored `html/entities.rs`，全局规则、无目录白名单）；
+- 产品源码不得出现通用不透明诊断兜底 `Opaque`/`OpaqueOrigin`（防止字符串错误换皮回潮）；
+- `veil-core/src/syntax/**` 不得引用 HTML 渲染器（`crate::html` / `veil_core::html` / 非 `super::` 的 `html::`），
+  保证「语法 → IR」单向。
+
+### 5.1 第三方不透明诊断允许清单
+
+`UiError::ThirdParty { source: ThirdPartySource, detail }` 是唯一允许承载「无法归因到本仓库
+阶段」的第三方原文的通用通道；能判定失败阶段的第三方错误用各自具名变体承载（下表）。
+`ThirdPartySource` 是穷尽枚举，**没有 `Other` 兜底**，新增来源必须同时更新本节与矩阵。
+审计结论（2026-11-29）：现有构造点均已落入具名 stage 变体，`ThirdParty` 暂无调用点；
+保留它是为了禁止未来退回到泛化字符串兜底，而不是新增一个可随意使用的入口。
+
+| 来源 | 为什么无法在本仓库内类型化 | 当前承载方式 |
+|---|---|---|
+| `Winit` | `winit::error::{EventLoopError, OsError}` 与窗口创建失败只提供 `Display`，内部错误种类由操作系统/平台后端决定，winit 不暴露可穷尽枚举 | 平台层先收敛为具名 `PlatformError::{EventLoopCreate, EventLoopRun, Startup}`；仅当某路径确实只剩原文时才允许 `ThirdParty::Winit` |
+| `QuickJs` | JS 异常是引擎内字符串（`ctx.exception()`），没有稳定的错误码/阶段；Mermaid 源码本身也会产生任意异常文本 | `MermaidError { stage, detail }`（stage 由本仓库判定，detail 为 QuickJS 原文） |
+| `Wic` | COM HRESULT 可结构化（`ImageError::Hresult { op, hr }`），但编解码器附加的诊断文本只能整体取回 | `ImageError { stage, detail }` / `ImageError::Hresult`；HRESULT 不丢失 |
+| `LatexRust` | TeX 解析/排版/光栅失败以 `Display` 文本返回，无稳定错误种类 | `MathError { stage, detail }`（stage 由本仓库在调用点判定） |
+| `CosmicText` | 字形整形/断行失败属内部不变量（布局路径按 bug 处理，不降级），不进入产品错误路径 | 不构造；若未来出现可归因边界，先用 `ThirdParty::CosmicText` 并更新本节 |
+
+**禁止**：本仓库可归因的失败（IO、配置 TOML、CLI 参数、导出、恢复文件、状态机）不得构造 `ThirdParty`；
+测试门面/替身只能构造 `UiError::PortUnsupported { port, detail }` 或（仅 `#[cfg(test)]`）`Stub`，
+二者都不进入产品路径。门禁 `product_sources_do_not_use_generic_opaque_diagnostics` 阻止通用兜底回潮。
 
 ## 6. 已知约束与合理设计（不改代码，记录在案）
 

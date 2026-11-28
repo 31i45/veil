@@ -169,10 +169,10 @@ impl Clipboard for QaClipboard {
 struct QaStore;
 impl FileStore for QaStore {
     fn load(&mut self, path: &Path) -> Result<Vec<u8>, UiError> {
-        Err(UiError::stub(format!(
-            "qa store: 不读取文件（{}）",
-            path.display()
-        )))
+        Err(UiError::port_unsupported(
+            "qa store",
+            format!("不读取文件（{}）", path.display()),
+        ))
     }
     fn save(&mut self, _path: &Path, _data: &[u8]) -> Result<(), UiError> {
         Ok(())
@@ -195,7 +195,7 @@ impl MathRenderer for QaMath {
         _scale: f32,
         _color: [u8; 3],
     ) -> Result<MathImage, UiError> {
-        Err(UiError::stub("qa matherer: 未注入公式渲染器"))
+        Err(UiError::port_unsupported("qa matherer", "未注入公式渲染器"))
     }
 }
 
@@ -211,17 +211,17 @@ impl MermaidRenderer for QaMermaid {
 struct QaImages;
 impl ImageLoader for QaImages {
     fn load(&mut self, path: &Path) -> Result<ImageData, UiError> {
-        Err(UiError::stub(format!(
-            "qa images: 不读取图片（{}）",
-            path.display()
-        )))
+        Err(UiError::port_unsupported(
+            "qa images",
+            format!("不读取图片（{}）", path.display()),
+        ))
     }
 }
 
 struct QaAssets;
 impl AssetStore for QaAssets {
     fn save_pasted_image(&mut self, _doc: &Path, _image: &ImageData) -> Result<String, UiError> {
-        Err(UiError::stub("qa assets: 只读"))
+        Err(UiError::port_unsupported("qa assets", "只读"))
     }
     fn migrate_relative_assets(
         &mut self,
@@ -243,7 +243,7 @@ impl Exporter for QaExporter {
         _target: Option<&Path>,
         _mermaids: Option<&HashMap<veil_core::BlockId, MermaidImage>>,
     ) -> Result<PathBuf, UiError> {
-        Err(UiError::stub("qa exporter: 只读"))
+        Err(UiError::port_unsupported("qa exporter", "只读"))
     }
 }
 
@@ -278,7 +278,7 @@ impl UrlOpener for QaUrl {
 struct QaConfig;
 impl ConfigStore for QaConfig {
     fn load(&mut self) -> Result<String, UiError> {
-        Err(UiError::stub("qa config: 无配置文件"))
+        Err(UiError::port_unsupported("qa config", "无配置文件"))
     }
     fn save(&mut self, _text: &str) -> Result<(), UiError> {
         Ok(())
@@ -300,7 +300,7 @@ impl WindowEffects for QaEffects {
 struct QaRecovery;
 impl RecoveryStore for QaRecovery {
     fn load(&mut self) -> Result<Vec<u8>, UiError> {
-        Err(UiError::stub("qa recovery: 空槽"))
+        Err(UiError::port_unsupported("qa recovery", "空槽"))
     }
     fn save(&mut self, _data: &[u8]) -> Result<(), UiError> {
         Ok(())
@@ -313,7 +313,7 @@ impl RecoveryStore for QaRecovery {
 struct QaSession;
 impl SessionStore for QaSession {
     fn load(&mut self) -> Result<String, UiError> {
-        Err(UiError::stub("qa session: 空"))
+        Err(UiError::port_unsupported("qa session", "空"))
     }
     fn save(&mut self, _text: &str) -> Result<(), UiError> {
         Ok(())
@@ -327,13 +327,13 @@ impl SnapshotStore for QaSnapshots {
         _doc_key: u64,
         _snapshot_text: &str,
     ) -> Result<SnapshotMeta, UiError> {
-        Err(UiError::stub("qa snapshots: 只读"))
+        Err(UiError::port_unsupported("qa snapshots", "只读"))
     }
     fn list_snapshots(&mut self, _doc_key: u64) -> Result<Vec<SnapshotMeta>, UiError> {
         Ok(Vec::new())
     }
     fn read_snapshot(&mut self, _doc_key: u64, _ts_ms: u64) -> Result<String, UiError> {
-        Err(UiError::stub("qa snapshots: 只读"))
+        Err(UiError::port_unsupported("qa snapshots", "只读"))
     }
     fn delete_snapshot(&mut self, _doc_key: u64, _ts_ms: u64) -> Result<(), UiError> {
         Ok(())

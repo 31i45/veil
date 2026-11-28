@@ -58,10 +58,15 @@ Suite B 精确/规范化各 +3，来自一致性档不再把 GFM 裸链接扩展
 
 ### 残余风险
 
-- `html/mod.rs` 仍约 2.8k 行（阶段三按语义拆分：文档循环 / 块 / 行内 / 列表 / 表格 / 净化 / 脚注）。
-- 列表项与围栏代码的容器前缀剥离仍包含少量行级几何代码；这些代码只做「去容器前缀/取围栏体」，
-  不重新判定 Markdown 语法，后续拆分时与 core 既有原语合并。
-- PDF 多段落脚注的纯文本分隔符由旧的直接拼接变为 `\n`（单段落完全等价；PDF 用例未覆盖多段落）。
+- **已关闭（本次提交）**：`html/mod.rs` 仍约 2.8k 行 —— 阶段三已拆为
+  `html/{mod,block,inline,list,table,sanitize,footnote,text}`（最大 677 行），
+  本 spec 把行数预算升级为全局门禁。
+- **保留并说明**：列表项与围栏代码的容器前缀剥离仍包含少量行级几何代码；这些代码只做
+  「去容器前缀/取围栏体」，不重新判定 Markdown 语法。本次范围是行数门禁与错误收口，
+  未合并这些原语；改动它们须同步 product/commonmark 两档渲染测试。
+- **已关闭（本次提交）**：PDF 多段落脚注的纯文本分隔符 —— `plain_text_fragment`
+  改为逐块去空白后以**单个空格**连接，新增 `plain_text_joins_paragraphs_with_single_space`
+  锁定「恰好一个空格、无 `\n`、不粘连」。
 
 ## 阶段二：分层类型化错误
 
@@ -93,13 +98,16 @@ Suite B 精确/规范化各 +3，来自一致性档不再把 GFM 裸链接扩展
 
 ### 决策与残余风险
 
-1. 第三方/替身端口只能给出不透明文本时，允许 `{ origin, detail }` 结构化兜底
-   （`UiError::Opaque`、`MediaError` 的 stage+detail）；产品主路径优先结构化变体。
-2. `platform/print.rs` 的 `run_print_job`/`run_layout_job` 仍返回 `Result<usize, &'static str>`
-   （i18n 静态文案，不是 `String` 错误），不在本次「消灭 `Result<_, String>`」的机械门禁范围；
-   如需同样收紧，应在后续 spec 中把静态文案改为错误枚举。
-3. `docs/error-recovery-layering.md` §3 矩阵的行号在阶段一/二重构后需要按符号名刷新，
-   放到收口阶段处理。
+1. **已关闭（本次提交）**：第三方/替身端口的不透明诊断不再用泛化 `{ origin, detail }`
+   兜底 —— `UiError::Opaque`/`OpaqueOrigin` 已删除，改为穷尽枚举
+   `ThirdParty { source: ThirdPartySource, detail }`（Winit/QuickJS/WIC/LatexRust/CosmicText，
+   无 `Other`）+ 测试门面专用 `PortUnsupported` + `#[cfg(test)]` 的 `Stub`；
+   产品源码禁止出现 `Opaque`/`OpaqueOrigin` 的门禁已加入（详见 `error-recovery-layering.md` §5.1）。
+2. **已关闭（本次提交）**：`platform/print.rs` 的 `run_print_job`/`run_layout_job`
+   返回 `Result<usize, PrintError>`（新增启动/新页/中断/结束阶段变体，文案逐字不变）；
+   边界门禁的未类型化错误扫描扩展为 `String | &str | &'static str`。
+3. **已关闭（本次提交）**：`docs/error-recovery-layering.md` §3 矩阵的行号已改为
+   「文件 + 符号名」，并按拆分后的目录逐行核对符号存在。
 
 ## 阶段三：语义边界拆分
 
@@ -131,12 +139,51 @@ Suite B 精确/规范化各 +3，来自一致性档不再把 GFM 裸链接扩展
 
 ### 残余风险 / 明确边界
 
-- 本阶段只拆「语法 → IR → 表面」主轴上的模块；`veil-ui` 的 UI 编排巨型模块
-  （`app.rs`、`interaction.rs`、`view/layout.rs`、`view/settings.rs`、`theme.rs`、`i18n.rs`、
-  `paint.rs`、`editor.rs`、`view/table_strategy.rs`、`document/doc_state.rs`、
-  `interaction_menu.rs`）不在本 spec 范围，留待后续以同一方法拆分。
-- `html/entities.rs` 是第三方数据表（保留 MIT 头），不按逻辑模块行数预算约束。
-- `docs/` 中仍有历史 `export.rs` 路径叙述，收口阶段统一刷新。
+- **已关闭（本次提交）**：`veil-ui` 的 UI 编排巨型模块（`app.rs`、`interaction.rs`、
+  `view/layout.rs`、`view/settings.rs`、`theme.rs`、`i18n.rs`、`paint.rs`、`editor.rs`、
+  `view/table_strategy.rs`、`document/doc_state.rs`、`interaction_menu.rs`）已按五组语义拆分；
+  产品源码仅剩 vendored `html/entities.rs` 超过 1500 行。
+- **保留并说明**：`html/entities.rs` 是第三方数据表（保留 MIT 头），作为全局行数预算的
+  唯一豁免，不按逻辑模块约束。
+- **保留并说明**：`docs/` 中其他历史 `export.rs` 路径叙述未在本 spec 任务内全面刷新；
+  本次只刷新了错误矩阵的定位列（§3）。架构文档的规模基线由收口任务统一更新。
+
+## 后续 spec：UI 拆分与残余收口
+
+对应 `.trae/specs/split-ui-monoliths-and-close-residuals/`。五组语义拆分与上一阶段残余项收口
+合并交付，行为/API/视觉不变。
+
+### 五组拆分（实测最大逻辑模块行数）
+
+| 组 | 范围 | 拆分后最大逻辑模块 |
+|---|---|---:|
+| 1 状态与端口 | `app/`、`document/doc_state/`、`editor/` | 1354 行（`editor/apply.rs`） |
+| 2 交互分发 | `interaction/`、`interaction_menu/` | 841 行（`interaction/panels.rs`） |
+| 3 视图与绘制 | `view/layout/`、`paint/`、`view/table_strategy/` | 1394 行（`view/layout/layout_engine.rs`） |
+| 4 外壳与配置 | `view/settings/`、`theme/`、`i18n/` | 1257 行（`view/settings/mod.rs`） |
+| 5 平台与语法 | `platform/pdf/`、`veil-mermaid-offline/`、`syntax/` | 894 行（`syntax/inline/parser.rs`） |
+
+全局实测：产品源码（排除 `tests/`、`app_tests/`、`*_tests.rs`、`tests.rs`）仅
+`crates/veil-core/src/html/entities.rs`（vendored 数据表，2167 行）超过 1500 行；
+行数门禁已从「目标目录白名单」升级为**全局规则**。
+
+### 门禁（`boundary_guard.rs`，13 项）
+
+新增/收紧 4 项：未类型化错误扩展为 `String | &str | &'static str`（原仅 `String`）、
+全局行数预算、产品源码禁止 `Opaque`/`OpaqueOrigin`、`syntax` 不得依赖 HTML 渲染器。
+原有 9 项（依赖白名单/黑名单、UI 不依赖编排层、Mermaid 不直连光栅化、无 pulldown、
+无 thiserror/anyhow）保持不变。
+
+### 残余状态
+
+- **已关闭**：`print.rs` 静态字符串错误；PDF 多段落脚注分隔符；`Opaque` 兜底；
+  错误矩阵行号定位；UI 巨型模块。
+- **已补齐契约**：引用块/列表项/callout/脚注正文四类嵌入子文档均覆盖
+  「外层引用式链接 + 根脚注编号/重复出现」；`syntax → html` 由门禁守护。
+- **保留并说明**：`html/entities.rs` 是 vendored 数据表，唯一行数豁免；
+  `MediaError::Stub` 仍为 `#[cfg(test)]` 测试替身；第三方原文仍经 `MermaidError`/
+  `MathError`/`ImageError`/`PlatformError` 的 stage+detail 承载，泛化通道仅保留
+  `ThirdPartySource` 穷尽枚举。
 
 ## 总览
 
@@ -145,12 +192,15 @@ Suite B 精确/规范化各 +3，来自一致性档不再把 GFM 裸链接扩展
 | 一 · 单一渲染源 | `05e6f24` | 产品导出/PDF 与门禁共用 `veil_core::html`；pulldown 退出产品路径；CommonMark B 630/631 |
 | 二 · 分层类型化错误 | `09624e1` | 产品 `Result<_, String>` 189 → 0；11 项边界门禁 |
 | 三 · 语义边界拆分 | `eb62666` | block/inline/html/export/pdf_layout 目录化，单模块 ≤1500 行 |
+| 四 · UI 拆分与残余收口 | 本 spec | 五组语义拆分；13 项门禁；产品源码仅 entities.rs >1500 |
 
 本变更不推送 GitHub、不发布 Release、不改版本号；NOT RUN 清单与双 README 文案未改动。
 
 残余风险（按影响排序）：
-1. IR 对容器内部段落/嵌套块不拆块，渲染器用同一 core 解析器递归处理嵌入子文档；这是容器
-   组合边界，已在 spec 与代码注释中写明，并由跨容器定义/脚注单测覆盖。
-2. `veil-ui` UI 编排巨型模块不在本 spec 范围，仍 >1500 行；后续以同一「输入/输出语义」方法拆分。
-3. 第三方/替身端口的不透明诊断以 `{origin, detail}` 承载；产品主路径优先结构化变体。
-4. `platform/print.rs` 的 `Result<usize, &'static str>` 与 vendored 实体数据表不在机械门禁范围。
+1. **保留并说明**：IR 对容器内部段落/嵌套块不拆块，渲染器用同一 core 解析器递归处理嵌入
+   子文档；这是容器组合边界（不是第二解析器），四类容器契约与 `syntax → html` 门禁已覆盖。
+2. **已关闭（本次提交）**：`veil-ui` UI 编排巨型模块已按五组拆分，全部 ≤1500 行。
+3. **已关闭（本次提交）**：第三方/替身端口改用 `ThirdPartySource` 穷尽枚举 +
+   `PortUnsupported`/`#[cfg(test)] Stub`，产品源码禁止 `Opaque`。
+4. **已关闭（本次提交）**：`platform/print.rs` 返回 `PrintError`；vendored 实体数据表
+   作为唯一、注释写明的行数豁免保留。

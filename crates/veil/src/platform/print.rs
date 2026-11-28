@@ -253,14 +253,14 @@ fn rgb(color: [u8; 3]) -> u32 {
 
 /// 打印作业体（begin 之后必经路径）：StartDoc → 逐页贴帧 → EndDoc/AbortDoc。
 /// `margin`：页帧在物理页内的贴图偏移（像素）。
-/// 返回 Ok(已输出页数) 或 Err(提示文案)。任何失败都不留半开作业。
+/// 返回 Ok(已输出页数) 或 Err(可归因的打印错误)。任何失败都不留半开作业。
 fn run_print_job(
     hdc: Hdc,
     session: &mut PrintSession,
     from: usize,
     to: usize,
     margin: i32,
-) -> Result<usize, &'static str> {
+) -> Result<usize, PrintError> {
     let doc_name = wide(t(Key::PrintDocumentName));
     let di = DocInfoW {
         cb_size: std::mem::size_of::<DocInfoW>() as i32,
@@ -270,7 +270,7 @@ fn run_print_job(
         fw_type: 0,
     };
     if unsafe { StartDocW(hdc, &di) } <= 0 {
-        return Err(t(Key::PrintErrStartJob));
+        return Err(PrintError::StartJob);
     }
     let mut done = 0;
     for i in (from - 1)..to {
@@ -312,7 +312,7 @@ fn run_print_job(
             && unsafe { EndPage(hdc) } > 0;
         if !page_ok {
             unsafe { AbortDoc(hdc) };
-            return Err(t(Key::PrintErrInterruptedPartial));
+            return Err(PrintError::InterruptedPartial);
         }
         done += 1;
     }
@@ -405,7 +405,7 @@ fn run_layout_job(
     page_h: i32,
     from: usize,
     to: usize,
-) -> Result<usize, &'static str> {
+) -> Result<usize, PrintError> {
     let doc_name = wide(t(Key::PrintDocumentName));
     let di = DocInfoW {
         cb_size: std::mem::size_of::<DocInfoW>() as i32,
@@ -415,7 +415,7 @@ fn run_layout_job(
         fw_type: 0,
     };
     if unsafe { StartDocW(hdc, &di) } <= 0 {
-        return Err(t(Key::PrintErrStartJob));
+        return Err(PrintError::StartJob);
     }
     // 等比缩放 + 居中：不拉伸版面比例（与导出的 A4 观感一致）。
     let s = (page_w as f32 / A4_WIDTH)
@@ -431,7 +431,7 @@ fn run_layout_job(
         };
         if unsafe { StartPage(hdc) } <= 0 {
             unsafe { AbortDoc(hdc) };
-            return Err(t(Key::PrintErrInterruptedNewPage));
+            return Err(PrintError::InterruptedNewPage);
         }
         for op in ops {
             draw_op(
@@ -447,12 +447,12 @@ fn run_layout_job(
         }
         if unsafe { EndPage(hdc) } <= 0 {
             unsafe { AbortDoc(hdc) };
-            return Err(t(Key::PrintErrInterruptedPartial));
+            return Err(PrintError::InterruptedPartial);
         }
         done += 1;
     }
     if unsafe { EndDoc(hdc) } <= 0 {
-        return Err(t(Key::PrintErrInterruptedEnd));
+        return Err(PrintError::InterruptedEnd);
     }
     Ok(done)
 }
@@ -777,7 +777,7 @@ impl Print for WinPrint {
                 unsafe { DeleteDC(hdc) };
                 match result {
                     Ok(n) => session.notice(&tf(Key::PrintSentPagesUnified, &[&n.to_string()])),
-                    Err(e) => session.print_error(e),
+                    Err(e) => session.print_error(&e.to_string()),
                 }
             }
             Err(e) => {
@@ -798,7 +798,7 @@ impl Print for WinPrint {
                 session.end();
                 match result {
                     Ok(n) => session.notice(&tf(Key::PrintSentPagesScreen, &[&n.to_string()])),
-                    Err(e) => session.print_error(e),
+                    Err(e) => session.print_error(&e.to_string()),
                 }
             }
         }

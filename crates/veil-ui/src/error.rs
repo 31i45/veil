@@ -7,8 +7,9 @@
 //! - 底层 `std::io::Error` / `FromUtf8Error` 通过 [`std::error::Error::source`] 保留，
 //!   跨层传播只经 `From` / 显式 `match`，不吞掉原始原因。
 //!
-//! 仅当端口替身或第三方库只能提供不透明诊断文本时，才用 [`UiError::stub`]
-//! （`OpaqueOrigin::Stub` / `ThirdParty`）作为兜底；产品路径优先使用结构化变体。
+//! 本仓库可归因的失败一律使用具名结构化变体；第三方库只能提供不透明诊断文本时，
+//! 用 [`UiError::ThirdParty`]（来源是穷尽枚举 [`ThirdPartySource`]）承载；
+//! 测试门面/替身用 `port_unsupported` 构造，不进入产品路径。
 
 use std::fmt;
 use std::path::PathBuf;
@@ -44,11 +45,17 @@ pub enum UiError {
     ConflictNameExhausted,
     /// 事件循环/启动阶段失败。
     Platform(PlatformError),
-    /// 无法结构化的兜底诊断（替身端口或第三方库原文）。
-    Opaque {
-        origin: OpaqueOrigin,
+    /// 第三方库只能提供原文诊断时的兜底（来源必须具名，禁止本仓库路径使用）。
+    ThirdParty {
+        source: ThirdPartySource,
         detail: String,
     },
+    /// 只读门面/测试替身明确拒绝的端口操作（端口名 + 可读说明）。
+    /// 仅测试门面（`qa`）允许构造；产品端口不得返回。
+    PortUnsupported { port: &'static str, detail: String },
+    /// 测试替身的兜底诊断（仅测试构建，不进产品路径）。
+    #[cfg(test)]
+    Stub(String),
 }
 
 /// IO 操作种类：决定 `Display` 复用的既有 i18n 模板。
@@ -259,13 +266,22 @@ pub enum PlatformError {
     Startup { detail: String },
 }
 
-/// 兜底诊断的来源。
+/// 第三方不透明诊断的真实来源（穷尽枚举，不设 `Other` 兜底）。
+///
+/// 只有这些库/系统组件会以「仅一段文本」的形式报告失败，无法在本仓库内进一步
+/// 结构化；新增来源必须同时更新允许清单与 `docs/error-recovery-layering.md`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OpaqueOrigin {
-    /// headless 替身/门面端口。
-    Stub,
-    /// 第三方库原文。
-    ThirdParty,
+pub enum ThirdPartySource {
+    /// winit：事件循环创建/运行与窗口创建。
+    Winit,
+    /// QuickJS：Mermaid 脚本执行/超时。
+    QuickJs,
+    /// WIC/COM：位图解码。
+    Wic,
+    /// latex-rust：TeX 解析与光栅化。
+    LatexRust,
+    /// cosmic-text：字形整形与断行。
+    CosmicText,
 }
 
 impl UiError {
@@ -431,18 +447,24 @@ impl UiError {
         })
     }
 
-    /// 替身/门面端口的兜底诊断（仅用于 headless 测试门面与第三方不透明文本）。
+    /// 测试替身/门面的兜底诊断（仅测试构建可见，不进产品路径）。
+    #[cfg(test)]
     pub fn stub(detail: impl Into<String>) -> Self {
-        Self::Opaque {
-            origin: OpaqueOrigin::Stub,
+        Self::Stub(detail.into())
+    }
+
+    /// 只读门面明确拒绝的端口操作（`port` 为端口名，诊断只面向 harness）。
+    pub fn port_unsupported(port: &'static str, detail: impl Into<String>) -> Self {
+        Self::PortUnsupported {
+            port,
             detail: detail.into(),
         }
     }
 
-    /// 第三方库原文诊断。
-    pub fn third_party(detail: impl Into<String>) -> Self {
-        Self::Opaque {
-            origin: OpaqueOrigin::ThirdParty,
+    /// 第三方库原文诊断（来源必须具名）。
+    pub fn third_party(source: ThirdPartySource, detail: impl Into<String>) -> Self {
+        Self::ThirdParty {
+            source,
             detail: detail.into(),
         }
     }
@@ -610,7 +632,10 @@ impl fmt::Display for UiError {
             UiError::Mermaid(e) => write!(f, "{e}"),
             UiError::ConflictNameExhausted => f.write_str(t(Key::NoticeConflictNameExhausted)),
             UiError::Platform(e) => write!(f, "{e}"),
-            UiError::Opaque { detail, .. } => f.write_str(detail),
+            UiError::ThirdParty { detail, .. } => f.write_str(detail),
+            UiError::PortUnsupported { port, detail } => write!(f, "{port}: {detail}"),
+            #[cfg(test)]
+            UiError::Stub(detail) => f.write_str(detail),
         }
     }
 }
@@ -673,10 +698,16 @@ impl Clone for UiError {
             }),
             UiError::ConflictNameExhausted => UiError::ConflictNameExhausted,
             UiError::Platform(e) => UiError::Platform(e.clone()),
-            UiError::Opaque { origin, detail } => UiError::Opaque {
-                origin: *origin,
+            UiError::ThirdParty { source, detail } => UiError::ThirdParty {
+                source: *source,
                 detail: detail.clone(),
             },
+            UiError::PortUnsupported { port, detail } => UiError::PortUnsupported {
+                port,
+                detail: detail.clone(),
+            },
+            #[cfg(test)]
+            UiError::Stub(detail) => UiError::Stub(detail.clone()),
         }
     }
 }

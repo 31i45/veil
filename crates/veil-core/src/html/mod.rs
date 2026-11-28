@@ -149,11 +149,15 @@ pub fn plain_text_fragment(md: &str) -> String {
                 plain_region(&text, range.start, &nodes)
             }
         };
+        // 块区间可能包含段末空行，行内纯文本会产生多余空格：逐块去首尾空白，
+        // 保证多段之间恒为一个分隔空格。
+        let line = line.trim();
         if !line.is_empty() {
-            lines.push(line);
+            lines.push(line.to_string());
         }
     }
-    lines.join("\n")
+    // 段落间用单个空格连接：纯文本消费者（PDF 脚注）不需要硬换行，也不能让两段粘连。
+    lines.join(" ")
 }
 
 // =============================================================================
@@ -673,5 +677,52 @@ mod tests {
             "容器内脚注应命中根文档定义: {html}"
         );
         assert!(html.contains("<li id=\"fn-1\">"), "脚注区应输出: {html}");
+    }
+
+    /// 列表项子文档共享根文档脚注编号：第二次出现加 `-2` 后缀。
+    #[test]
+    fn list_item_footnote_ref_reuses_outer_numbering() {
+        let html = render("正文[^1]\n\n- 列表[^1]\n\n[^1]: 说明\n");
+        assert!(
+            html.contains("href=\"#fn-1\" id=\"fnref-1-2\""),
+            "列表项内脚注应复用根编号: {html}"
+        );
+    }
+
+    /// callout 子文档同样继承根文档脚注编号与已出现次数。
+    #[test]
+    fn callout_footnote_ref_reuses_outer_numbering() {
+        let html = render("正文[^1]\n\n> [!NOTE]\n> callout[^1]\n\n[^1]: 说明\n");
+        assert!(
+            html.contains("href=\"#fn-1\" id=\"fnref-1-2\""),
+            "callout 内脚注应复用根编号: {html}"
+        );
+    }
+
+    /// 脚注正文本身也是嵌入子文档：既能解析外层引用式链接，也能引用根脚注编号
+    /// （重复出现带 `-2` 后缀）。
+    #[test]
+    fn footnote_body_resolves_outer_link_and_numbers() {
+        let html = render(
+            "正文[^1] 与 [^2]\n\n[^1]: 脚注 [a][x] 也引用 [^2]\n\n[x]: https://e.com\n\n[^2]: 第二\n",
+        );
+        assert!(
+            html.contains("<a href=\"https://e.com\">a</a>"),
+            "脚注正文应解析外层链接定义: {html}"
+        );
+        assert!(
+            html.contains("href=\"#fn-2\" id=\"fnref-2-2\""),
+            "脚注正文内重复引用应复用根编号: {html}"
+        );
+    }
+
+    /// 多段落脚注正文压成纯文本：段间恰好一个空格，不硬换行、不粘连。
+    /// PDF 侧 `footnote_plain_text` 直接消费本函数，不再自行拼接分隔符。
+    #[test]
+    fn plain_text_joins_paragraphs_with_single_space() {
+        let text = plain_text_fragment("alpha\n\nbeta");
+        assert_eq!(text, "alpha beta", "两段之间应恰好一个空格: {text:?}");
+        assert!(!text.contains('\n'), "纯文本不得保留硬换行: {text:?}");
+        assert!(!text.contains("alphabeta"), "两段不得直接粘连: {text:?}");
     }
 }

@@ -3,10 +3,13 @@
 //! 缓存失效入口的唯一性由 `app_tests::memo_hit_equals_forced_after_any_sequence`
 //! 等基线性质测试守护（派生缓存命中 == 强制重算）。
 //!
-//! 另含三项产品源码门禁（阶段二·分层类型化错误）：
-//! - 产品代码不得返回 `Result<_, String>`（测试模块与测试目录除外）；
+//! 另含产品源码门禁（阶段二·分层类型化错误 / 本 spec 的残余收口）：
+//! - 产品代码不得返回未类型化错误 `Result<_, String | &str | &'static str>`
+//!   （测试模块与测试目录除外）；
 //! - 产品路径不得重新引入 `pulldown_cmark`（渲染只能经 `veil_core::html`）；
-//! - 产品依赖不得引入 `thiserror` / `anyhow`（手写枚举 + `Display`）。
+//! - 产品依赖不得引入 `thiserror` / `anyhow`（手写枚举 + `Display`）；
+//! - 全局行数预算：任意产品源码单个 `.rs` ≤1500 行（唯一豁免是 vendored 实体表）；
+//! - 不得回潮通用不透明诊断兜底；语法层不得依赖 HTML 渲染器（语法 → IR 单向）。
 
 const CORE_MANIFEST: &str = include_str!("../../veil-core/Cargo.toml");
 
@@ -245,9 +248,10 @@ fn product_part(src: &str) -> &str {
     src
 }
 
-/// 统计错误类型为 `String` 的 `Result<_, String>`（支持多行泛型、嵌套尖括号）。
-/// 只认同名标识符：`HashMap<String, String>` 等不会被误计。
-fn string_error_results(src: &str) -> Vec<String> {
+/// 统计错误类型未类型化的 `Result<_, T>`：`String` / `&str` / `&'static str`
+/// （支持多行泛型、嵌套尖括号与带生命周期引用）。
+/// 只认同名标识符：`HashMap<String, String>`、`Vec<String>` 等不会被误计。
+fn untyped_error_results(src: &str) -> Vec<String> {
     let bytes = src.as_bytes();
     let mut hits = Vec::new();
     let mut i = 0usize;
@@ -287,10 +291,15 @@ fn string_error_results(src: &str) -> Vec<String> {
         }
         if let Some(c) = comma {
             let err = src[c + 1..k].trim().trim_end_matches('>').trim();
-            let err = err.strip_prefix("&'static ").unwrap_or(err).trim();
+            // 去掉引用与生命周期：`&str` / `&'static str` / `&'a str` 都归一到 `str`。
+            let bare = err.strip_prefix('&').unwrap_or(err).trim();
+            let bare = match bare.strip_prefix('\'') {
+                Some(rest) => rest.split_whitespace().nth(1).unwrap_or(bare),
+                None => bare,
+            };
             if matches!(
-                err,
-                "String" | "std::string::String" | "alloc::string::String"
+                bare,
+                "String" | "std::string::String" | "alloc::string::String" | "str"
             ) {
                 let line = src[..start].bytes().filter(|&b| b == b'\n').count() + 1;
                 hits.push(format!("line {line}: {}", src[start..k + 1].trim()));
@@ -302,10 +311,10 @@ fn string_error_results(src: &str) -> Vec<String> {
 }
 
 #[test]
-fn product_sources_have_no_string_error_results() {
+fn product_sources_have_no_untyped_error_results() {
     let mut failures = Vec::new();
     for (path, text) in product_sources() {
-        let hits = string_error_results(product_part(&text));
+        let hits = untyped_error_results(product_part(&text));
         if !hits.is_empty() {
             let rel = path.strip_prefix(workspace_root()).unwrap_or(&path);
             failures.push(format!("{}: {hits:?}", rel.display()));
@@ -313,7 +322,7 @@ fn product_sources_have_no_string_error_results() {
     }
     assert!(
         failures.is_empty(),
-        "产品代码仍返回 Result<_, String>（应返回本层错误枚举）：{failures:#?}"
+        "产品代码仍返回未类型化错误 Result<_, String|&str|&'static str>（应返回本层错误枚举）：{failures:#?}"
     );
 }
 
@@ -332,17 +341,12 @@ fn product_sources_do_not_reparse_with_pulldown() {
     );
 }
 
-/// 阶段三拆分目标的规模预算：单个逻辑模块文件 ≤1500 行。
-/// `html/entities.rs` 是 vendored 的 HTML5 实体数据表（非逻辑代码），不计入。
+/// 全局行数预算：任意产品源码单个 `.rs` ≤1500 行。
+/// 唯一豁免 `crates/veil-core/src/html/entities.rs`——vendored HTML5 实体数据表
+/// （原样复制自 pulldown-cmark，保留 MIT 头），不是逻辑代码，不按模块预算约束。
+/// 规则是全局的：不设目录白名单，测试文件由 `product_sources` 按名称排除。
 #[test]
 fn split_modules_stay_under_line_budget() {
-    let budget_dirs = [
-        "crates/veil-core/src/syntax/block",
-        "crates/veil-core/src/syntax/inline",
-        "crates/veil-core/src/html",
-        "crates/veil/src/platform/pdf_layout",
-        "crates/veil/src/export",
-    ];
     let mut failures = Vec::new();
     for (path, text) in product_sources() {
         let rel = path
@@ -351,10 +355,7 @@ fn split_modules_stay_under_line_budget() {
             .to_string_lossy()
             .replace('\\', "/");
         if rel.ends_with("html/entities.rs") {
-            continue;
-        }
-        if !budget_dirs.iter().any(|d| rel.starts_with(d)) {
-            continue;
+            continue; // vendored 数据表
         }
         let lines = text.lines().count();
         if lines > 1500 {
@@ -363,8 +364,70 @@ fn split_modules_stay_under_line_budget() {
     }
     assert!(
         failures.is_empty(),
-        "拆分后的模块超过 1500 行预算：{failures:?}"
+        "产品源码超过 1500 行预算（唯一豁免 html/entities.rs）：{failures:?}"
     );
+}
+
+/// 防止「字符串错误换皮」回潮：产品源码不得出现通用不透明诊断兜底。
+/// 本仓库可归因的失败必须用具名结构化变体；第三方只能经 `ThirdPartySource` 穷尽枚举。
+#[test]
+fn product_sources_do_not_use_generic_opaque_diagnostics() {
+    let mut failures = Vec::new();
+    for (path, text) in product_sources() {
+        let src = product_part(&text);
+        if src.contains("Opaque") || src.contains("OpaqueOrigin") {
+            let rel = path.strip_prefix(workspace_root()).unwrap_or(&path);
+            failures.push(rel.display().to_string());
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "产品源码不得出现通用不透明诊断（Opaque/OpaqueOrigin）：第三方请用具名 ThirdPartySource，\
+         本仓库路径请用结构化变体。命中：{failures:?}"
+    );
+}
+
+/// 语法层 → IR 单向：`veil-core/src/syntax/**` 不得依赖 HTML 渲染器。
+/// 语法层自带同名的 `syntax::html`（HTML 块/标签扫描原语），`super::html::…` 是本地模块，
+/// 合法；跨层引用 `crate::html` / `veil_core::html` / 裸 `html::` 一律拒绝。
+#[test]
+fn syntax_layer_does_not_depend_on_html_renderer() {
+    let syntax_root = workspace_root().join("crates/veil-core/src/syntax");
+    let mut failures = Vec::new();
+    for (path, text) in product_sources() {
+        if !path.starts_with(&syntax_root) {
+            continue;
+        }
+        let src = product_part(&text);
+        if let Some(pos) = renderer_html_reference(src) {
+            let line = src[..pos].bytes().filter(|&b| b == b'\n').count() + 1;
+            let rel = path.strip_prefix(workspace_root()).unwrap_or(&path);
+            failures.push(format!("{}:{line}", rel.display()));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "syntax 不得依赖 HTML 渲染器（语法 → IR 单向；本地 super::html 除外）：{failures:?}"
+    );
+}
+
+/// 返回首个「依赖渲染器 html 模块」的字节位置。
+fn renderer_html_reference(src: &str) -> Option<usize> {
+    if let Some(pos) = src.find("crate::html") {
+        return Some(pos);
+    }
+    if let Some(pos) = src.find("veil_core::html") {
+        return Some(pos);
+    }
+    let mut base = 0usize;
+    while let Some(offset) = src[base..].find("html::") {
+        let abs = base + offset;
+        if !src[..abs].ends_with("super::") {
+            return Some(abs);
+        }
+        base = abs + "html::".len();
+    }
+    None
 }
 
 #[test]

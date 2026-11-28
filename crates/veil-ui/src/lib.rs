@@ -70,8 +70,8 @@ pub use chrome::path_label;
 pub use docio::decode;
 pub use error::{
     ExportError, ImageError, ImageStage, IoError, IoOp, LinkError, Location, MathError, MathStage,
-    MermaidError, MermaidStage, OpaqueOrigin, PlatformError, RecoveryError, SnapshotError,
-    TextTarget, UiError, UiResult, WatchError,
+    MermaidError, MermaidStage, PlatformError, RecoveryError, SnapshotError, TextTarget,
+    ThirdPartySource, UiError, UiResult, WatchError,
 };
 pub use image::{AssetMigration, AssetStore, ImageData, ImageLoader};
 pub use math::{MathImage, MathRenderer};

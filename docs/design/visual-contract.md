@@ -3,7 +3,7 @@
 - 版本：v1（2026-11-27）
 - 状态：生效，后续所有视觉改动的唯一裁决依据
 - 适用范围：屏幕渲染（`crates/veil-ui`）、HTML/PDF 导出（`crates/veil`）
-- 数值依据文件：`crates/veil-ui/src/tokens.rs`、`crates/veil-ui/src/theme.rs`、`crates/veil-ui/src/view/style.rs`、`crates/veil-ui/src/view/layout.rs`、`crates/veil/src/platform/pdf_layout.rs`、`crates/veil-ui/src/theme_matrix_tests.rs`
+- 数值依据文件：`crates/veil-ui/src/tokens.rs`、`crates/veil-ui/src/theme.rs`、`crates/veil-ui/src/view/style.rs`、`crates/veil-ui/src/view/layout.rs`、`crates/veil/src/platform/pdf_layout/`、`crates/veil-ui/src/theme_matrix_tests.rs`
 
 本契约只写可执行规则，不写风格描述。凡与本文冲突的视觉实现，以本文为准；若要偏离，先改本文并记录理由，再改代码。
 
@@ -105,7 +105,7 @@ screen_ratio(level) = min( 基准比值(level), cap(level) )     // 屏幕：按
 cap = [1.6, 1.4, 1.2, 1.1, 1.1, 1.1]（H1..H6）
 ```
 
-- 纸面保留六档细分（`crates/veil/src/platform/pdf_layout.rs` 的 `heading_size`）。
+- 纸面保留六档细分（`crates/veil/src/platform/pdf_layout/` 的 `heading_size`）。
 - 屏幕把 H1–H6 逐级夹到 `cap`（`crates/veil-ui/src/view/layout.rs` 的 `block_scale`，SetextHeading(1)/(2) 与 AtxHeading(1)/(2) 同级）。
 - **两处必须从同一张基准表派生，禁止各写一套。** 现状两侧仍是字面量，属实现欠账：后续改为共享基准表 + 各自夹取，结果必须与本表逐格一致。
 
@@ -118,7 +118,7 @@ cap = [1.6, 1.4, 1.2, 1.1, 1.1, 1.1]（H1..H6）
 | 纸面代码 | 0.875 | 9.625 | `type_scale::paper_code_size()`（`PAPER_CODE_RATIO`） |
 | 纸面表格 | 0.8 | 8.8 | `type_scale::paper_table_size()`（`PAPER_TABLE_RATIO`） |
 
-- 唯一来源是 `crates/veil-ui/src/type_scale.rs` 的 `paper_code_size` / `paper_table_size`；`crates/veil/src/platform/pdf_layout.rs` 的 `CODE_SIZE` / `TABLE_SIZE` 只能引用它们，不得再写字面量。
+- 唯一来源是 `crates/veil-ui/src/type_scale.rs` 的 `paper_code_size` / `paper_table_size`；`crates/veil/src/platform/pdf_layout/` 的 `CODE_SIZE` / `TABLE_SIZE` 只能引用它们，不得再写字面量。
 - 行高随字号同比（`metrics.line_height(size)`），与 §3.1「行高只由字号乘固定比值得到」一致。
 - **纸面字号不再出现 9.3 一类任意值**：任何未在本节与 §3.1 / §3.2 登记的纸面字号都视为违规。
 
@@ -235,7 +235,7 @@ cap = [1.6, 1.4, 1.2, 1.1, 1.1, 1.1]（H1..H6）
 
 #### 6.2.1 15 个样式位的并存与优先级矩阵（可执行表）
 
-「锁定」列给出把它们钉在测试上的用例（`crates/veil-ui/src/view/style.rs` 的 `mod tests`、`view/layout_tests.rs`、`crates/veil/src/export.rs` 的测试模块）。
+「锁定」列给出把它们钉在测试上的用例（`crates/veil-ui/src/view/style.rs` 的 `mod tests`、`view/layout_tests.rs`、`crates/veil/src/export/` 的测试模块）。
 
 | # | 样式位 | 允许并存的位 | 叠加时的确定行为 | 禁止 / 退化 | 锁定 |
 |---|---|---|---|---|---|
@@ -264,7 +264,7 @@ cap = [1.6, 1.4, 1.2, 1.1, 1.1, 1.1]（H1..H6）
 ### 6.3 `Style.bg`（作者 `background-color`）的裁决
 
 - **结论（W3 裁决）**：**接受为内容色，屏幕与导出两侧都保留。** 方案 A 生效；不采用「删屏幕保主题纯度」的方案 B。
-- **事实依据**：屏幕侧 `view/layout_engine.rs` 产出 `UnderKind::StyleBg(rgb)`（rank 5），`paint.rs` 的 `paint_under_decor` 以 `[r,g,b,255]` 不透明填充（测试 `layout_inline_tests::inline_html_style_bg_and_underline_decorations`）；HTML 导出侧 `export.rs` 的 `collect_html_inlines` → `format_html_attrs` 原样输出净化后的 `style="background-color:#rrggbb"`（测试 `inline_background_color_is_preserved_on_export`）；PDF 侧 `platform/pdf_layout.rs` 把 `background_color` 写入 `Style.highlight`（覆盖 mark/code 的默认底色）。三侧都保留，符合「屏幕与导出必须一致」。
+- **事实依据**：屏幕侧 `view/layout_engine.rs` 产出 `UnderKind::StyleBg(rgb)`（rank 5），`paint.rs` 的 `paint_under_decor` 以 `[r,g,b,255]` 不透明填充（测试 `layout_inline_tests::inline_html_style_bg_and_underline_decorations`）；HTML 导出侧由 `veil_core::html` 的产品档输出净化后的 `style="background-color:#rrggbb"`（测试 `inline_background_color_is_preserved_on_export`）；PDF 侧 `platform/pdf_layout/` 把 `background_color` 写入 `Style.highlight`（覆盖 mark/code 的默认底色）。三侧都保留，符合「屏幕与导出必须一致」。
 - **约束（生效）**：
   1. 不参与 §一 的正文彩色预算——它是内容色，不是主题层级色；
   2. 不随主题变化：浅色 / 深色 / 高对比度三主题下显示同一个作者色；
@@ -311,7 +311,7 @@ cap = [1.6, 1.4, 1.2, 1.1, 1.1, 1.1]（H1..H6）
 | `code_bg` 浅色 | `[245,245,245,255]` | `crates/veil-ui/src/theme.rs`（`Theme::light`） |
 | `code_bg` 深色 | `[40,40,40,255]` | `crates/veil-ui/src/theme.rs`（`Theme::dark`） |
 | `QUOTE_RAIL` | `3.0` | `crates/veil-ui/src/tokens.rs`（`doc::QUOTE_RAIL`） |
-| 标题比值表 | §3.2 全表（基准比值 H1–H6 = 2.00 / 1.64 / 1.41 / 1.27 / 1.18 / 1.14，屏幕夹取上限 = 1.6 / 1.4 / 1.2 / 1.1 / 1.1 / 1.1） | `docs/design/visual-contract.md` §3.2（实现位于 `view/layout.rs`、`platform/pdf_layout.rs`） |
+| 标题比值表 | §3.2 全表（基准比值 H1–H6 = 2.00 / 1.64 / 1.41 / 1.27 / 1.18 / 1.14，屏幕夹取上限 = 1.6 / 1.4 / 1.2 / 1.1 / 1.1 / 1.1） | `docs/design/visual-contract.md` §3.2（实现位于 `view/layout.rs`、`platform/pdf_layout/`） |
 
 冻结解释：
 

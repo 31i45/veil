@@ -33,6 +33,8 @@ release profile 为 `panic="abort"`：任何未捕获 panic 都是进程级终�
 ## 3. 恢复行为矩阵
 
 > 每行均可 grep 定位。`U=crates/veil-ui/src`，`V=crates/veil/src`，`P=V/platform`，`M=crates/veil-mermaid-offline/src`。
+> 行号是 2026-11-27 快照；2026-11-29 按语义拆分后（`export/`、`pdf_layout/`、`syntax/block/` 等），
+> 请以「文件 + 符号名」定位，模块目录见 `architecture-layering.md` §2。
 > "诊断归因"列描述失败时原始原因如何被保留。
 
 | # | 失败点 | 源码位置 | 失败分类 | 恢复动作 | 用户可见性 | 诊断归因 | 守护测试 |
@@ -49,7 +51,7 @@ release profile 为 `panic="abort"`：任何未捕获 panic 都是进程级终�
 | 10 | HTTP 抓取 | `P/http.rs:373-385` | URL / HTTP / 线程 | URL 校验回传 Err；spawn 失败回传 Err（G3） | 经 #5 降级 | 是：Err 文本 | `actual_loopback_peer_fails_closed` 等 |
 | 11 | IPC 单实例 | `V/lib.rs:111-133`、`P/ipc.rs` | OS / 帧 | 入口 `Err` 退出；运行期帧失败诊断后继续（G4） | 模态 | 是：入口模态；帧失败 stderr | IPC 帧/超时用例 |
 | 12 | 打印 | `P/print.rs:721-748` | Win32 / GDI | 用户取消静默；API 失败诊断（G5）；版面失败回退 | 通知/模态 | 是：错误码 stderr | 打印版面回退用例 |
-| 13 | HTML 导出 | `V/export.rs`、`U/document/doc_state.rs` | 媒体 / IO | 公式源码、图片 alt 或 `Err` | 模态/降级产物 | 是 | 导出失败通知用例 |
+| 13 | HTML 导出 | `V/export/`、`U/document/doc_state.rs` | 媒体 / IO | 公式源码、图片 alt 或 `Err` | 模态/降级产物 | 是 | 导出失败通知用例 |
 | 14 | PDF 导出 | `P/pdf_media.rs:56-69`、`P/print.rs` | 媒体 / IO | 公式经 `catch_unwind` 隔离为 Err + 媒体降级 | 模态 | 是 | `math_image_becomes_image_xobject_in_pdf` |
 | 15 | 配置/主题加载 | `U/app.rs:1087-1101`、`U/theme.rs:1165` | TOML / IO | 解析错→默认+通知；读取 NotFound 静默、其余诊断（G2） | 解析错通知 | 是：解析错含原因；读取失败 stderr | 配置损坏/忽略用例 |
 | 16 | 快照/会话/恢复 | `U/document/doc_state.rs:337-351` | IO / 损坏 | 写失败 `Err` 重试 + 通知；坏恢复清除 | 部分通知 | 是：stderr + 通知 | 恢复写入失败用例 |

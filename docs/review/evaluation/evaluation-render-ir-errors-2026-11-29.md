@@ -137,3 +137,20 @@ Suite B 精确/规范化各 +3，来自一致性档不再把 GFM 裸链接扩展
   `interaction_menu.rs`）不在本 spec 范围，留待后续以同一方法拆分。
 - `html/entities.rs` 是第三方数据表（保留 MIT 头），不按逻辑模块行数预算约束。
 - `docs/` 中仍有历史 `export.rs` 路径叙述，收口阶段统一刷新。
+
+## 总览
+
+| 阶段 | 提交 | 结果 |
+|---|---|---|
+| 一 · 单一渲染源 | `05e6f24` | 产品导出/PDF 与门禁共用 `veil_core::html`；pulldown 退出产品路径；CommonMark B 630/631 |
+| 二 · 分层类型化错误 | `09624e1` | 产品 `Result<_, String>` 189 → 0；11 项边界门禁 |
+| 三 · 语义边界拆分 | `eb62666` | block/inline/html/export/pdf_layout 目录化，单模块 ≤1500 行 |
+
+本变更不推送 GitHub、不发布 Release、不改版本号；NOT RUN 清单与双 README 文案未改动。
+
+残余风险（按影响排序）：
+1. IR 对容器内部段落/嵌套块不拆块，渲染器用同一 core 解析器递归处理嵌入子文档；这是容器
+   组合边界，已在 spec 与代码注释中写明，并由跨容器定义/脚注单测覆盖。
+2. `veil-ui` UI 编排巨型模块不在本 spec 范围，仍 >1500 行；后续以同一「输入/输出语义」方法拆分。
+3. 第三方/替身端口的不透明诊断以 `{origin, detail}` 承载；产品主路径优先结构化变体。
+4. `platform/print.rs` 的 `Result<usize, &'static str>` 与 vendored 实体数据表不在机械门禁范围。

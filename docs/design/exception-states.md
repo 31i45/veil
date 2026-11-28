@@ -41,7 +41,7 @@
 | 导出（HTML / PDF / 打印） | 空 | `notice.output_empty_document`（空文档守卫，菜单项同时禁用） | 危险（错误 notice） | 先输入内容；空文档时菜单/快捷键 no-op | 否（不产生文件） | `crates/veil-ui/src/interaction_menu.rs::output_allowed` |
 | 导出（HTML / PDF / 打印） | 加载 | 不适用（HTML 同步生成；PDF/打印同步分页排版，无进度条，大文档会阻塞 UI） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/document/doc_state.rs::export_now`；`crates/veil/src/platform/print.rs::build_print_layout` |
 | 导出（HTML / PDF / 打印） | 错误 | HTML：`modal.export_failed.*` + `notice.export_failed`；PDF：`modal.export_pdf_failed.*`；打印：`modal.print_failed.*` + `print.err.*`；取消：`notice.export_cancelled` | 危险（错误模态 + 错误 notice） | 弹窗“重试（R）/ 取消（Esc）”；取消导出为正常提示 | 否（失败不写目标文件；临时文件会清理） | `crates/veil-ui/src/document/doc_state.rs::export_now`；`crates/veil/src/platform/print.rs::export_pdf_error`、`print_error` |
-| 导出（HTML / PDF / 打印） | 降级 | HTML：公式失败 → `<pre class="math-source">`；缺失 Mermaid 预览 → `export.mermaid_unavailable` 注释 + 源码块。PDF/打印：图片/公式失败 → alt/源码文本；Mermaid 无数据 → 源码代码块 | 危险（HTML 公式源码）/ 中性（PDF 文本降级、Mermaid 源码） | 导出前先预览公式与 Mermaid；失败可修正后重新导出 | 是（降级结果写入导出文件） | `crates/veil/src/export.rs`（`math-source` 样式、`block` 的 Mermaid 分支）；`crates/veil/src/platform/pdf_layout.rs::mermaid_block` |
+| 导出（HTML / PDF / 打印） | 降级 | HTML：公式失败 → `<pre class="math-source">`；缺失 Mermaid 预览 → `export.mermaid_unavailable` 注释 + 源码块。PDF/打印：图片/公式失败 → alt/源码文本；Mermaid 无数据 → 源码代码块 | 危险（HTML 公式源码）/ 中性（PDF 文本降级、Mermaid 源码） | 导出前先预览公式与 Mermaid；失败可修正后重新导出 | 是（降级结果写入导出文件） | `crates/veil/src/export/`（`head` 的 `math-source` 样式、`assets` 的 Mermaid 分支）；`crates/veil/src/platform/pdf_layout/media.rs::mermaid_block` |
 | 远程图片（正文内） | 空 | 不适用（文档不含远程图片时不产生任何占位） | 不适用 | 不适用 | 不适用 | —（`crates/veil-ui/src/paint.rs::ensure_layouts_range`） |
 | 远程图片（正文内） | 加载 | 无（首次遇见图发起请求，未就绪按 alt 文本占位） | 中性（alt 用正文色） | 等待；被阻止时可在设置开启“允许远程图片” | 否（待处理/缓存只在内存） | `crates/veil-ui/src/paint.rs::ensure_layouts_range`、`request_remote_image`；`crates/veil-ui/src/app.rs::poll_remote_images` |
 | 远程图片（正文内） | 错误 | `notice.remote_image_failed`（状态栏错误提示），正文降级为 alt | 危险（错误 notice）+ 中性 alt | 检查 URL/网络；或在设置中允许远程图片后重试 | 否（`remote_failed` 为内存缓存） | `crates/veil-ui/src/paint.rs::ensure_layouts_range`；`crates/veil-ui/src/app.rs::poll_remote_images` |
@@ -62,7 +62,7 @@
 | G1 | 公式渲染失败只写 stderr 并降级源码，无界面提示 | 失败块右上角绘制一行 `math.render_failed_hint`（`theme.danger` 小字），不新增弹窗、不改布局高度；光标进入块内按源码编辑时不叠加提示 | `crates/veil-ui/src/paint.rs::math_failure_notice`（渲染循环 `BlockKind::Math` 分支） | `app_tests/media.rs::math_render_failure_degrades_to_source` |
 | G2 | 快速打开的目录读取失败被 `.ok()` 吞掉，与“无候选”同貌 | `refresh_quick` 记录 `read_failed`；浮层空结果改用 `quick_open.read_failed`（危险色），Esc 关闭后重新打开即重试 | `crates/veil-ui/src/interaction.rs::refresh_quick`、`paint_overlay.rs::paint_quick`、`view/quick_open.rs::empty_notice` | `view/quick_open.rs::read_failure_is_distinct_from_empty_and_marked_as_error`、`app_tests/persist.rs::quick_open_surfaces_directory_read_failure` |
 | G3 | 图片预览位图缺失时静默只剩遮罩 | 保留遮罩并居中绘制 `image.preview_unavailable`，取 `tokens::state::empty_fg` 中性色（缺失非错误操作，不用危险色） | `crates/veil-ui/src/view/image_preview.rs::paint` | `view/image_preview.rs::missing_bitmap_hint_is_neutral_and_localized`、`app_tests/app.rs::image_preview_missing_bitmap_draws_neutral_hint` |
-| G5 | PDF 页边距：PDF 夹取 5–60 mm，配置/设置允许 0–50 mm，0–5 mm 被静默提升 | 统一为 **5–50 mm**：`EXPORT_MARGIN_MM_MIN/MAX` 单一常量，配置解析夹取、设置字段范围与 apply 夹取、`PageGeom::a4` 全部共用；设置弹窗标签同步为 5–50 | `crates/veil-ui/src/theme.rs`、`view/settings.rs`、`crates/veil/src/platform/pdf_layout.rs::PageGeom::a4` | `theme.rs::export_margin_clamps_to_shared_pdf_interval`、`view/settings.rs::export_margin_field_range_matches_pdf_interval`、`pdf_layout.rs::page_margin_clamps_to_shared_interval` |
+| G5 | PDF 页边距：PDF 夹取 5–60 mm，配置/设置允许 0–50 mm，0–5 mm 被静默提升 | 统一为 **5–50 mm**：`EXPORT_MARGIN_MM_MIN/MAX` 单一常量，配置解析夹取、设置字段范围与 apply 夹取、`PageGeom::a4` 全部共用；设置弹窗标签同步为 5–50 | `crates/veil-ui/src/theme.rs`、`view/settings.rs`、`crates/veil/src/platform/pdf_layout/mod.rs::PageGeom::a4` | `theme.rs::export_margin_clamps_to_shared_pdf_interval`、`view/settings.rs::export_margin_field_range_matches_pdf_interval`、`pdf_layout.rs::page_margin_clamps_to_shared_interval` |
 
 G5 选型理由：保留 PDF 的 5 mm 下限（防止内容贴边/落入打印机不可打印区），把配置与设置 UI 的下限从 0 提升到 5；若允许 0 mm，则多数打印机实际无法输出，等于放开无效版式。
 
@@ -72,7 +72,7 @@ G5 选型理由：保留 PDF 的 5 mm 下限（防止内容贴边/落入打印�
 
 ### G7（已修复：本轮关闭）
 
-列表 / 引用 / Admonition / Callout / Details 容器内的 ```` ```mermaid ```` 围栏现已提升为独立 `BlockKind::Mermaid` 块（`crates/veil-core/src/syntax/block.rs::split_quote_container` / `split_list_container`，Details 由递归扫描自然提升），并携带 `BlockContainer`（`quote_depth` / `list_indent` / `details*`）；`crates/veil-core/src/syntax/mod.rs::fenced_code_source` 在提取源码前剥离容器前缀（引用逐层剥 `>`，列表续行只剥至多 `list_indent` 列），导出为内嵌 `<svg>`，不再保留 `language-mermaid` 源码围栏。证据：`CASE-ADV-011` 与生成式容器内容矩阵 `CASE-ADJC-001..090`（`cargo test -p veil --test syntax_matrix`）；详见 `docs/qa/report-2026-11-27.md`。
+列表 / 引用 / Admonition / Callout / Details 容器内的 ```` ```mermaid ```` 围栏现已提升为独立 `BlockKind::Mermaid` 块（`crates/veil-core/src/syntax/block/container.rs::split_quote_container` / `split_list_container`，Details 由递归扫描自然提升），并携带 `BlockContainer`（`quote_depth` / `list_indent` / `details*`）；`crates/veil-core/src/syntax/mod.rs::fenced_code_source` 在提取源码前剥离容器前缀（引用逐层剥 `>`，列表续行只剥至多 `list_indent` 列），导出为内嵌 `<svg>`，不再保留 `language-mermaid` 源码围栏。证据：`CASE-ADV-011` 与生成式容器内容矩阵 `CASE-ADJC-001..090`（`cargo test -p veil --test syntax_matrix`）；详见 `docs/qa/report-2026-11-27.md`。
 
 ### G4 实测裁决（关闭：不引入加载态）
 
@@ -94,7 +94,7 @@ G5 选型理由：保留 PDF 的 5 mm 下限（防止内容贴边/落入打印�
 | 页码 | 受配置开关控制 | `LayoutOpts.page_numbers = session.export_options().page_numbers`（读 `config.export_page_numbers`），`append_footers(opts.page_numbers)` 决定是否写 `n / total` | 一致（默认关闭） |
 | 线条 | 取 hairline / rail 语义 | 表格网格与分隔线由自由值 0.6/0.8 pt 改为 `HAIRLINE_PT = type_scale::hairline × 72/96 = 0.75 pt`；引用/Callout 竖条取 `type_scale::rail`（3.0，数值不变） | 已对齐语义；单位按 96 dpi→pt 换算，未改版式节奏 |
 
-对应测试：`crates/veil/src/platform/pdf_layout.rs::paper_fonts_and_strokes_come_from_type_scale`。
+对应测试：`crates/veil/src/platform/pdf_layout/tests/layout.rs::paper_fonts_and_strokes_come_from_type_scale`。
 
 ## 五、空态去红验收点
 

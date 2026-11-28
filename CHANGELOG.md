@@ -2,6 +2,18 @@
 
 Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的 commit log。
 
+## Unreleased
+
+### Changed
+- Markdown 渲染收敛为单一来源：`veil-core::html` 直接消费 AST 生成 HTML，产品导出与 PDF 脚注共用同一条路径；`pulldown-cmark` 退出产品依赖，仅保留为一致性门禁的测试参照
+- CommonMark 一致性门禁的 Suite B 改为校验真实渲染器，基线由 627/628 上调到 630/631（精确/规范化）
+- 产品源码中的 `Result<_, String>` 全部迁移为分层错误枚举（`UiError`、`MermaidError`、platform/编排层错误），`Display` 文案与迁移前逐字一致
+- `syntax/block`、`syntax/inline`、`html`、`export`、`platform/pdf_layout` 按语义边界拆分为目录模块，单个逻辑模块 ≤1500 行
+
+### Added
+- 边界守卫新增四条门禁：产品代码不得返回 `Result<_, String>`、产品路径不得重新引入 `pulldown_cmark`、不得引入 `thiserror`/`anyhow`、拆分模块行数预算
+- 阶段评估：`docs/review/evaluation/evaluation-render-ir-errors-2026-11-29.md`
+
 ## v3.1.1 — 2026-11-28
 
 ### Added

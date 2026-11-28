@@ -194,10 +194,15 @@ fn product_sources() -> Vec<(PathBuf, String)> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
+                let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                // 测试目录不是产品代码：`tests/`、`app_tests/`（含拆分母目录里的 tests/）。
+                if name == "tests" || name == "app_tests" {
+                    continue;
+                }
                 walk(&path, out);
             } else if path.extension().and_then(|s| s.to_str()) == Some("rs") {
                 let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                if name.ends_with("_tests.rs") {
+                if name.ends_with("_tests.rs") || name == "tests.rs" {
                     continue;
                 }
                 if let Ok(text) = std::fs::read_to_string(&path) {

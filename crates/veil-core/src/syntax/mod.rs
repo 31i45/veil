@@ -1102,6 +1102,11 @@ fn quote_inlines(text: &str, base: usize, refs: &RefMap) -> Vec<InlineNode> {
     out
 }
 
+/// 解析独立行内片段（无引用定义），用于 HTML 渲染器生成图片 alt 纯文本。
+pub(crate) fn parse_inline_fragment(text: &str) -> Vec<InlineNode> {
+    parse_inlines(text, 0, &RefMap::new())
+}
+
 /// 引用块首行 `[!NAME]` 的名字（大小写原样）。仅用于自定义 Callout 分类，
 /// 与 `block::scan_one` 的内置识别口径一致（行首 `>` + `[!` + `]`）。
 fn callout_marker_name(line: &str) -> Option<String> {

@@ -1,17 +1,16 @@
-//! HTML 导出（切片 7）：逐块翻译为自包含 HTML 文档。
+//! HTML 导出（切片 7）：正文交 `veil_core::html` 唯一 AST→HTML 渲染器。
 //! Math 块经 latex-rust → 内嵌 SVG（字形为 path，无外部字体/脚本依赖）；
-//! 其余块交 pulldown-cmark（CommonMark 参考实现，仅作导出辅助，不进编辑主链路）。
+//! 本模块只负责产品外壳：主题 CSS、图片内嵌/远程剥离、Mermaid 样式占位与警告。
 //! 公式渲染失败降级为转义源码 <pre>，绝不中断导出。
 
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use veil_core::{
-    heading_slug, percent_decode_path, split_heading_id, BlockKind, HtmlTag, InlineKind,
-    InlineNode, Range, Session,
-};
+use veil_core::html::{render_body, Assets, Options as HtmlOptions};
+use veil_core::{percent_decode_path, BlockKind, HtmlTag, InlineKind, InlineNode, Session};
 use veil_ui::i18n::{tf, Key};
 use veil_ui::type_scale;
 use veil_ui::{ExportStyle, Exporter, FileStore};
@@ -135,356 +134,106 @@ pub fn html_of_doc(
     base_dir: Option<&Path>,
     mermaids: Option<&std::collections::HashMap<veil_core::BlockId, veil_ui::MermaidImage>>,
 ) -> String {
-    let mut body = String::new();
-    let mut mermaid_styles = Vec::new();
-    let mermaid_style_prefix = mermaid_style_prefix(session);
-    let blocks = session.blocks();
-    // 表格依赖 GFM 扩展，须显式开启（Parser::new 默认关闭 tables）
-    let opts = pulldown_cmark::Options::ENABLE_TABLES
-        | pulldown_cmark::Options::ENABLE_STRIKETHROUGH
-        | pulldown_cmark::Options::ENABLE_TASKLISTS;
-    // 引用式链接跨块可见性（0c P0-1）：逐块独立解析时定义对后续块不可见，
-    // 故收集全部定义源码作为每个解析单元的前缀；定义无 HTML 输出，重复定义 first-wins 无害。
-    let mut defs = String::new();
-    for (_, kind, range) in &blocks {
-        if *kind == BlockKind::LinkRefDef {
-            if let Some(t) = session.text_slice(*range) {
-                defs.push_str(&t);
-                if !t.ends_with('\n') {
-                    defs.push('\n');
-                }
-            }
-        }
-    }
-    // 标题锚点：必须一次收集全文标题文本再生成 slug 并去重——逐块生成时无法
-    // 知道同名标题已占用到第几个后缀。文本取 `Session::heading` 的可见文本
-    // （与大纲同一口径，已剥 ATX/Setext 标记与 inline 标记），下游渲染的行内
-    // 内容也从同一内容区间切出，二者保证同源。标题尾缀 `{#id}` 是显式锚点：
-    // 从可见文本移除，并直接作为 id（不参与 slug 化）。
-    let mut heading_positions = Vec::new();
-    let mut heading_texts = Vec::new();
-    let mut heading_ids = Vec::new();
-    for (pos, (id, kind, _)) in blocks.iter().enumerate() {
-        if heading_level(kind).is_some() {
-            let full = session.heading(*id).map(|(_, t)| t).unwrap_or_default();
-            let (text, explicit) = split_heading_id(&full);
-            heading_positions.push(pos);
-            heading_texts.push(text.to_string());
-            heading_ids.push(explicit.map(str::to_string));
-        }
-    }
-    let mut used: HashSet<String> = HashSet::new();
-    let mut next_suffix: HashMap<String, usize> = HashMap::new();
-    let mut slugs: HashMap<usize, String> = HashMap::new();
-    for (k, &pos) in heading_positions.iter().enumerate() {
-        let base = heading_ids[k]
-            .clone()
-            .unwrap_or_else(|| heading_slug(&heading_texts[k]));
-        let mut slug = base.clone();
-        while used.contains(&slug) {
-            let n = next_suffix.entry(base.clone()).or_insert(0);
-            *n += 1;
-            slug = format!("{base}-{n}");
-        }
-        used.insert(slug.clone());
-        slugs.insert(pos, slug);
-    }
-    // 脚注定义一次收齐（重复定义 first-wins，与 core 一致）；引用替换与文末
-    // 脚注区共用这张表。
-    let footnote_defs = collect_footnote_defs(session, &blocks);
-    // 同一 id 的引用计数：决定重复引用的 id 后缀（fnref-n / fnref-n-2 …）。
-    let mut fn_occurrences: HashMap<String, usize> = HashMap::new();
-    // B3：details 头块只输出开标签 + summary；内部子块（`details_depth` 更深）
-    // 紧跟其后依次输出，遇到深度不大于开标签的块时补闭合标签（嵌套 details 用栈）。
-    let mut details_stack: Vec<u8> = Vec::new();
-    let mut i = 0;
-    while i < blocks.len() {
-        let (id, kind, range) = blocks[i].clone();
-        let depth = session.block_container(id).details_depth;
-        while let Some(&open_depth) = details_stack.last() {
-            if depth <= open_depth {
-                body.push_str("</details>\n");
-                details_stack.pop();
-            } else {
-                break;
-            }
-        }
-        // 纯 TOC 标记段落是编辑器视图指令（WYSIWYG 就地生成目录），导出不得输出
-        // 字面 `<p>[TOC]</p>`；与 PDF/打印共用同一「不输出字面标记」语义。
-        if kind == BlockKind::Paragraph
-            && session
-                .text_slice(range)
-                .is_some_and(|t| veil_core::is_toc_marker(&t))
-        {
-            i += 1;
-            continue;
-        }
-        if kind == BlockKind::Math {
-            let tex = session.math_source(id).unwrap_or_default();
-            body.push_str(&math_html(&tex, font));
-            i += 1;
-            continue;
-        }
-        // BlockKind::Mermaid：优先用缓存中的 SVG 内嵌，退化为 base64 PNG，无数据时降级源码围栏。
-        if kind == BlockKind::Mermaid {
-            if let Some(mermaid) = mermaids.and_then(|m| m.get(&id)) {
-                if let Some(svg) = &mermaid.svg_text {
-                    let svg =
-                        protect_mermaid_styles(svg, &mut mermaid_styles, &mermaid_style_prefix);
-                    body.push_str(&format!(
-                        "<div class=\"veil-mermaid\" style=\"text-align:center;\">{}</div>\n",
-                        svg
-                    ));
-                    i += 1;
-                    continue;
-                }
-                // 只有位图：base64 内嵌
-                let b64 = STANDARD.encode(&mermaid.data);
-                body.push_str(&format!(
-                    "<div class=\"veil-mermaid\" style=\"text-align:center;\"><img src=\"data:image/png;base64,{}\" width=\"{}\" height=\"{}\" alt=\"Mermaid diagram\"/></div>\n",
-                    b64, mermaid.width, mermaid.height
-                ));
-                i += 1;
-                continue;
-            }
-            // 缓存无 Mermaid 数据：降级为源码围栏 + 注释提示
-            let source = session.text_slice(range).unwrap_or_default();
-            body.push_str(&tf(Key::ExportMermaidUnavailable, &[&escape_html(&source)]));
-            i += 1;
-            continue;
-        }
-        // N3b：内置 GFM Alerts 与自定义 Callout 统一输出带类型的 `<div class="callout">`
-        // （内联样式自包含；引用缩进语义由内层 blockquote 内容保留）。
-        if matches!(kind, BlockKind::Admonition(_) | BlockKind::Callout(_)) {
-            body.push_str(&callout_html(
-                session,
-                &mut fn_occurrences,
-                font,
-                &blocks[i],
-                &defs,
-                opts,
-            ));
-            i += 1;
-            continue;
-        }
-        // 定义块自身无输出（链接定义已并入 defs 前缀；脚注定义统一在文末输出）；
-        // Front Matter 是元数据，按产品语义隐藏，正文从元数据之后开始。
-        if matches!(
-            kind,
-            BlockKind::LinkRefDef | BlockKind::FootnoteDef | BlockKind::FrontMatter(_)
-        ) {
-            i += 1;
-            continue;
-        }
-        // Task 3-5：Details 块手动渲染，强制加 `open` 保证浏览器默认展开
-        // （编辑器默认收起，但导出给读者应展开以避免隐藏内容）。summary 文本里
-        // 若含内联格式（Html/HtmlLiteral）先经 render_block_inlines 处理。
-        if let BlockKind::Details { summary, .. } = &kind {
-            // summary 行里可能嵌 Html 标签（如 `<kbd>`），用空 base 简化处理
-            body.push_str(&format!(
-                "<details open><summary>{}</summary>\n",
-                escape_html(summary)
-            ));
-            details_stack.push(depth);
-            i += 1;
-            continue;
-        }
-        // 标题不走通用的 Heading 事件：pulldown 的 Heading 不带 id，且 slug 需
-        // 文档级去重。这里只手写 <hN id>，内部仍交 pulldown 渲染行内格式。
-        if let Some(level) = heading_level(&kind) {
-            let text = session.text_slice(range).unwrap_or_default();
-            let (offset, content) = heading_content(&kind, &text);
-            // 标题尾缀 `{#id}` 只作为锚点指令：可见文本与渲染内容都须移除。
-            let (content, _) = split_heading_id(content);
-            let nodes = session.block_inlines(id).unwrap_or_default();
-            let rendered = render_block_inlines(
-                session,
-                &mut fn_occurrences,
-                font,
-                content,
-                range.start + offset,
-                &nodes,
-            );
-            let inner = inline_html(&defs, &rendered, opts);
-            let slug = slugs.get(&i).map(String::as_str).unwrap_or("");
-            body.push_str(&format!("<h{level} id=\"{slug}\">{inner}</h{level}>\n"));
-            i += 1;
-            continue;
-        }
-        // 连续列表项合并为一段源码再解析（切片 12）：逐项独立解析会碎裂成多个
-        // <ul>/<ol>，嵌套（混合有序性）与紧凑/松散列表语义随之丢失；原文连续
-        // 切片交 pulldown 恰好还原 GFM 行为。
-        if matches!(kind, BlockKind::ListItem { .. }) {
-            let start = range.start;
-            let mut end = range.end;
-            let mut j = i + 1;
-            while let Some((_, k, r)) = blocks.get(j) {
-                if matches!(k, BlockKind::ListItem { .. }) {
-                    end = r.end;
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
-            if let Some(text) = session.text_slice(Range::new(start, end)) {
-                // 脚注引用节点分散在各列表项块里，合并源码前按各自绝对区间替换
-                let mut nodes = Vec::new();
-                for (item_id, _, _) in &blocks[i..j] {
-                    if let Some(ns) = session.block_inlines(*item_id) {
-                        nodes.extend(ns);
-                    }
-                }
-                let rendered =
-                    render_block_inlines(session, &mut fn_occurrences, font, &text, start, &nodes);
-                pulldown_cmark::html::push_html(
-                    &mut body,
-                    pulldown_cmark::Parser::new_ext(&with_defs(&defs, &rendered), opts),
-                );
-            }
-            i = j;
-            continue;
-        }
-        // 块级原始 HTML（`HtmlBlock`）：pulldown 的 Html 事件会原样输出源码，
-        // 直接交 `push_html` 等于把 `<script>`/`onerror` 直出到导出件。
-        // 这里单独渲染：危险标签整段剥除，白名单标签过滤属性后保留，其余转义。
-        if kind == BlockKind::HtmlBlock {
-            if let Some(text) = session.text_slice(range) {
-                let safe = sanitize_block_html(&text);
-                body.push_str(&safe);
-                if !safe.is_empty() && !safe.ends_with('\n') {
-                    body.push('\n');
-                }
-            }
-            i += 1;
-            continue;
-        }
-        // v0 其余块类型均自包含（段落/代码/表格/引用/分隔线），逐块独立解析无跨块上下文
-        // B2：details 内表格的块区间可能吞入闭标签行，导出只取真实表格区间。
-        let span = if kind == BlockKind::Table {
-            session.table_span(id).unwrap_or(range)
-        } else {
-            range
-        };
-        let Some(text) = session.text_slice(span) else {
-            i += 1;
-            continue;
-        };
-        // 未知 Callout 类型回退普通引用块：把首行 `[!XXX]` 换成等长空格（保持
-        // 行内节点偏移不变），不得把裸标记文本带进导出件。
-        let text = if kind == BlockKind::BlockQuote {
-            blank_callout_marker(&text)
-        } else if session.block_container(id).quote_depth > 0
-            && matches!(
-                kind,
-                BlockKind::Paragraph
-                    | BlockKind::AtxHeading(_)
-                    | BlockKind::SetextHeading(_)
-                    | BlockKind::IndentedCode
-                    | BlockKind::ThematicBreak
-                    | BlockKind::ListItem { .. }
-            )
-        {
-            // 容器内 `<details>` 的子块仍带 `>` 前缀：换成等长空格（保持行内节点
-            // 偏移不变），避免 pulldown 再包一层 blockquote / 缩进成代码块。
-            blank_quote_markers(&text)
-        } else {
-            std::borrow::Cow::Borrowed(text.as_str())
-        };
-        // 表格的行内节点不在 block_inlines 上（单元格内解析），单独收集，使表格内的
-        // 裸链接与正文同样成链；其余块直接取块级行内节点。
-        let nodes = if kind == BlockKind::Table {
-            session.table(id).map_or_else(Vec::new, |t| {
-                t.header
-                    .iter()
-                    .chain(t.rows.iter().flatten())
-                    .flat_map(|c| c.inlines.iter().cloned())
-                    .collect()
-            })
-        } else {
-            session.block_inlines(id).unwrap_or_default()
-        };
-        let rendered = render_block_inlines(
-            session,
-            &mut fn_occurrences,
-            font,
-            &text,
-            span.start,
-            &nodes,
-        );
-        // 独立图片题注与屏幕/PDF 共用内核判定，避免三端语义漂移。
-        let caption = (kind == BlockKind::Paragraph)
-            .then(|| veil_core::standalone_image_caption(&nodes, &text, span.start))
-            .flatten()
-            .map(|(_, caption)| caption);
-        // 独占行图片的水平对齐（`<img align>`）：与屏幕/PDF 同一白名单值；
-        // 只有整段仅含该图片时才生效，行内图片忽略。
-        let standalone_align = (kind == BlockKind::Paragraph)
-            .then(|| {
-                nodes.iter().find_map(|n| {
-                    let align = match &n.kind {
-                        InlineKind::HtmlSelfClosed {
-                            tag: HtmlTag::Img,
-                            attrs,
-                        } => attrs.align?,
-                        _ => return None,
-                    };
-                    veil_core::image_standalone(
-                        &text,
-                        Range::new(span.start, span.start + text.len()),
-                        n.range,
-                    )
-                    .then_some(align)
-                })
-            })
-            .flatten();
-        let mut html = String::new();
-        pulldown_cmark::html::push_html(
-            &mut html,
-            pulldown_cmark::Parser::new_ext(&with_defs(&defs, &rendered), opts),
-        );
-        if caption.is_some() || standalone_align.is_some() {
-            let inner = html
-                .strip_prefix("<p>")
-                .and_then(|h| h.strip_suffix("</p>\n"))
-                .unwrap_or(&html);
-            let class = match standalone_align {
-                Some(a @ (veil_core::ImageAlign::Center | veil_core::ImageAlign::Right)) => {
-                    format!(" class=\"img-{}\"", a.as_str())
-                }
-                _ => String::new(),
-            };
-            body.push_str(&format!("<figure{class}>\n{inner}\n"));
-            if let Some(caption) = caption {
-                body.push_str(&format!(
-                    "<figcaption>{}</figcaption>\n",
-                    escape_html(&caption)
-                ));
-            }
-            body.push_str("</figure>\n");
-        } else {
-            body.push_str(&html);
-        }
-        i += 1;
-    }
-    while !details_stack.is_empty() {
-        body.push_str("</details>\n");
-        details_stack.pop();
-    }
-    let notes = footnotes_html(session, &footnote_defs, opts);
+    let prefix = mermaid_style_prefix(session);
+    let assets = ExportAssets {
+        font,
+        mermaids,
+        styles: RefCell::new(Vec::new()),
+        prefix: prefix.clone(),
+    };
+    // 正文由 core 唯一渲染器产出；产品档启用锚点、题注、HTML 净化与 GFM 扩展。
+    let body = render_body(session, HtmlOptions::product(), &assets);
     // 图片自包含：远程 src 一律删除（导出件不得隐式联网），本地图片按文档目录
     // 内嵌为 data URI；无法读取/超限/格式不支持时降级为 alt-only，不保留断链。
-    let localized = localize_images(&format!("{body}{notes}"), base_dir);
-    // 最后一道 scheme 白名单：Markdown 链接（含引用式定义的 dest）由 pulldown 直接写
-    // `href`，只能在成品标签上复核；非白名单目标整条属性删除，文字保留。
-    let sanitized = sanitize_html_urls(&localized);
-    let content = restore_mermaid_styles(&sanitized, &mermaid_styles, &mermaid_style_prefix);
+    let (localized, blocked_remote) = localize_images(&body, base_dir);
+    let styles = assets.styles.into_inner();
+    let content = restore_mermaid_styles(&localized, &styles, &prefix);
     // 远程图片无法在离线导出件里内联：正文顶部给可见警告，避免用户以为图片凭空消失。
-    let warning = if localized.contains(REMOTE_IMAGE_MARKER) {
+    // 行内 HTML `<img>` 的远程地址在解析层移出 src，正文已无痕迹，故另扫 AST。
+    let warning = if blocked_remote || has_remote_inline_image(session) {
         remote_image_warning()
     } else {
         ""
     };
     format!("{}{warning}{content}</body>\n</html>\n", head(style))
+}
+
+/// 导出侧外置资源：公式 SVG 与 Mermaid 图。
+/// Mermaid 内部 `<style>` 先换成占位元素收集，待图片内嵌完成后再按同一前缀恢复。
+struct ExportAssets<'a> {
+    font: &'a latex_rust::MathFont,
+    mermaids: Option<&'a HashMap<veil_core::BlockId, veil_ui::MermaidImage>>,
+    styles: RefCell<Vec<String>>,
+    prefix: String,
+}
+
+impl Assets for ExportAssets<'_> {
+    fn math(&self, tex: &str, display: bool) -> Option<String> {
+        // 块级保留 math_svg 的原始换行；行内压成单行（与既有导出逐字一致）。
+        let svg = math_svg(tex, self.font, display)?;
+        Some(if display { svg } else { svg.replace('\n', "") })
+    }
+
+    fn mermaid(&self, _session: &Session, id: veil_core::BlockId) -> Option<String> {
+        let image = self.mermaids?.get(&id)?;
+        if let Some(svg) = &image.svg_text {
+            return Some(protect_mermaid_styles(
+                svg,
+                &mut self.styles.borrow_mut(),
+                &self.prefix,
+            ));
+        }
+        // 只有位图：base64 内嵌（与既有 `<img .../>` 形态逐字一致）。
+        let b64 = STANDARD.encode(&image.data);
+        Some(format!(
+            "<img src=\"data:image/png;base64,{b64}\" width=\"{}\" height=\"{}\" alt=\"Mermaid diagram\"/>",
+            image.width, image.height
+        ))
+    }
+
+    fn mermaid_unavailable(&self, session: &Session, id: veil_core::BlockId) -> Option<String> {
+        let range = session
+            .blocks()
+            .into_iter()
+            .find_map(|(block, _, range)| (block == id).then_some(range))?;
+        let source = session.text_slice(range).unwrap_or_default();
+        // 与既有导出逐字一致：注释提示 + 源码围栏（源码里的 `&<>` 只做最小编码）。
+        let escaped = source
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        Some(tf(Key::ExportMermaidUnavailable, &[&escaped]))
+    }
+}
+
+/// 行内 HTML 远程图片：解析层把远程地址移出 `src`，渲染后正文已无 URL，
+/// 只能回查 AST 才能在导出件顶部给出「远程图片未内联」警告。
+fn has_remote_inline_image(session: &Session) -> bool {
+    session.blocks().iter().any(|(id, kind, _)| {
+        if *kind == BlockKind::Table {
+            session.table(*id).is_some_and(|table| {
+                table
+                    .header
+                    .iter()
+                    .chain(table.rows.iter().flatten())
+                    .any(|cell| inlines_have_remote_image(&cell.inlines))
+            })
+        } else {
+            session
+                .block_inlines(*id)
+                .is_some_and(|nodes| inlines_have_remote_image(&nodes))
+        }
+    })
+}
+
+fn inlines_have_remote_image(nodes: &[InlineNode]) -> bool {
+    nodes.iter().any(|node| match &node.kind {
+        InlineKind::HtmlSelfClosed {
+            tag: HtmlTag::Img,
+            attrs,
+        } => attrs.remote_src.is_some(),
+        _ => inlines_have_remote_image(&node.children),
+    })
 }
 
 /// 正文顶部的远程图片警告：中英双语静态文本（导出件脱离应用语言设置，
@@ -499,440 +248,6 @@ fn remote_image_warning() -> &'static str {
          from this export and may be missing when opened offline.\n",
         "</div>\n"
     )
-}
-
-/// 引用块首行 `[!NAME]` 标记区间（字节，行内相对块起点）：缩进 + `>` + 空白 +
-/// `[!` + name + `]`。与 core/预览同一识别口径。
-fn callout_marker_span(text: &str) -> Option<(usize, usize)> {
-    let line = text.split_inclusive('\n').next()?;
-    let b = line.as_bytes();
-    let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
-    if b.get(indent) != Some(&b'>') {
-        return None;
-    }
-    let mut i = indent + 1;
-    while matches!(b.get(i), Some(b' ' | b'\t')) {
-        i += 1;
-    }
-    if b.get(i) != Some(&b'[') || b.get(i + 1) != Some(&b'!') {
-        return None;
-    }
-    let close = line[i..].find(']')? + i;
-    Some((i, close + 1))
-}
-
-/// 把首行 `[!NAME]` 替换为等长空格：未知类型回退普通引用块时不得露出裸标记，
-/// 等长替换保证行内节点绝对偏移不变。
-fn blank_callout_marker(text: &str) -> std::borrow::Cow<'_, str> {
-    match callout_marker_span(text) {
-        Some((s, e)) => {
-            let mut out = String::with_capacity(text.len());
-            out.push_str(&text[..s]);
-            out.push_str(&" ".repeat(e - s));
-            out.push_str(&text[e..]);
-            std::borrow::Cow::Owned(out)
-        }
-        None => std::borrow::Cow::Borrowed(text),
-    }
-}
-
-/// 把每行行首的引用标记 `>` 替换为等长空格（保留行内节点绝对偏移）：
-/// 容器内 `<details>` 的子块仍带 `>` 前缀，若不消隐会再被 pulldown 包一层
-/// blockquote，或缩进成代码块。
-fn blank_quote_markers(text: &str) -> std::borrow::Cow<'_, str> {
-    let mut out: Option<String> = None;
-    let mut line_off = 0usize;
-    for line in text.split_inclusive('\n') {
-        let bytes = line.as_bytes();
-        let mut j = 0usize;
-        loop {
-            while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
-                j += 1;
-            }
-            if j < bytes.len() && bytes[j] == b'>' {
-                let buf = out.get_or_insert_with(|| text.to_string());
-                buf.replace_range(line_off + j..line_off + j + 1, " ");
-                j += 1;
-                if j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
-                    j += 1;
-                }
-            } else {
-                break;
-            }
-        }
-        line_off += line.len();
-    }
-    out.map_or(std::borrow::Cow::Borrowed(text), std::borrow::Cow::Owned)
-}
-
-/// 把文档级链接定义前缀与待解析块源文拼接。
-///
-/// 定义行本身是段落级构造：若直接紧贴正文（`[乙]: url\n    甲`），紧随其后的
-/// 4 空格缩进行会被 pulldown 当作该段落的懒续行（缩进代码不能打断段落），使
-/// `IndentedCode` 降级为 `<p>`。`defs` 非空时在定义与正文之间补一个空行终止
-/// 定义段落；`defs` 为空时输出与正文完全一致（不引入多余空行）。
-fn with_defs(defs: &str, body: &str) -> String {
-    if defs.is_empty() {
-        body.to_string()
-    } else {
-        format!("{defs}\n{body}")
-    }
-}
-
-/// Callout 块 → 自包含 `<div class="callout callout-<name>">`（内联样式）。
-/// 正文仍交 pulldown 渲染，去掉外层 `<blockquote>` 包裹（`>` 缩进语义由原源码保留）。
-fn callout_html(
-    session: &Session,
-    occurrences: &mut HashMap<String, usize>,
-    font: &latex_rust::MathFont,
-    block: &(veil_core::BlockId, BlockKind, Range),
-    defs: &str,
-    opts: pulldown_cmark::Options,
-) -> String {
-    let (id, kind, range) = (block.0, &block.1, block.2);
-    let (name, label, icon, color) = match kind {
-        BlockKind::Admonition(ty) => (
-            ty.name().to_string(),
-            ty.label().to_string(),
-            ty.icon().to_string(),
-            ty.color(),
-        ),
-        BlockKind::Callout(c) => (c.name.clone(), c.label.clone(), c.icon.clone(), c.color),
-        _ => return String::new(),
-    };
-    let Some(text) = session.text_slice(range) else {
-        return String::new();
-    };
-    let blanked = blank_callout_marker(&text);
-    let nodes = session.block_inlines(id).unwrap_or_default();
-    let rendered = render_block_inlines(session, occurrences, font, &blanked, range.start, &nodes);
-    let mut html = String::new();
-    pulldown_cmark::html::push_html(
-        &mut html,
-        pulldown_cmark::Parser::new_ext(&with_defs(defs, &rendered), opts),
-    );
-    let inner = html.strip_prefix("<blockquote>\n").unwrap_or(&html);
-    let inner = inner.strip_suffix("</blockquote>\n").unwrap_or(inner);
-    let rgb = format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]);
-    let title = if icon.is_empty() {
-        escape_html(&label)
-    } else {
-        format!("{} {}", escape_html(&icon), escape_html(&label))
-    };
-    format!(
-        "<div class=\"callout callout-{name}\" style=\"border-left:4px solid {rgb};\
-         background:rgba({},{},{},0.10);padding:.5em .9em;border-radius:4px;margin:1em 0\">\n\
-         <p class=\"callout-title\" style=\"color:{rgb};font-weight:600;\
-         margin:0 0 .3em;font-size:.92em\">{title}</p>\n{inner}</div>\n",
-        color[0], color[1], color[2]
-    )
-}
-
-fn collect_math(nodes: &[InlineNode], out: &mut Vec<InlineNode>) {
-    for n in nodes {
-        if n.kind == InlineKind::Math {
-            out.push(n.clone());
-        }
-        collect_math(&n.children, out);
-    }
-}
-
-/// 收集高亮节点（`==x==`）：导出为 `<mark>`。内容源文本按 HTML 转义后再交
-/// pulldown（保留 `**粗**` 等行内语法，同时屏蔽裸 `<script>` 等非白名单标签）。
-fn collect_highlights(nodes: &[InlineNode], out: &mut Vec<InlineNode>) {
-    for n in nodes {
-        if n.kind == InlineKind::Highlight {
-            out.push(n.clone());
-        }
-        collect_highlights(&n.children, out);
-    }
-}
-
-/// 标题级别（ATX / Setext 共用）。
-fn heading_level(kind: &BlockKind) -> Option<u8> {
-    match kind {
-        BlockKind::AtxHeading(level) | BlockKind::SetextHeading(level) => Some(*level),
-        _ => None,
-    }
-}
-
-/// 标题内容区间（块内字节偏移，标题块起点即首行行首）。
-/// ATX 的剥除规则与 core 私有 `heading_content_span` 逐条对应（前导 ≤3 空格 +
-/// `#` 序列 + 至多一个随行空白；闭合 `#` 序列须由空白引出）；Setext 取除末行
-/// （下划线）外的全部内容行。与 `Session::heading` 用同一区间，保证「slug 输入
-/// 文本」与「实际渲染文本」不会出现一侧含标记另一侧不含的错位。
-fn heading_content<'a>(kind: &BlockKind, text: &'a str) -> (usize, &'a str) {
-    match kind {
-        BlockKind::AtxHeading(_) => {
-            let line = text.split('\n').next().unwrap_or("");
-            let (cs, ce) = atx_content_span(line);
-            (cs, &line[cs..ce])
-        }
-        BlockKind::SetextHeading(_) => {
-            let end = text.trim_end_matches('\n').rfind('\n').unwrap_or(0);
-            (0, &text[..end])
-        }
-        _ => (0, text),
-    }
-}
-
-/// ATX 内容区间（与 core 同名规则一致；行不含换行）。
-fn atx_content_span(line: &str) -> (usize, usize) {
-    let t = line.trim_start();
-    let indent = line.len() - t.len();
-    let hashes = t.bytes().take_while(|&b| b == b'#').count();
-    let mut cs = (indent + hashes).min(line.len());
-    if matches!(line.as_bytes().get(cs), Some(b' ') | Some(b'\t')) {
-        cs += 1;
-    }
-    let mut ce = line.trim_end().len();
-    let hashed_end = line[..ce].trim_end_matches('#').len();
-    // 闭合序列须由空白引出（`# Title#` 的 `#` 属于内容）
-    if hashed_end < ce
-        && (hashed_end == cs
-            || (hashed_end > 0
-                && matches!(
-                    line.as_bytes().get(hashed_end - 1),
-                    Some(b' ') | Some(b'\t')
-                )))
-    {
-        ce = line[..hashed_end].trim_end().len();
-    }
-    (cs, ce.max(cs))
-}
-
-/// 标题块的文本按行内语义渲染：把内容逐行包成 ATX 标题再解析，最后剥掉 `<hN>`
-/// 包裹。标题内容本应只有行内语义，直接按段落交 pulldown 会把 `1. 正文段落`
-/// 当成有序列表、`# x` 当成嵌套标题等块结构。
-/// `defs` 为文档级链接定义前缀，须放在包裹行之前（定义行自身不能进标题内容）。
-fn inline_html(defs: &str, content: &str, opts: pulldown_cmark::Options) -> String {
-    let mut src = String::with_capacity(defs.len() + content.len() + 16);
-    src.push_str(&with_defs(defs, ""));
-    for line in content.split('\n') {
-        src.push_str("# ");
-        src.push_str(line);
-        src.push('\n');
-    }
-    let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, pulldown_cmark::Parser::new_ext(&src, opts));
-    let mut inner = html;
-    for level in 1..=6 {
-        inner = inner
-            .replace(&format!("<h{level}>"), "")
-            .replace(&format!("</h{level}>"), "");
-    }
-    inner.trim_end_matches('\n').to_string()
-}
-
-/// 收集块内全部脚注引用（递归含嵌套节点）：(完整标记区间, id 文本)。
-fn collect_footnote_refs(session: &Session, nodes: &[InlineNode], out: &mut Vec<(Range, String)>) {
-    for n in nodes {
-        if n.kind == InlineKind::FootnoteRef {
-            if let Some(id) = session.text_slice(n.content) {
-                out.push((n.range, id.to_string()));
-            }
-        }
-        collect_footnote_refs(session, &n.children, out);
-    }
-}
-
-/// 收集块内裸链接（GFM 自动链接扩展）：`url` 与 `content` 同指源码本身即为裸链接；
-/// 显式 `[t](u)` / `<...>` / 引用式的 content 指向文本、与 range 不同，不会误判。
-fn collect_bare_links(nodes: &[InlineNode], out: &mut Vec<InlineNode>) {
-    for n in nodes {
-        if n.kind == InlineKind::Link && n.url == Some(n.range) && n.content == n.range {
-            out.push(n.clone());
-        }
-        collect_bare_links(&n.children, out);
-    }
-}
-
-/// 收集 Markdown 图片节点（`![alt](url)`，递归含嵌套）。导出正文交 pulldown 渲染，
-/// 而 pulldown 只认半角定界符；core 已把 `![图]（a.png）` 解析为 Image，导出侧
-/// 需把全角定界符归一为半角再交给 pulldown，保证编辑器与导出识别一致。
-fn collect_images(nodes: &[InlineNode], out: &mut Vec<InlineNode>) {
-    for n in nodes {
-        if n.kind == InlineKind::Image {
-            out.push(n.clone());
-        }
-        collect_images(&n.children, out);
-    }
-}
-
-/// Task 3-5：收集并翻译行内 HTML 节点为安全的 HTML 片段。
-///
-/// - 白名单内 Html → `<tag attrs...>` 原样保留（attrs 已由解析层剥 on*= 并净化 style）
-/// - HtmlSelfClosed::Br → `<br>`
-/// - HtmlSelfClosed::Img → `<img src="..." alt="..." width= height=>`（远程 src 已置空则降级为
-///   `<img alt="..."> <!-- veil blocked remote -->`）
-/// - HtmlLiteral / 非白名单 tag → escape 为 `&lt;…>`
-/// - 危险 tag（script/style/iframe 等）→ 整块剥除（替换为空）
-///
-/// 返回 (块内起点, 块内终点, 替换 HTML 片段)，与脚注引用/裸链接共用 reps 列表。
-fn collect_html_inlines(
-    session: &Session,
-    nodes: &[InlineNode],
-    base: usize,
-    text: &str,
-    out: &mut Vec<(usize, usize, String)>,
-) {
-    // session 参数仅用于递归传递，clippy "parameter is only used in recursion" 允许继续
-    #[allow(clippy::used_underscore_binding)]
-    let _ = session;
-    for n in nodes {
-        let Some(s) = n.range.start.checked_sub(base) else {
-            continue;
-        };
-        let Some(e) = n.range.end.checked_sub(base) else {
-            continue;
-        };
-        if s >= e || e > text.len() || !text.is_char_boundary(s) || !text.is_char_boundary(e) {
-            collect_html_inlines(session, &n.children, base, text, out);
-            continue;
-        }
-        match &n.kind {
-            InlineKind::Html { tag, attrs } => {
-                let tag_name = tag.to_str();
-                // script/style/iframe 等强制剥除：整段替换为空
-                if veil_core::should_strip_html(tag_name) {
-                    out.push((s, e, String::new()));
-                    collect_html_inlines(session, &n.children, base, text, out);
-                    continue;
-                }
-                // 白名单内：产出 <tag attrs...>（attrs 按解析层给定，已过滤）
-                let attrs_str = format_html_attrs(attrs);
-                let open_tag = if attrs_str.is_empty() {
-                    format!("<{tag_name}>")
-                } else {
-                    format!("<{tag_name} {attrs_str}>")
-                };
-                let close_tag = format!("</{tag_name}>");
-                // 渲染子节点（递归处理子节点中的 Html 标签和其他 inline）
-                let children_rendered = {
-                    let mut sub_reps = Vec::new();
-                    collect_html_inlines(session, &n.children, base, text, &mut sub_reps);
-                    let sub_start = n.content.start.saturating_sub(base);
-                    let sub_end = n.content.end.saturating_sub(base);
-                    render_html_children(text, sub_start, sub_end, &sub_reps)
-                };
-                out.push((s, e, format!("{open_tag}{children_rendered}{close_tag}")));
-            }
-            InlineKind::HtmlSelfClosed { tag, attrs } => {
-                let (Some(s), Some(e)) = (
-                    n.range.start.checked_sub(base),
-                    n.range.end.checked_sub(base),
-                ) else {
-                    continue;
-                };
-                if s >= e
-                    || e > text.len()
-                    || !text.is_char_boundary(s)
-                    || !text.is_char_boundary(e)
-                {
-                    continue;
-                }
-                let rendered = match tag {
-                    HtmlTag::Br => "<br>".to_string(),
-                    HtmlTag::Img => {
-                        // 远程 URL 解析层放进 remote_src（不写 src）：导出件不得引用任何
-                        // 远程资源。只保留本地 src，后续 localize_images 再按需内嵌；
-                        // 两者皆空时降级为 alt-only（缺图提示，不留断链）。
-                        let src = attrs.src.as_deref().unwrap_or("");
-                        let alt = attrs.alt.as_deref().unwrap_or("");
-                        if attrs.remote_src.is_some() {
-                            // 行内 HTML 图片的远程地址在解析层就被移出 src；这里留标记，
-                            // 让正文顶部的「远程图片未内联」警告同样覆盖这条路径。
-                            format!("<img alt=\"{}\"> {REMOTE_IMAGE_MARKER}", escape_attr(alt))
-                        } else if src.is_empty() {
-                            format!(
-                                "<img alt=\"{}\"> <!-- veil image unavailable -->",
-                                escape_attr(alt)
-                            )
-                        } else {
-                            let mut img = format!("<img src=\"{}\"", escape_attr(src));
-                            if !alt.is_empty() {
-                                img.push_str(&format!(" alt=\"{}\"", escape_attr(alt)));
-                            }
-                            // 显式尺寸与 UI 排版同源：作者写了 width/height 就保留，
-                            // 否则导出图会退回浏览器原生尺寸、与编辑器内观感不一致。
-                            if let Some(width) = attrs.width {
-                                img.push_str(&format!(" width=\"{width}\""));
-                            }
-                            if let Some(height) = attrs.height {
-                                img.push_str(&format!(" height=\"{height}\""));
-                            }
-                            img.push('>');
-                            img
-                        }
-                    }
-                    _ => String::new(), // 其他自闭合白名单（input/hr）暂替换为空
-                };
-                out.push((s, e, rendered));
-            }
-            InlineKind::HtmlLiteral => {
-                let escaped = escape_html(&text[s..e]);
-                out.push((s, e, escaped));
-            }
-            _ => {}
-        }
-        collect_html_inlines(session, &n.children, base, text, out);
-    }
-}
-
-/// 把 attrs 结构体格式化为 `key="value"` 对（解析层已过滤危险键）。
-fn format_html_attrs(attrs: &veil_core::HtmlAttrs) -> String {
-    let mut parts = Vec::new();
-    // `<details open>`：布尔属性只需写出属性名。
-    if attrs.open {
-        parts.push("open".to_string());
-    }
-    // `<a href>`：目标已由解析层按统一 scheme 白名单过滤（非白名单置空）。
-    if let Some(href) = attrs.href.as_deref() {
-        parts.push(format!("href=\"{}\"", escape_attr(href)));
-    }
-    if let Some(title) = attrs.title.as_deref() {
-        parts.push(format!("title=\"{}\"", escape_attr(title)));
-    }
-    if let Some(src) = attrs.src.as_deref() {
-        parts.push(format!("src=\"{}\"", escape_attr(src)));
-    }
-    if let Some(alt) = attrs.alt.as_deref() {
-        parts.push(format!("alt=\"{}\"", escape_attr(alt)));
-    }
-    // 显式像素宽高：解析层只收纯十进制数字，导出原样写回即可（浏览器按 CSS 像素解释）。
-    if let Some(width) = attrs.width {
-        parts.push(format!("width=\"{width}\""));
-    }
-    if let Some(height) = attrs.height {
-        parts.push(format!("height=\"{height}\""));
-    }
-    // style 已由解析层净化（仅白名单属性与合法值），导出原样保留。
-    if let Some(style) = attrs.style.as_deref() {
-        parts.push(format!("style=\"{}\"", escape_attr(style)));
-    }
-    parts.join(" ")
-}
-
-/// 在父节点的子区间内，按子节点的替换列表渲染最终 HTML。
-/// 子节点的 replace_range 是基于 block 起点的偏移，需要与 parent 的 content 区间对齐。
-fn render_html_children(
-    text: &str,
-    start: usize,
-    end: usize,
-    sub_reps: &[(usize, usize, String)],
-) -> String {
-    let mut out = String::new();
-    let mut p = start;
-    for (s, e, rep) in sub_reps {
-        if *s < p || *e > end {
-            continue;
-        }
-        out.push_str(&text[p..*s]);
-        out.push_str(rep);
-        p = *e;
-    }
-    out.push_str(&text[p..end]);
-    out
 }
 
 const MERMAID_STYLE_PREFIX: &str = "<veil-mermaid-style-";
@@ -952,6 +267,40 @@ fn mermaid_style_prefix(session: &Session) -> String {
 
 fn mermaid_style_placeholder(prefix: &str, index: usize) -> String {
     format!("{prefix}{index}></{}{index}>", &prefix[1..])
+}
+
+fn tag_boundary(b: Option<&u8>) -> bool {
+    matches!(
+        b,
+        None | Some(b'>') | Some(b'/') | Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
+    )
+}
+
+/// 跳过危险标签的内容，返回其闭标签之后的位置；无闭标签则吞到末尾。
+/// `script`/`style`/`textarea` 的内容是原始文本，不参与嵌套计数。
+fn skip_element(src: &str, from: usize, name: &str) -> usize {
+    let lower = src.to_ascii_lowercase();
+    let close = format!("</{name}");
+    let raw_text = matches!(name, "script" | "style" | "textarea");
+    let mut depth = 1usize;
+    let mut pos = from;
+    while let Some(rel) = lower[pos..].find('<') {
+        let at = pos + rel;
+        if lower[at..].starts_with(&close) && tag_boundary(lower.as_bytes().get(at + close.len())) {
+            depth -= 1;
+            if depth == 0 {
+                return lower[at..].find('>').map_or(src.len(), |r| at + r + 1);
+            }
+        } else if !raw_text {
+            let open = format!("<{name}");
+            if lower[at..].starts_with(&open) && tag_boundary(lower.as_bytes().get(at + open.len()))
+            {
+                depth += 1;
+            }
+        }
+        pos = at + 1;
+    }
+    src.len()
 }
 
 /// 只保护离线渲染器提供的 Mermaid SVG 样式：其余 SVG 标签与属性仍走原有净化。
@@ -1065,597 +414,6 @@ fn tag_end(b: &[u8], start: usize) -> Option<usize> {
     None
 }
 
-fn tag_boundary(b: Option<&u8>) -> bool {
-    matches!(
-        b,
-        None | Some(b'>') | Some(b'/') | Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
-    )
-}
-
-/// 跳过危险标签的内容，返回其闭标签之后的位置；无闭标签则吞到末尾。
-/// `script`/`style`/`textarea` 的内容是原始文本，不参与嵌套计数。
-fn skip_element(src: &str, from: usize, name: &str) -> usize {
-    let lower = src.to_ascii_lowercase();
-    let close = format!("</{name}");
-    let raw_text = matches!(name, "script" | "style" | "textarea");
-    let mut depth = 1usize;
-    let mut pos = from;
-    while let Some(rel) = lower[pos..].find('<') {
-        let at = pos + rel;
-        if lower[at..].starts_with(&close) && tag_boundary(lower.as_bytes().get(at + close.len())) {
-            depth -= 1;
-            if depth == 0 {
-                return lower[at..].find('>').map_or(src.len(), |r| at + r + 1);
-            }
-        } else if !raw_text {
-            let open = format!("<{name}");
-            if lower[at..].starts_with(&open) && tag_boundary(lower.as_bytes().get(at + open.len()))
-            {
-                depth += 1;
-            }
-        }
-        pos = at + 1;
-    }
-    src.len()
-}
-
-/// 块级 HTML 标签白名单：只保留 core 认定的行内安全标签。
-fn block_tag_allowed(tag: &str) -> bool {
-    veil_core::HTML_INLINE_WHITELIST.contains(&tag)
-}
-
-/// 属性名是否承载 URL（需要 scheme 白名单校验）。
-fn is_url_attr(name: &str) -> bool {
-    matches!(
-        name,
-        "href"
-            | "src"
-            | "action"
-            | "formaction"
-            | "poster"
-            | "background"
-            | "cite"
-            | "data"
-            | "longdesc"
-            | "usemap"
-            | "manifest"
-            | "xlink:href"
-    )
-}
-
-/// URL 属性是否可写出：普通链接走统一 scheme 白名单；`<img src>` 额外允许
-/// 位图 data URI（自包含导出产物；SVG/文本 data URI 仍拒绝）。
-fn url_attr_is_safe(tag: &str, attr: &str, value: &str) -> bool {
-    veil_core::link_url_is_safe(value)
-        || (tag.eq_ignore_ascii_case("img") && attr == "src" && is_data_image(value))
-}
-
-/// 块级 HTML 属性过滤：剥 `on*`、危险 URL 属性、`srcdoc`/`srcset`/`ping`，
-/// `style` 经 core 净化，其余属性保留并转义值。
-/// `<img src>` 额外允许位图 data URI（导出内嵌图片的唯一合法 `data:` 用法）。
-fn sanitize_block_attrs(attr_src: &str, tag: &str) -> String {
-    let mut out = String::new();
-    let b = attr_src.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n' | b'\r' | b'/') {
-            i += 1;
-        }
-        if i >= b.len() {
-            break;
-        }
-        let ns = i;
-        while i < b.len() && !matches!(b[i], b' ' | b'\t' | b'\n' | b'\r' | b'=' | b'/') {
-            i += 1;
-        }
-        let name = attr_src[ns..i].to_ascii_lowercase();
-        while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n' | b'\r') {
-            i += 1;
-        }
-        let mut val: Option<&str> = None;
-        if b.get(i) == Some(&b'=') {
-            i += 1;
-            while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n' | b'\r') {
-                i += 1;
-            }
-            let quote = b.get(i).copied().filter(|c| *c == b'"' || *c == b'\'');
-            if let Some(q) = quote {
-                i += 1;
-                let vs = i;
-                while i < b.len() && b[i] != q {
-                    i += 1;
-                }
-                val = Some(&attr_src[vs..i.min(attr_src.len())]);
-                i = (i + 1).min(b.len());
-            } else {
-                let vs = i;
-                while i < b.len() && !matches!(b[i], b' ' | b'\t' | b'\n' | b'\r') {
-                    i += 1;
-                }
-                val = Some(&attr_src[vs..i]);
-            }
-        }
-        if name.is_empty()
-            || name.starts_with("on")
-            || matches!(name.as_str(), "srcdoc" | "srcset" | "ping")
-        {
-            continue;
-        }
-        if name == "style" {
-            if let Some(style) = val.and_then(veil_core::sanitize_style) {
-                out.push_str(&format!(" style=\"{}\"", escape_attr(&style)));
-            }
-            continue;
-        }
-        if is_url_attr(&name) {
-            if let Some(v) = val {
-                if url_attr_is_safe(tag, &name, v) {
-                    out.push_str(&format!(" {name}=\"{}\"", escape_attr(v)));
-                }
-            }
-            continue;
-        }
-        match val {
-            Some(v) => out.push_str(&format!(" {name}=\"{}\"", escape_attr(v))),
-            None => {
-                out.push(' ');
-                out.push_str(&name);
-            }
-        }
-    }
-    out
-}
-
-/// 块级原始 HTML 的安全化渲染。
-///
-/// pulldown 会把块级 HTML 原样写进导出件，因此这里必须自行过滤：
-/// - `script`/`style`/`iframe`/`object`/`embed`/`form`/`textarea`：整段剥除（含内容）；
-/// - 白名单标签：保留标签语义，属性经 [`sanitize_block_attrs`] 过滤；
-/// - 其余标签与正文：HTML 转义为可见文本；注释/CDATA/声明整体丢弃。
-fn sanitize_block_html(src: &str) -> String {
-    let b = src.as_bytes();
-    let mut out = String::with_capacity(src.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] != b'<' {
-            let start = i;
-            while i < b.len() && b[i] != b'<' {
-                i += 1;
-            }
-            out.push_str(&escape_html(&src[start..i]));
-            continue;
-        }
-        let rest = &src[i..];
-        if rest.starts_with("<!--") {
-            i = rest.find("-->").map_or(b.len(), |rel| i + rel + 3);
-            continue;
-        }
-        if rest.starts_with("<![CDATA[") {
-            i = rest.find("]]>").map_or(b.len(), |rel| i + rel + 3);
-            continue;
-        }
-        if rest.starts_with("<!") || rest.starts_with("<?") {
-            i = rest.find('>').map_or(b.len(), |rel| i + rel + 1);
-            continue;
-        }
-        // `<` 后不是标签起始字符（如正文里的 `a < b`）：按文本转义，
-        // 否则会把下一段真实标签一起吞进“标签”里。
-        if !matches!(b.get(i + 1), Some(c) if c.is_ascii_alphabetic() || *c == b'/') {
-            out.push_str("&lt;");
-            i += 1;
-            continue;
-        }
-        let Some(end) = tag_end(b, i + 1) else {
-            out.push_str("&lt;");
-            i += 1;
-            continue;
-        };
-        let inner = &src[i + 1..end - 1];
-        if let Some(close) = inner.strip_prefix('/') {
-            let Some(len) = tag_head_len(close) else {
-                out.push_str(&escape_html(&src[i..end]));
-                i = end;
-                continue;
-            };
-            let raw = &close[..len];
-            let name = raw.to_ascii_lowercase();
-            if veil_core::should_strip_html(&name) {
-                // 孤立闭标签：丢弃
-            } else if block_tag_allowed(&name) {
-                out.push_str("</");
-                out.push_str(raw);
-                out.push('>');
-            } else {
-                out.push_str(&escape_html(&src[i..end]));
-            }
-            i = end;
-            continue;
-        }
-        let Some(len) = tag_head_len(inner) else {
-            out.push_str(&escape_html(&src[i..end]));
-            i = end;
-            continue;
-        };
-        let raw = &inner[..len];
-        let name = raw.to_ascii_lowercase();
-        let self_closed = inner.trim_end().ends_with('/');
-        if veil_core::should_strip_html(&name) {
-            i = if self_closed || name == "embed" {
-                end
-            } else {
-                skip_element(src, end, &name)
-            };
-            continue;
-        }
-        if block_tag_allowed(&name) {
-            out.push('<');
-            out.push_str(raw);
-            out.push_str(&sanitize_block_attrs(&inner[len..], &name));
-            if self_closed {
-                out.push_str(" />");
-            } else {
-                out.push('>');
-            }
-        } else {
-            out.push_str(&escape_html(&src[i..end]));
-        }
-        i = end;
-    }
-    out
-}
-
-/// 成品 HTML 的 scheme 白名单复核：逐个标签删除不安全的 URL 属性与 `on*`。
-/// 只处理标签本身，正文/代码块里的字面 `href="…"` 不受影响。
-fn sanitize_html_urls(html: &str) -> String {
-    let b = html.as_bytes();
-    let mut out = String::with_capacity(html.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] != b'<' {
-            let start = i;
-            while i < b.len() && b[i] != b'<' {
-                i += 1;
-            }
-            out.push_str(&html[start..i]);
-            continue;
-        }
-        let Some(end) = tag_end(b, i + 1) else {
-            out.push_str(&html[i..]);
-            break;
-        };
-        // `<` 后不是标签起始字符：原样输出该字符，继续扫描后续真实标签。
-        if !matches!(b.get(i + 1), Some(c) if c.is_ascii_alphabetic() || *c == b'/') {
-            out.push_str(&html[i..i + 1]);
-            i += 1;
-            continue;
-        }
-        let inner = &html[i + 1..end - 1];
-        if let Some(close) = inner.strip_prefix('/') {
-            // 闭标签：危险标签整体丢弃（开标签处已吞掉内容），其余原样保留。
-            if let Some(len) = tag_head_len(close) {
-                if veil_core::should_strip_html(&close[..len].to_ascii_lowercase()) {
-                    i = end;
-                    continue;
-                }
-            }
-            out.push_str(&html[i..end]);
-            i = end;
-            continue;
-        }
-        let Some(len) = tag_head_len(inner) else {
-            // 注释/声明/处理指令：原样保留
-            out.push_str(&html[i..end]);
-            i = end;
-            continue;
-        };
-        let raw = &inner[..len];
-        let name = raw.to_ascii_lowercase();
-        let self_closed = inner.trim_end().ends_with('/');
-        if veil_core::should_strip_html(&name) {
-            // 段落里漏出的 `<object>`/`<iframe>` 等：整段剥除（含内容）。
-            i = if self_closed || name == "embed" {
-                end
-            } else {
-                skip_element(html, end, &name)
-            };
-            continue;
-        }
-        match strip_unsafe_url_attrs(&inner[len..], &name) {
-            // 无属性被删：原样保留（保住 `<input .../>` 之类的既有字节形态）。
-            None => out.push_str(&html[i..end]),
-            Some(attrs) => {
-                out.push('<');
-                out.push_str(raw);
-                out.push_str(&attrs);
-                if self_closed {
-                    out.push_str(" />");
-                } else {
-                    out.push('>');
-                }
-            }
-        }
-        i = end;
-    }
-    out
-}
-
-/// 保留属性原文，只删除 `on*`、`srcdoc`/`srcset`/`ping` 与非白名单 URL 目标。
-/// 没有任何属性被删时返回 `None`（调用方据此原样输出标签）。
-fn strip_unsafe_url_attrs(attr_src: &str, tag: &str) -> Option<String> {
-    let mut out = String::new();
-    let mut changed = false;
-    let b = attr_src.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        let ws = i;
-        while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n' | b'\r' | b'/') {
-            i += 1;
-        }
-        if i >= b.len() {
-            break;
-        }
-        let ns = i;
-        while i < b.len() && !matches!(b[i], b' ' | b'\t' | b'\n' | b'\r' | b'=' | b'/') {
-            i += 1;
-        }
-        let name = attr_src[ns..i].to_ascii_lowercase();
-        let mut val: Option<&str> = None;
-        let mut j = i;
-        while j < b.len() && matches!(b[j], b' ' | b'\t' | b'\n' | b'\r') {
-            j += 1;
-        }
-        if b.get(j) == Some(&b'=') {
-            j += 1;
-            while j < b.len() && matches!(b[j], b' ' | b'\t' | b'\n' | b'\r') {
-                j += 1;
-            }
-            let quote = b.get(j).copied().filter(|c| *c == b'"' || *c == b'\'');
-            if let Some(q) = quote {
-                j += 1;
-                let vs = j;
-                while j < b.len() && b[j] != q {
-                    j += 1;
-                }
-                val = Some(&attr_src[vs..j.min(attr_src.len())]);
-                j = (j + 1).min(b.len());
-            } else {
-                let vs = j;
-                while j < b.len() && !matches!(b[j], b' ' | b'\t' | b'\n' | b'\r') {
-                    j += 1;
-                }
-                val = Some(&attr_src[vs..j]);
-            }
-            i = j;
-        }
-        let drop = name.is_empty()
-            || name.starts_with("on")
-            || matches!(name.as_str(), "srcdoc" | "srcset" | "ping")
-            || (is_url_attr(&name) && val.is_none_or(|v| !url_attr_is_safe(tag, &name, v)));
-        if drop {
-            changed = true;
-        } else {
-            out.push_str(&attr_src[ws..i]);
-        }
-    }
-    changed.then_some(out)
-}
-
-/// 把块源码里的脚注引用与裸链接替换为 raw HTML。
-///
-/// 脚注只按 core 给出的 FootnoteRef 节点区间改动；裸链接只按「url == range」的
-/// Link 节点改动，代码跨度/围栏/图片语法不产出这类节点，天然不会误替换。
-/// 两种替换同处一遍扫描（按起点排序，后到的重叠项丢弃），保证互不踩踏。
-/// 同一脚注 id 重复引用时首个保持 `fnref-n`（文末返回链接指向它），后续加 `-{k}`
-/// 后缀避免 id 重复——与 GitHub 等主流导出的锚点行为一致。
-fn render_block_inlines(
-    session: &Session,
-    occurrences: &mut HashMap<String, usize>,
-    font: &latex_rust::MathFont,
-    text: &str,
-    base: usize,
-    nodes: &[InlineNode],
-) -> String {
-    // (块内起点, 块内终点, 替换文本)
-    let mut reps: Vec<(usize, usize, String)> = Vec::new();
-    let mut refs = Vec::new();
-    collect_footnote_refs(session, nodes, &mut refs);
-    refs.sort_by_key(|(range, _)| range.start);
-    for (range, id) in refs {
-        // 「已定义」才替换：core 会给仅被引用的 id 编号，但无定义时导出无法产出
-        // 条目，保留原始标记比生成断链更诚实。
-        let (Some(n), true) = (
-            session.footnote_number(&id),
-            session.footnote_definition(&id).is_some(),
-        ) else {
-            continue;
-        };
-        let (Some(s), Some(e)) = (range.start.checked_sub(base), range.end.checked_sub(base))
-        else {
-            continue;
-        };
-        if s >= e || e > text.len() || !text.is_char_boundary(s) || !text.is_char_boundary(e) {
-            continue;
-        }
-        let k = occurrences.entry(id).or_insert(0);
-        *k += 1;
-        let anchor = if *k == 1 {
-            format!("fnref-{n}")
-        } else {
-            format!("fnref-{n}-{k}")
-        };
-        reps.push((
-            s,
-            e,
-            format!("<sup class=\"fnref\"><a href=\"#fn-{n}\" id=\"{anchor}\">[{n}]</a></sup>"),
-        ));
-    }
-    let mut links = Vec::new();
-    collect_bare_links(nodes, &mut links);
-    links.sort_by_key(|n| n.range.start);
-    for node in links {
-        let Some(url) = node.url.and_then(|u| session.text_slice(u)) else {
-            continue;
-        };
-        let (Some(s), Some(e)) = (
-            node.range.start.checked_sub(base),
-            node.range.end.checked_sub(base),
-        ) else {
-            continue;
-        };
-        if s >= e || e > text.len() || !text.is_char_boundary(s) || !text.is_char_boundary(e) {
-            continue;
-        }
-        let href = veil_ui::normalize_link_url(&url);
-        // 裸链接的可见文本就是 URL 本身：危险 scheme 不产出 <a>，只保留文本
-        // （成品 HTML 还有 sanitize_html_urls 兜底，这里提前降级以免留下空链）。
-        if !veil_core::link_url_is_safe(&href) {
-            reps.push((s, e, escape_link_text(&url)));
-            continue;
-        }
-        reps.push((
-            s,
-            e,
-            format!(
-                "<a href=\"{}\">{}</a>",
-                escape_attr(&href),
-                escape_link_text(&url)
-            ),
-        ));
-    }
-    // Task 3-5：翻译行内 HTML 节点为安全的 HTML 片段（白名单保留 / 危险标签剥除 /
-    // 远程 src 降级 / 非白名单 escape）。
-    let mut html_reps = Vec::new();
-    collect_html_inlines(session, nodes, base, text, &mut html_reps);
-    reps.extend(html_reps);
-    // N3c：`==x==` → `<mark>x</mark>`（与预览同一底色；源码标记被整段替换）。
-    let mut highlights = Vec::new();
-    collect_highlights(nodes, &mut highlights);
-    for node in highlights {
-        let (Some(s), Some(e)) = (
-            node.range.start.checked_sub(base),
-            node.range.end.checked_sub(base),
-        ) else {
-            continue;
-        };
-        let (Some(cs), Some(ce)) = (
-            node.content.start.checked_sub(base),
-            node.content.end.checked_sub(base),
-        ) else {
-            continue;
-        };
-        if s >= e || e > text.len() || cs > ce || ce > text.len() {
-            continue;
-        }
-        if !text.is_char_boundary(s)
-            || !text.is_char_boundary(e)
-            || !text.is_char_boundary(cs)
-            || !text.is_char_boundary(ce)
-        {
-            continue;
-        }
-        reps.push((s, e, format!("<mark>{}</mark>", escape_html(&text[cs..ce]))));
-    }
-    let mut maths = Vec::new();
-    collect_math(nodes, &mut maths);
-    for node in maths {
-        let (Some(s), Some(e), Some(cs), Some(ce)) = (
-            node.range.start.checked_sub(base),
-            node.range.end.checked_sub(base),
-            node.content.start.checked_sub(base),
-            node.content.end.checked_sub(base),
-        ) else {
-            continue;
-        };
-        if s >= e
-            || e > text.len()
-            || cs >= ce
-            || ce > text.len()
-            || !text.is_char_boundary(s)
-            || !text.is_char_boundary(e)
-            || !text.is_char_boundary(cs)
-            || !text.is_char_boundary(ce)
-        {
-            continue;
-        }
-        // 失败时不登记替换，保留原始 `$...$`；成功时由受控 SVG 替换完整节点区间。
-        if let Some(svg) = math_svg(&text[cs..ce], font, false).map(|svg| svg.replace('\n', "")) {
-            reps.push((s, e, format!("<span class=\"math-inline\">{svg}</span>")));
-        }
-    }
-    // N1：全角定界符图片（`![图]（a.png）`、允许混用）。pulldown 只认半角定界符，
-    // core 却已按全角定界符产出 Image 节点；这里把节点直接写成 `<img>`，与 pulldown
-    // 的图片输出同构，避免「编辑器显示图片、导出却是源码文字」。不走
-    // `![alt](<dest>)` 形式：pulldown 会把目标里的空格/CJK 百分号编码，本地图片
-    // 内嵌时路径就对不上了。仅改写渲染输入，源码与偏移不变。
-    let mut images = Vec::new();
-    collect_images(nodes, &mut images);
-    for node in images {
-        let (Some(s), Some(e), Some(cs), Some(ce), Some(url)) = (
-            node.range.start.checked_sub(base),
-            node.range.end.checked_sub(base),
-            node.content.start.checked_sub(base),
-            node.content.end.checked_sub(base),
-            node.url,
-        ) else {
-            continue;
-        };
-        let (Some(us), Some(ue)) = (url.start.checked_sub(base), url.end.checked_sub(base)) else {
-            continue;
-        };
-        if s >= e
-            || e > text.len()
-            || cs > ce
-            || ce > e
-            || us > ue
-            || ue > e
-            || !text.is_char_boundary(s)
-            || !text.is_char_boundary(e)
-            || !text.is_char_boundary(cs)
-            || !text.is_char_boundary(ce)
-            || !text.is_char_boundary(us)
-            || !text.is_char_boundary(ue)
-        {
-            continue;
-        }
-        // 半角写法的图片保持原样（含 title 等 pulldown 已能处理的部分）。
-        let open_full = text[ce..].starts_with("]（");
-        let close_full = text[s..e].ends_with('）');
-        if !open_full && !close_full {
-            continue;
-        }
-        // src/alt 转义后交后续 localize_images / sanitize_html_urls 照常兜底
-        // （远程 src 剥除、本地内嵌、危险 scheme 清理）。独占行的图片包一层 `<p>`
-        // 让 pulldown 按 HTML 块原样输出——既避免它把 `<img>` 单独成块多出空行，
-        // 也让既有的 figure/figcaption 包裹逻辑照常剥壳。
-        let img = format!(
-            "<img src=\"{}\" alt=\"{}\" />",
-            escape_attr(&text[us..ue]),
-            escape_html(&text[cs..ce])
-        );
-        let standalone =
-            veil_core::image_standalone(text, Range::new(base, base + text.len()), node.range);
-        let markup = if standalone {
-            format!("<p>{img}</p>")
-        } else {
-            img
-        };
-        reps.push((s, e, markup));
-    }
-    reps.sort_by_key(|(s, _, _)| *s);
-    let mut out = String::with_capacity(text.len() + 32);
-    let mut p = 0usize;
-    for (s, e, rep) in reps {
-        if s < p {
-            continue; // 区间重叠（理论上不出现）：保留先出现的替换
-        }
-        out.push_str(&text[p..s]);
-        out.push_str(&rep);
-        p = e;
-    }
-    out.push_str(&text[p..]);
-    out
-}
-
 /// href 属性值转义（`&` 与引号必须转义，裸 URL 常见 `?a=1&b=2`）。
 /// 已是完整字符引用（`&amp;` / `&#38;` / `&#x26;`）的 `&` 保持原样，
 /// 输入 `A &amp; B` 不会被二次转义成 `A &amp;amp; B`。
@@ -1725,108 +483,6 @@ fn html_entity_len(s: &str) -> Option<usize> {
     (b.get(i) == Some(&b';')).then_some(i + 1)
 }
 
-/// 裸链接可见文本：HTML 转义后再把 markdown 行内标记字符改写为数字实体，
-/// 使交回 pulldown 的源码保持纯文本（URL 里的 `_`/`*`/`[` 不触发强调/链接）。
-fn escape_link_text(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '*' | '_' | '~' | '`' | '[' | ']' | '\\' => {
-                out.push_str(&format!("&#{};", c as u32));
-            }
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
-/// 收集脚注定义正文：id → 剥除 `[^id]:` 前缀后的文本（含续行）。
-/// 重复定义 first-wins；定义块在正文循环中被跳过，统一由文末脚注区输出。
-fn collect_footnote_defs(
-    session: &Session,
-    blocks: &[(veil_core::BlockId, BlockKind, Range)],
-) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    for (_, kind, range) in blocks {
-        if *kind != BlockKind::FootnoteDef {
-            continue;
-        }
-        let Some(text) = session.text_slice(*range) else {
-            continue;
-        };
-        if let Some((id, body)) = split_footnote_def(&text) {
-            out.entry(id).or_insert(body);
-        }
-    }
-    out
-}
-
-/// 脚注定义块源码 → (id, 正文)。首行剥 `[^id]:` 与紧随的一个空格；
-/// 续行剥掉块要求的 4 列缩进，使其继续同一段落（否则会被 pulldown 当缩进代码）。
-fn split_footnote_def(text: &str) -> Option<(String, String)> {
-    let mut lines = text.split_inclusive('\n');
-    let first = lines.next()?;
-    let rest = first.trim_start().strip_prefix("[^")?;
-    let (id, tail) = rest.split_once("]:")?;
-    if id.is_empty()
-        || !id
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
-    {
-        return None;
-    }
-    let mut body = String::new();
-    body.push_str(
-        tail.strip_prefix(' ')
-            .unwrap_or(tail)
-            .trim_end_matches(['\r', '\n']),
-    );
-    for line in lines {
-        body.push('\n');
-        body.push_str(strip_continuation_indent(line));
-    }
-    Some((id.to_string(), body))
-}
-
-/// 剥除续行至多 4 个前导空格（脚注续行的最小缩进），保留其余内容。
-fn strip_continuation_indent(line: &str) -> &str {
-    let n = line.bytes().take(4).take_while(|&b| b == b' ').count();
-    &line[n..]
-}
-
-/// 文末脚注区：仅输出「被引用且已定义」的脚注，按编号升序。
-fn footnotes_html(
-    session: &Session,
-    defs: &HashMap<String, String>,
-    opts: pulldown_cmark::Options,
-) -> String {
-    let mut items = String::new();
-    for (idx, id) in session.footnote_ids().iter().enumerate() {
-        let Some(body) = defs.get(id) else {
-            continue; // 引用无定义：引用处已保留原文，此处不产出断链条目
-        };
-        let n = session.footnote_number(id).unwrap_or(idx + 1);
-        let mut inner = String::new();
-        pulldown_cmark::html::push_html(&mut inner, pulldown_cmark::Parser::new_ext(body, opts));
-        let inner = inner.trim_end_matches('\n');
-        // 返回链接固定指向首次引用（fnref-n）；重复引用的 -2/-3 后缀不参与回跳。
-        let back = format!("<a class=\"fnback\" href=\"#fnref-{n}\">↩</a>");
-        let inner = match inner.rfind("</p>") {
-            Some(pos) => format!("{} {back}{}", &inner[..pos], &inner[pos..]),
-            None if inner.is_empty() => format!("<p>{back}</p>"),
-            None => format!("<p>{inner} {back}</p>"),
-        };
-        items.push_str(&format!("<li id=\"fn-{n}\">{inner}</li>\n"));
-    }
-    if items.is_empty() {
-        return String::new();
-    }
-    format!("<section class=\"footnotes\">\n<hr>\n<ol>\n{items}</ol>\n</section>\n")
-}
-
 /// latex-rust 的默认黑色改为继承页面前景色；显式 TeX 颜色仍保留。
 fn math_svg(tex: &str, font: &latex_rust::MathFont, display: bool) -> Option<String> {
     let mut opt = latex_rust::SvgOptions::new();
@@ -1839,21 +495,6 @@ fn math_svg(tex: &str, font: &latex_rust::MathFont, display: bool) -> Option<Str
             .trim()
             .replacen("fill=\"#000000\"", "fill=\"currentColor\"", 1),
     )
-}
-
-/// 单个数学块 → 内嵌 SVG；渲染失败降级为转义源码（导出绝不中断）。
-fn math_html(tex: &str, font: &latex_rust::MathFont) -> String {
-    match math_svg(tex, font, true) {
-        Some(svg) => format!("<div class=\"math\">{svg}</div>\n"),
-        None => format!("<pre class=\"math-source\">{}</pre>\n", escape_html(tex)),
-    }
-}
-
-/// 降级路径的 HTML 转义（SVG 成功路径不需要：latex-rust 产物为受控标记）。
-fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 // =============================================================================
@@ -1887,10 +528,12 @@ enum ImageSrc {
 
 /// 成品 HTML 的 `<img>` 自包含化：远程 src 删除，本地图片按 `base_dir` 内嵌。
 /// 只处理标签本身；正文/代码块里的字面 `<img ...>` 文本不受影响。
-fn localize_images(html: &str, base_dir: Option<&Path>) -> String {
+/// 返回值第二项表示是否剥离过远程地址（供顶部警告判定）。
+fn localize_images(html: &str, base_dir: Option<&Path>) -> (String, bool) {
     let b = html.as_bytes();
     let mut out = String::with_capacity(html.len());
     let mut budget = MAX_INLINE_IMAGE_TOTAL_BYTES;
+    let mut blocked_remote = false;
     let mut i = 0;
     while i < b.len() {
         if b[i] != b'<' {
@@ -1925,6 +568,7 @@ fn localize_images(html: &str, base_dir: Option<&Path>) -> String {
             ImageSrc::Keep => out.push_str(&html[i..end]),
             ImageSrc::Data(uri) => out.push_str(&render_img_tag(&attrs, Some(&uri))),
             ImageSrc::BlockedRemote => {
+                blocked_remote = true;
                 out.push_str(&render_img_tag(&attrs, None));
                 out.push(' ');
                 out.push_str(REMOTE_IMAGE_MARKER);
@@ -1941,7 +585,7 @@ fn localize_images(html: &str, base_dir: Option<&Path>) -> String {
         }
         i = end;
     }
-    out
+    (out, blocked_remote)
 }
 
 /// 判定单个图片 src 的处置方式（`budget` 为剩余可内嵌字节数）。

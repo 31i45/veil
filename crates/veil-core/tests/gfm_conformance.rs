@@ -22,7 +22,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use common::{
-    actual_blocks, actual_inline, actual_inline_structure, expected_blocks, export_body,
+    actual_blocks, actual_inline, actual_inline_structure, expected_blocks, export_body_gfm,
     gfm_canonical, reference_inline, short, sig_short,
 };
 use veil_core::Session;
@@ -96,7 +96,7 @@ fn gfm_extension_conformance() {
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             let s = Session::open(&md);
             let a = actual_blocks(&s);
-            let body = export_body(&s);
+            let body = export_body_gfm(&s);
             let counts = actual_inline(&s);
             let sig = actual_inline_structure(&s);
             (a, body, counts, sig)

@@ -7,6 +7,7 @@
 mod buffer;
 mod callouts;
 mod history;
+pub mod html;
 mod link_safety;
 mod mermaid;
 mod range;
@@ -16,7 +17,7 @@ mod syntax;
 pub mod toc;
 
 pub use callouts::CalloutRegistry;
-pub use link_safety::{link_scheme, link_url_is_safe, percent_decode_path};
+pub use link_safety::{link_scheme, link_url_is_safe, normalize_link_url, percent_decode_path};
 pub use mermaid::{
     detect_type, MermaidTemplate, CLASS_TEMPLATE, ER_TEMPLATE, FLOWCHART_TEMPLATE,
     SEQUENCE_TEMPLATE, STATE_TEMPLATE,

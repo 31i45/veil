@@ -3,13 +3,13 @@
 //! - Suite A：Veil 自有块解析器的顶层「Markdown 生成块」骨架 vs 期望 HTML 的同类骨架。
 //!   原始 HTML 块两侧都不计（源码原样输出，输出侧无法可靠区分）；GFM 语料额外把
 //!   生成 `<table>` 识别为表格块（CommonMark 语料里 `<table>` 只可能是原始 HTML）。
-//! - Suite B：产品导出路径复刻（块分段 + pulldown-cmark）的 HTML vs 规范 HTML。
+//! - Suite B：产品实际使用的 AST→HTML 渲染器（`veil_core::html`，一致性档）vs 规范 HTML。
 //! - Suite C：Veil 自有行内节点计数 vs pulldown-cmark 源码行内事件计数。
 //! - Suite D：行内前序森林签名 (kind, depth) 逐序比对。
 #![allow(dead_code)]
 
-use pulldown_cmark::{html, Event, Options, Parser, Tag, TagEnd};
-use veil_core::{BlockKind, InlineKind, InlineNode, Range, Session};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use veil_core::{BlockKind, InlineKind, InlineNode, Session};
 
 /// pulldown-cmark 解析器产出的顶层块序列（与 Veil `actual_blocks` 同口径的参照）。
 ///
@@ -297,183 +297,26 @@ fn list_geom(line: &str) -> Option<(usize, usize, (bool, u8))> {
     Some((indent, content_col, (ordered, marker)))
 }
 
-/// 产品导出路径的分段渲染：连续列表项合并为一段源码，其余块逐块渲染。
-/// 引用式链接跨块可见性：非 Math 块源码前拼接全部定义源码（与产品 export.rs 一致）。
+/// CommonMark 档正文渲染：直接消费 core 的唯一 AST→HTML 渲染器（无 pulldown 复刻）。
 pub fn export_body(s: &Session) -> String {
-    let mut body = String::new();
-    let blocks = s.blocks();
-    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let mut defs = String::new();
-    for (_, kind, range) in &blocks {
-        if *kind == BlockKind::LinkRefDef {
-            if let Some(t) = s.text_slice(*range) {
-                defs.push_str(&t);
-                if !t.ends_with('\n') {
-                    defs.push('\n');
-                }
-            }
-        }
-    }
-    let mut i = 0;
-    while i < blocks.len() {
-        let (_, kind, range) = blocks[i].clone();
-        if kind == BlockKind::Math
-            || kind == BlockKind::LinkRefDef
-            || kind == BlockKind::FootnoteDef
-        {
-            i += 1;
-            continue;
-        }
-        if matches!(kind, BlockKind::ListItem { .. }) {
-            let start = range.start;
-            let mut end = range.end;
-            let mut j = i + 1;
-            while let Some((_, k, r)) = blocks.get(j) {
-                if matches!(k, BlockKind::ListItem { .. }) {
-                    end = r.end;
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
-            if let Some(text) = s.text_slice(Range::new(start, end)) {
-                let mut nodes = Vec::new();
-                for (item_id, _, _) in &blocks[i..j] {
-                    if let Some(ns) = s.block_inlines(*item_id) {
-                        nodes.extend(ns);
-                    }
-                }
-                let rendered = inject_bare_links(&text, start, &nodes);
-                html::push_html(
-                    &mut body,
-                    Parser::new_ext(&format!("{defs}{rendered}"), opts),
-                );
-            }
-            i = j;
-            continue;
-        }
-        if let Some(text) = s.text_slice(range) {
-            let nodes = if kind == BlockKind::Table {
-                s.table(blocks[i].0).map_or_else(Vec::new, |t| {
-                    t.header
-                        .iter()
-                        .chain(t.rows.iter().flatten())
-                        .flat_map(|c| c.inlines.iter().cloned())
-                        .collect()
-                })
-            } else {
-                s.block_inlines(blocks[i].0).unwrap_or_default()
-            };
-            let rendered = inject_bare_links(&text, range.start, &nodes);
-            html::push_html(
-                &mut body,
-                Parser::new_ext(&format!("{defs}{rendered}"), opts),
-            );
-        }
-        i += 1;
-    }
-    body
+    veil_core::html::render_body(
+        s,
+        veil_core::html::Options::commonmark(),
+        &veil_core::html::NoAssets,
+    )
 }
 
-/// 裸链接成链（GFM 自动链接扩展）的导出复刻：把 `url == range` 的 Link 节点替换为
-/// raw `<a href>`。产品侧同逻辑见 `veil/src/export.rs` 的 `render_block_inlines`
-/// （本文件刻意复刻产品路径，不依赖 veil crate）。
-fn inject_bare_links(text: &str, base: usize, nodes: &[InlineNode]) -> String {
-    fn collect(nodes: &[InlineNode], out: &mut Vec<InlineNode>) {
-        for n in nodes {
-            if n.kind == InlineKind::Link && n.url == Some(n.range) && n.content == n.range {
-                out.push(n.clone());
-            }
-            collect(&n.children, out);
-        }
-    }
-    let mut links = Vec::new();
-    collect(nodes, &mut links);
-    links.sort_by_key(|n| n.range.start);
-    let mut out = String::with_capacity(text.len());
-    let mut p = 0usize;
-    for node in links {
-        let Some(url) = node.url.and_then(|u| s_slice(text, base, u)) else {
-            continue;
-        };
-        let (Some(st), Some(en)) = (
-            node.range.start.checked_sub(base),
-            node.range.end.checked_sub(base),
-        ) else {
-            continue;
-        };
-        if st < p || en > text.len() || !text.is_char_boundary(st) || !text.is_char_boundary(en) {
-            continue;
-        }
-        out.push_str(&text[p..st]);
-        out.push_str(&format!(
-            "<a href=\"{}\">{}</a>",
-            escape_attr(&link_href(url)),
-            escape_link_text(url)
-        ));
-        p = en;
-    }
-    out.push_str(&text[p..]);
-    out
-}
-
-/// 从块内文本按绝对区间取切片（越界/非字符边界返回 None）。
-fn s_slice(text: &str, base: usize, r: Range) -> Option<&str> {
-    let s = r.start.checked_sub(base)?;
-    let e = r.end.checked_sub(base)?;
-    if e > text.len() || !text.is_char_boundary(s) || !text.is_char_boundary(e) {
-        return None;
-    }
-    Some(&text[s..e])
-}
-
-/// 产品 `veil_ui::normalize_link_url` 的复刻：`www.` 补 http，裸邮箱补 mailto。
-fn link_href(url: &str) -> String {
-    if url.len() >= 4 && url.as_bytes()[..4].eq_ignore_ascii_case(b"www.") {
-        return format!("http://{url}");
-    }
-    if url.contains("://") || url.chars().any(char::is_whitespace) {
-        return url.to_string();
-    }
-    let Some((local, domain)) = url.split_once('@') else {
-        return url.to_string();
-    };
-    let email = !local.is_empty()
-        && !local.contains(':')
-        && domain.contains('.')
-        && domain
-            .as_bytes()
-            .last()
-            .is_some_and(|b| b.is_ascii_alphanumeric());
-    if email {
-        format!("mailto:{url}")
-    } else {
-        url.to_string()
-    }
-}
-
-fn escape_attr(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
-/// 裸链接可见文本：HTML 转义 + markdown 标记字符改数字实体（保持纯文本）。
-fn escape_link_text(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '*' | '_' | '~' | '`' | '[' | ']' | '\\' => {
-                out.push_str(&format!("&#{};", c as u32));
-            }
-            _ => out.push(c),
-        }
-    }
-    out
+/// GFM 档正文渲染：同一渲染器，开启 GFM 扩展（删除线/高亮/裸链接成链），
+/// 标题不生成锚点（与 CommonMark 门禁同源，只是扩展开关不同）。
+pub fn export_body_gfm(s: &Session) -> String {
+    veil_core::html::render_body(
+        s,
+        veil_core::html::Options {
+            product: false,
+            gfm: true,
+        },
+        &veil_core::html::NoAssets,
+    )
 }
 
 /// GFM Suite B 的额外等价化：cmark-gfm 规范期望 HTML 与 pulldown-cmark（产品导出

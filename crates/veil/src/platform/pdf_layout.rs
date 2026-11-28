@@ -2405,20 +2405,9 @@ fn split_footnote_def(text: &str) -> Option<(String, String)> {
 }
 
 /// 脚注定义正文 → 可读纯文本：保留文字/代码/任务标记，丢弃强调/反引号等标记。
+/// 统一复用 core 的行内纯文本口径，避免 PDF 与 HTML 导出各自维护一份规则。
 fn footnote_plain_text(md: &str) -> String {
-    use pulldown_cmark::{Event, Options, Parser};
-    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let mut out = String::new();
-    for ev in Parser::new_ext(md, opts) {
-        match ev {
-            Event::Text(t) | Event::Code(t) => out.push_str(&t),
-            Event::SoftBreak | Event::HardBreak => out.push(' '),
-            Event::FootnoteReference(id) => out.push_str(&format!("[^{id}]")),
-            Event::TaskListMarker(done) => out.push_str(if done { "[x] " } else { "[ ] " }),
-            _ => {}
-        }
-    }
-    out.trim().to_string()
+    veil_core::html::plain_text_fragment(md).trim().to_string()
 }
 
 fn heading_size(level: u8) -> f32 {

@@ -4,7 +4,7 @@
 //! `tests/common/mod.rs`）：
 //! - Suite A：Veil 自有块解析器的顶层「Markdown 生成块」骨架 vs 期望 HTML 的同类骨架
 //!   （原始 HTML 块两侧都不计：源码原样输出，输出侧无法可靠区分；渲染由 Suite B 覆盖）。
-//! - Suite B：产品导出路径复刻（块分段 + pulldown-cmark）的 HTML vs 规范 HTML。
+//! - Suite B：产品实际使用的 AST→HTML 渲染器（`veil_core::html`，一致性档）vs 规范 HTML。
 //! - Suite C：Veil 自有行内节点计数 vs pulldown-cmark 源码行内事件计数
 //!   （弱判定；原始 HTML 不产生语义节点，图片子树按 alt 纯文本模型视为叶子）。
 //! - Suite D：行内前序森林签名 (kind, depth) 逐例比对，覆盖 C 的「计数抵消」盲区
@@ -36,20 +36,17 @@ use veil_core::Session;
 ///   「alt 为纯文本」模型视为叶子。
 /// - 产品侧同步修正：类型 6 块级标签表补齐 table/td/tbody 等 18 个规范标签
 ///   （Example 148/160 此前把 `<table>` 行解析成段落）。
-/// - W1-5 裸 URL 自动成链（GFM 扩展，产品常开）：Example 611
-///   （`https://example.com`）多产出一个 Link 节点，Suite C/D 各 −1。
-///   这是刻意的 GFM 扩展，不是退化：产品解析行为不再由编译特性开关决定，
-///   门禁测到的就是发布物；差异处理只在测试侧（见 GFM 白名单）。
-/// - W1-5 P2（自动链接补齐 + 导出成链）：Example 612（`foo@bar.example.com`）
-///   同样按 GFM 扩展成为 `mailto:` 链接，C/D 再各 −1（Autolinks 节 18→17）；
-///   导出侧把裸链接写成 `<a>`，Examples 611/612 与规范「纯文本」期望不符，
-///   Suite B 精确/规范化各 −2、条件基线同步。均为已知 GFM 扩展差异。
+/// - W1-5 裸 URL 自动成链（GFM 扩展）：Example 611/612 在**解析层**多出 Link 节点，
+///   Suite C/D 各 −1（Autolinks 节 18→17）；这是产品解析行为，不是退化。
+/// - Suite B 改为真实渲染器（`veil_core::html`，一致性档）后，一致性档不启用 GFM
+///   裸链接成链，Examples 611/612 不再被导出侧扣分；B 精确/规范化基线由 627/628
+///   上调到实测 630/631。
 const BASELINE_A: usize = 652;
-const BASELINE_B_EXACT: usize = 627;
-const BASELINE_B_CANON: usize = 628;
+const BASELINE_B_EXACT: usize = 630;
+const BASELINE_B_CANON: usize = 631;
 const BASELINE_C: usize = 650;
 /// 条件基线（仅 A 通过时统计）。
-const BASELINE_B_EXACT_WHEN_A: usize = 627;
+const BASELINE_B_EXACT_WHEN_A: usize = 630;
 const BASELINE_C_WHEN_A: usize = 650;
 /// Suite D 基线（行内结构签名；与 C 同源参照）。
 const BASELINE_D: usize = 650;

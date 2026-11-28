@@ -23,6 +23,37 @@ pub fn link_url_is_safe(url: &str) -> bool {
     }
 }
 
+/// 裸链接目标的归一化（编辑层点击与 HTML 导出的裸链接共用）：
+/// `www.` 补 `http://`，GFM 裸邮箱补 `mailto:`，其余原样（仅去首尾空白）。
+pub fn normalize_link_url(url: &str) -> String {
+    let u = url.trim();
+    if u.len() >= 4 && u.as_bytes()[..4].eq_ignore_ascii_case(b"www.") {
+        format!("http://{u}")
+    } else if is_bare_email_target(u) {
+        format!("mailto:{u}")
+    } else {
+        u.to_string()
+    }
+}
+
+/// 裸邮箱目标（GFM 自动链接）：`local@domain`，domain 含 `.` 且以字母数字结尾。
+/// 显式 `mailto:` 前缀与含 scheme 的目标不在此列（保持原样）。
+fn is_bare_email_target(u: &str) -> bool {
+    if u.contains("://") || u.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let Some((local, domain)) = u.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !local.contains(':')
+        && domain.contains('.')
+        && domain
+            .as_bytes()
+            .last()
+            .is_some_and(|b| b.is_ascii_alphanumeric())
+}
+
 /// 百分号解码 UTF-8 路径（编辑器本地图片 / HTML 导出资产共用）；非法序列原样保留。
 pub fn percent_decode_path(value: &str) -> String {
     if !value.contains('%') {

@@ -794,6 +794,10 @@ pub struct InlineNode {
     pub content: Range,
     /// 链接 URL 区间（仅 Link 为 Some）。
     pub url: Option<Range>,
+    /// 链接/图片 title 内容区间（不含引号/括号），文档绝对字节偏移；
+    /// 仅行内目标或引用式定义带 title 的 Link/Image 为 Some，其余（裸链接、
+    /// 自动链接、无 title 目标）为 None。
+    pub title: Option<Range>,
     /// 嵌套子节点（Code/Math 恒为空）。
     pub children: Vec<InlineNode>,
 }

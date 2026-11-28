@@ -125,18 +125,42 @@ fn veil_mermaid_offline_does_not_depend_on_veil_ui() {
 // 编排层入口守卫：不得绕过 MermaidRenderer trait 直连 SVG 光栅化实现
 // ---------------------------------------------------------------------------
 
-/// 编排层（`veil/src/lib.rs`、`veil/src/export.rs`）只能经 `MermaidRenderer` trait
-/// 消费 Mermaid；出现 resvg/usvg 即意味着绕过 trait 接缝直连光栅化实现。
-/// `latex_rust` 不在禁止之列：编排层用它构造 `MathRenderer` 实现（ADR-002）。
+/// 编排层（`veil/src/lib.rs`、`veil/src/export/` 下全部模块）只能经
+/// `MermaidRenderer` trait 消费 Mermaid；出现 resvg/usvg 即意味着绕过 trait 接缝
+/// 直连光栅化实现。`latex_rust` 不在禁止之列：编排层用它构造 `MathRenderer`
+/// 实现（ADR-002）。
 #[test]
 fn orchestration_layer_does_not_rasterize_svg_directly() {
-    for (name, src) in [
-        ("veil/src/lib.rs", include_str!("../../veil/src/lib.rs")),
-        (
-            "veil/src/export.rs",
-            include_str!("../../veil/src/export.rs"),
-        ),
-    ] {
+    let root = workspace_root();
+    let export_dir = root.join("crates/veil/src/export");
+    // 运行期读目录：export 按语义拆分/新增模块时自动纳入，无需逐个登记。
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(&export_dir)
+        .unwrap_or_else(|error| panic!("读取 {} 失败: {error}", export_dir.display()))
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("rs"))
+        .collect();
+    entries.sort();
+    assert!(
+        !entries.is_empty(),
+        "export/ 下应至少有一个 .rs 文件: {}",
+        export_dir.display()
+    );
+    let mut sources = vec![(
+        "veil/src/lib.rs".to_string(),
+        include_str!("../../veil/src/lib.rs").to_string(),
+    )];
+    for path in entries {
+        let name = path
+            .strip_prefix(&root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let src = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("读取 {} 失败: {error}", path.display()));
+        sources.push((name, src));
+    }
+    for (name, src) in &sources {
         for needle in ["resvg::", "usvg::"] {
             assert!(
                 !src.contains(needle),
@@ -300,6 +324,41 @@ fn product_sources_do_not_reparse_with_pulldown() {
     assert!(
         failures.is_empty(),
         "产品代码重新引入 pulldown_cmark（Markdown 只能经 veil_core::html 渲染）：{failures:?}"
+    );
+}
+
+/// 阶段三拆分目标的规模预算：单个逻辑模块文件 ≤1500 行。
+/// `html/entities.rs` 是 vendored 的 HTML5 实体数据表（非逻辑代码），不计入。
+#[test]
+fn split_modules_stay_under_line_budget() {
+    let budget_dirs = [
+        "crates/veil-core/src/syntax/block",
+        "crates/veil-core/src/syntax/inline",
+        "crates/veil-core/src/html",
+        "crates/veil/src/platform/pdf_layout",
+        "crates/veil/src/export",
+    ];
+    let mut failures = Vec::new();
+    for (path, text) in product_sources() {
+        let rel = path
+            .strip_prefix(workspace_root())
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.ends_with("html/entities.rs") {
+            continue;
+        }
+        if !budget_dirs.iter().any(|d| rel.starts_with(d)) {
+            continue;
+        }
+        let lines = text.lines().count();
+        if lines > 1500 {
+            failures.push(format!("{rel}: {lines} 行"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "拆分后的模块超过 1500 行预算：{failures:?}"
     );
 }
 

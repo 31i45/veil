@@ -22,6 +22,11 @@
 
 **禁止** GUI crate（`winit`、`cosmic-text`、`softbuffer`、`syntect` 在其渲染端）、异步运行时（`tokio`、`async-std`、`pollster`）、网络 IO、QuickJS。
 
+模块结构（2026-11-29 拆分）：`syntax/block/` 按扫描/容器/列表/引用/HTML/表格切开，
+`syntax/inline/` 按解析/分隔符/转义/HTML/链接目标/裸链接切开；`html/` 是唯一 IR→HTML
+渲染器（`mod/block/inline/list/table/sanitize/footnote/text`，`entities.rs` 为 vendored
+实体数据表）。语法模块不得依赖 `html`，方向固定为「语法 → IR → 表面」。
+
 > 现行硬门禁见 `crates/veil-ui/tests/boundary_guard.rs`：
 > - `veil_core_dependencies_stay_minimal` — 白名单语义，出现未登记依赖即失败
 > - `allowed_core_dependencies_exclude_gui_and_async_crates` — 白名单自身不得收录 GUI/async crate
@@ -32,7 +37,7 @@
   - 顶层模块：`anim`、`app`、`autosave`、`chrome`、`docio`、`document`（doc_state / persist / block_index / recovery / session / snapshot / history）、`editor`、`geometry`、`html`、`i18n`、`image`、`input`、`interaction`、`math`、`mermaid_renderer`、`mode`、`paint`、`perf`、`print`、`search`（含 search_strategy / search_view）、`shell`、`stats`、`style`、`theme`、`tokens`、`view`（cache / ctx_menu / frame / highlight / layout / linebreak / modal / outline / quick_open / settings / style / table / table_strategy / table_view）
 - `crates/veil-mermaid-offline/` — 整个 crate（QuickJS + mermaid 引擎 = 渲染机制）
 - `crates/veil/src/platform/` — 远程 Mermaid / HTTP / PDF 光栅化 / 进程监视等平台桥接
-  - 模块：`assoc`、`clock`、`error`、`http`、`ipc`、`mermaid`、`mermaid_offline`、`pdf`、`pdf_layout`、`pdf_media`、`print`、`shell`、`theme`、`watch`、`wic`、`windows`
+  - 模块：`assoc`、`clock`、`error`、`http`、`ipc`、`mermaid`、`mermaid_offline`、`pdf`、`pdf_layout/`（mod/blocks/inline/list/table/media/footnote/toc）、`pdf_media`、`print`、`shell`、`theme`、`watch`、`wic`、`windows`
 
 机制层公开依赖 **策略层 + 平台库**：`veil-core`、`winit`、`cosmic-text`、`softbuffer`、`syntect`、`image`、`resvg`（光栅化）、WinHTTP、`rquickjs`。
 
@@ -70,11 +75,11 @@
 
 这些 trait 位于 `veil-ui` 顶层 `lib.rs` 的 `pub use` 区，属于 **编排 ↔ 机制** 的契约。任何新增渲染管线都必须走 trait，**不得** 在 `veil/bin` 中直接构造具体实现。
 
-> 硬门禁：`boundary_guard.rs` 的 `orchestration_layer_does_not_rasterize_svg_directly` 检查 `veil/src/lib.rs` 与 `veil/src/export.rs` 不出现 `resvg::` / `usvg::`。（`latex_rust` 不禁止：编排层是 `MathRenderer` 实现的构造方。）
+> 硬门禁：`boundary_guard.rs` 的 `orchestration_layer_does_not_rasterize_svg_directly` 检查 `veil/src/lib.rs` 与 `veil/src/export/` 全部文件不出现 `resvg::` / `usvg::`。（`latex_rust` 不禁止：编排层是 `MathRenderer` 实现的构造方。）
 
 ## 5. 与既有架构守卫的关系
 
-- `crates/veil-ui/tests/boundary_guard.rs` 为唯一编译期门禁，共 7 个测试：
+- `crates/veil-ui/tests/boundary_guard.rs` 为唯一编译期门禁，共 11 个测试：
   1. `veil_core_dependencies_stay_minimal` — 策略层依赖白名单
   2. `allowed_core_dependencies_exclude_gui_and_async_crates` — 白名单自检
   3. `veil_core_manifest_mentions_no_gui_or_async_crate` — 策略层 GUI/async 黑名单
@@ -82,17 +87,21 @@
   5. `veil_mermaid_offline_does_not_depend_on_veil_crate` — 同上（QuickJS crate）
   6. `veil_mermaid_offline_does_not_depend_on_veil_ui` — 机制层横向不得反向依赖
   7. `orchestration_layer_does_not_rasterize_svg_directly` — 编排层不得绕过 `MermaidRenderer` 直连光栅化
+  8. `product_sources_have_no_string_error_results` — 产品代码不得返回 `Result<_, String>`
+  9. `product_sources_do_not_reparse_with_pulldown` — 产品路径不得重新引入 `pulldown_cmark`
+  10. `product_manifests_exclude_untyped_error_crates` — 不得引入 `thiserror`/`anyhow`
+  11. `split_modules_stay_under_line_budget` — 拆分模块单文件 ≤1500 行（vendored 数据表除外）
 - `veil-core` 顶部注释已声明"零 GUI、零异步运行时依赖"，与 `boundary_guard.rs` 互为表里。
 - 各 crate 顶部新增层级注释，使 `cargo doc` 与 `cargo metadata` 即可看出层级归属。
 - 未来新增 crate 必须先在本文档登记层级，再提交 `Cargo.toml`，避免边界从一开始就被破坏。
 
-## 6. 代码规模基线（2026-11-26）
+## 6. 代码规模基线（2026-11-29）
 
 | Crate | 层级 | src 文件数 | src 行数 |
 |---|---|---|---|
-| veil-core | 策略 | 14 | 12,585 |
-| veil-ui | 机制 | 79 | 77,960 |
-| veil | 编排 + platform | 26 | 18,704 |
-| veil-mermaid-offline | 机制 | 2 | 2,339 |
+| veil-core | 策略 | 39 | 18,117 |
+| veil-ui | 机制 | 83 | 78,256 |
+| veil | 编排 + platform | 45 | 18,564 |
+| veil-mermaid-offline | 机制 | 2 | 2,541 |
 
 > 行数含各文件内联测试模块。该基线仅用于判断"代码量增长是否发生在正确层级"，不作为门禁。

@@ -37,7 +37,7 @@ fn crate_src() -> PathBuf {
 
 /// HTML 导出实现：`<style>` 生成处与绘制层同属「颜色输出」一侧。
 fn export_src() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../veil/src/export.rs")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../veil/src/export")
 }
 
 /// 逐条核准的生产色字面量：（相对路径, 该行必须包含的片段, 理由）。
@@ -46,28 +46,28 @@ fn export_src() -> PathBuf {
 /// 促使条目随代码删除，避免白名单变成永久后门。
 const ALLOWED_LITERALS: &[(&str, &str, &str)] = &[
     (
-        "veil/src/export.rs",
+        "veil/src/export/images.rs",
         "border:1px solid #d9a441",
         "远程图片缺失警示条：固定 amber 警示语义，是独立于文档主题的提示块，\
          不占正文彩色预算；改成 danger/代码底会被误读为错误态",
     ),
     (
-        "veil/src/export.rs",
+        "veil/src/export/assets.rs",
         "fill=\\\"#000000\\\"",
         "latex-rust 默认黑色 fill 的替换目标串（命中后改为 currentColor），\
          本身不是本仓库绘制的颜色",
     ),
 ];
 
-/// 收集扫描目标：三个 paint 文件 + `chrome/`、`view/` 递归下所有 `.rs` + HTML 导出。
+/// 收集扫描目标：三个 paint 文件 + `chrome/`、`view/` 递归下所有 `.rs` + HTML 导出目录。
 fn scan_targets() -> Vec<PathBuf> {
     let src = crate_src();
     let mut files = vec![
         src.join("paint.rs"),
         src.join("paint_table.rs"),
         src.join("paint_overlay.rs"),
-        export_src(),
     ];
+    collect_rs(&export_src(), &mut files);
     for dir in ["chrome", "view"] {
         collect_rs(&src.join(dir), &mut files);
     }
@@ -229,9 +229,13 @@ fn no_color_literals_in_paint_layers() {
         if is_test_file(path) {
             continue; // 白名单：测试文件的「期望色」。
         }
-        // 导出文件在另一个 crate，`strip_prefix(crate_src())` 不成立，显式给出相对名。
-        let rel = if path == &export_src() {
-            "veil/src/export.rs".to_string()
+        // 导出目录在另一个 crate，`strip_prefix(crate_src())` 不成立，显式给出相对名。
+        let export_dir = export_src();
+        let rel = if let Ok(suffix) = path.strip_prefix(&export_dir) {
+            format!(
+                "veil/src/export/{}",
+                suffix.to_string_lossy().replace('\\', "/")
+            )
         } else {
             path.strip_prefix(crate_src())
                 .unwrap_or(path)

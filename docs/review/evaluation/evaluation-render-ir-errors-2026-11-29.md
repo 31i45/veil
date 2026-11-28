@@ -100,3 +100,40 @@ Suite B 精确/规范化各 +3，来自一致性档不再把 GFM 裸链接扩展
    如需同样收紧，应在后续 spec 中把静态文案改为错误枚举。
 3. `docs/error-recovery-layering.md` §3 矩阵的行号在阶段一/二重构后需要按符号名刷新，
    放到收口阶段处理。
+
+## 阶段三：语义边界拆分
+
+### 改动
+
+| 原文件 | 拆分后 | 结果 |
+|---|---|---|
+| `veil-core/src/syntax/block.rs`（4.5k） | `syntax/block/{mod,scan,frontmatter,list,container,html,table,refs,tests_blocks,tests_containers}.rs` | 最大 1049 行 |
+| `veil-core/src/syntax/inline.rs`（3.2k） | `syntax/inline/{mod,parser,delim,escape,html,link_dest,bare_links,tests}.rs` | 最大 1388 行 |
+| `veil-core/src/html/mod.rs`（2.9k） | `html/{mod,block,inline,list,table,sanitize,footnote,text}.rs` | 最大 677 行；`entities.rs` 为 vendored 数据表 |
+| `veil/src/platform/pdf_layout.rs`（4.4k） | `platform/pdf_layout/{mod,blocks,inline,list,table,media,footnote,toc,tests/}.rs` | 最大 889 行 |
+| `veil/src/export.rs`（2.4k） | `export/{mod,head,assets,images,mermaid}.rs` | 最大 1097 行 |
+
+- 公开 API/公开路径不变：`veil_core::syntax::block::*`、`html::*`、`crate::export::*`、
+  `platform::pdf_layout::*` 的调用点零改动；内部仅提升到 `pub(super)`/`pub(crate)`。
+- `docs/architecture-layering.md`：模块结构、门禁清单（11 项）与代码规模基线
+  （core 39 文件 18,117 行；ui 83 文件 78,256 行；veil 45 文件 18,564 行；mermaid 2 文件 2,541 行）已更新。
+- 新增门禁 `split_modules_stay_under_line_budget`：拆分目标目录内单个逻辑模块 ≤1500 行，
+  `html/entities.rs` 作为 vendored 数据表不计入（注释写明）。
+
+### 验证
+
+- `cargo test --workspace --release -- --test-threads=1`：全绿（veil 288、core 373 + 各集成、
+  ui 1483、mermaid 29、boundary_guard 11）。
+- CommonMark A 652、B 精确 630、规范化 631；GFM A/C/D 23、规范化 23；`parser_differential` 2 passed。
+- `syntax_matrix` 5 passed（227.97s）、`docs_policy` 6 passed。
+- `cargo fmt --all --check`、`cargo clippy --workspace --all-targets --release -- -D warnings`：通过。
+- 测试断言、金样、基线均未修改；`#[test]` 数量前后一致（block 107、inline 109、pdf_layout 57）。
+
+### 残余风险 / 明确边界
+
+- 本阶段只拆「语法 → IR → 表面」主轴上的模块；`veil-ui` 的 UI 编排巨型模块
+  （`app.rs`、`interaction.rs`、`view/layout.rs`、`view/settings.rs`、`theme.rs`、`i18n.rs`、
+  `paint.rs`、`editor.rs`、`view/table_strategy.rs`、`document/doc_state.rs`、
+  `interaction_menu.rs`）不在本 spec 范围，留待后续以同一方法拆分。
+- `html/entities.rs` 是第三方数据表（保留 MIT 头），不按逻辑模块行数预算约束。
+- `docs/` 中仍有历史 `export.rs` 路径叙述，收口阶段统一刷新。

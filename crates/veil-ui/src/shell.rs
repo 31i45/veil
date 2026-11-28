@@ -10,7 +10,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
 use crate::app::{App, Doc, Ports};
-use crate::i18n::{t, tf, Key};
+use crate::error::UiError;
+use crate::i18n::{t, Key};
 
 // 直接编译产品的同一错误提示入口；测试不复制 MessageBoxW 产品逻辑。
 // 只复用其中的产品提示入口，其余平台函数不在本测试目标调用。
@@ -139,10 +140,10 @@ impl Shell {
     }
 
     /// 汇总事件循环结果：正常结束后若记录过致命启动错误，返回该错误（不吞掉）。
-    fn finish(&mut self, result: Result<(), String>) -> Result<(), String> {
+    fn finish(&mut self, result: Result<(), UiError>) -> Result<(), UiError> {
         match result {
             Ok(()) => match self.startup_error.take() {
-                Some(error) => Err(error),
+                Some(error) => Err(UiError::startup(error)),
                 None => Ok(()),
             },
             Err(e) => Err(e),
@@ -263,7 +264,7 @@ pub fn run<F, E>(
     make_ports: F,
     on_error: E,
     requests: Option<Receiver<Doc>>,
-) -> Result<(), String>
+) -> Result<(), UiError>
 where
     F: FnMut() -> Ports + 'static,
     E: Fn(&str) + 'static,
@@ -276,14 +277,14 @@ fn run_impl<F, E>(
     make_ports: F,
     on_error: E,
     requests: Option<Receiver<Doc>>,
-) -> Result<(), String>
+) -> Result<(), UiError>
 where
     F: FnMut() -> Ports + 'static,
     E: Fn(&str) + 'static,
 {
     let event_loop = EventLoop::<Doc>::with_user_event()
         .build()
-        .map_err(|e| tf(Key::ErrEventLoopCreate, &[&e.to_string()]))?;
+        .map_err(|e| UiError::event_loop_create(e.to_string()))?;
     event_loop.set_control_flow(ControlFlow::Wait);
     if let Some(requests) = requests {
         let proxy = event_loop.create_proxy();
@@ -296,12 +297,12 @@ where
                     }
                 }
             })
-            .map_err(|e| tf(Key::ErrEventLoopCreate, &[&e.to_string()]))?;
+            .map_err(|e| UiError::event_loop_create(e.to_string()))?;
     }
     let mut shell = Shell::new(doc, Box::new(make_ports), Box::new(on_error));
     let result = event_loop
         .run_app(&mut shell)
-        .map_err(|e| tf(Key::ErrEventLoopRun, &[&e.to_string()]));
+        .map_err(|e| UiError::event_loop_run(e.to_string()));
     shell.finish(result)
 }
 
@@ -331,10 +332,14 @@ mod tests {
             Some("创建窗口失败: 无显示设备")
         );
         assert_eq!(
-            shell.finish(Ok(())),
+            shell.finish(Ok(())).map_err(|e| e.to_string()),
             Err("创建窗口失败: 无显示设备".to_string())
         );
-        assert_eq!(shell.finish(Ok(())), Ok(()), "错误只上报一次");
+        assert_eq!(
+            shell.finish(Ok(())).map_err(|e| e.to_string()),
+            Ok(()),
+            "错误只上报一次"
+        );
     }
 
     /// 应用未留下详情时给兜底文案，仍是可读错误而不是空字符串。
@@ -366,7 +371,11 @@ mod tests {
             "须给出可执行恢复动作: {}",
             messages[0]
         );
-        assert_eq!(shell.finish(Ok(())), Ok(()), "非首窗失败不是致命启动错误");
+        assert_eq!(
+            shell.finish(Ok(())).map_err(|e| e.to_string()),
+            Ok(()),
+            "非首窗失败不是致命启动错误"
+        );
     }
 
     /// 非首窗失败但应用没留下详情：仍给兜底文案与恢复动作，不能是空串。
@@ -400,7 +409,7 @@ mod tests {
             "首窗失败由 finish 返回 Err 上报"
         );
         assert_eq!(
-            shell.finish(Ok(())),
+            shell.finish(Ok(())).map_err(|e| e.to_string()),
             Err("创建窗口失败: 无显示设备".to_string())
         );
     }
@@ -409,7 +418,7 @@ mod tests {
     #[test]
     fn normal_exit_stays_ok() {
         let mut shell = Shell::empty_for_test();
-        assert_eq!(shell.finish(Ok(())), Ok(()));
+        assert_eq!(shell.finish(Ok(())).map_err(|e| e.to_string()), Ok(()));
     }
 
     /// 事件循环自身的错误不被启动错误覆盖。
@@ -418,7 +427,9 @@ mod tests {
         let mut shell = Shell::empty_for_test();
         shell.startup_error = Some("窗口错误".into());
         assert_eq!(
-            shell.finish(Err("事件循环错误".into())),
+            shell
+                .finish(Err(UiError::stub("事件循环错误")))
+                .map_err(|e| e.to_string()),
             Err("事件循环错误".to_string())
         );
     }
@@ -750,10 +761,14 @@ mod tests {
             };
             let result = event_loop
                 .run_app(&mut harness)
-                .map_err(|error| error.to_string());
+                .map_err(|error| UiError::event_loop_run(error.to_string()));
             assert!(harness.attempted, "未触发第二窗口创建");
             assert!(harness.closed, "失败后原窗口未能正常关闭");
-            assert_eq!(harness.shell.finish(result), Ok(()), "事件循环必须正常收尾");
+            assert_eq!(
+                harness.shell.finish(result).map_err(|e| e.to_string()),
+                Ok(()),
+                "事件循环必须正常收尾"
+            );
             println!(
                 "REAL_EVENT_LOOP_CHILD PASS native_prompt=returned original_window=visible original_document=unchanged graceful_close=true"
             );

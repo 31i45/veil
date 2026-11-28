@@ -15,6 +15,7 @@ use veil_core::{
 };
 use veil_ui::i18n::{t, Key};
 
+use crate::error::MediaError;
 use crate::platform::pdf::{
     DrawOp, ImageData, OutlineItem, TextMetrics, TextRun, A4_HEIGHT, A4_WIDTH,
 };
@@ -103,8 +104,8 @@ pub struct DocLayout {
 
 /// 媒体接缝：图片与公式解码（实现见 `pdf_media`，单测可注入假实现）。
 pub trait MediaProvider {
-    fn image(&mut self, path: &Path) -> Result<ImageData, String>;
-    fn math(&mut self, tex: &str, display: bool) -> Result<ImageData, String>;
+    fn image(&mut self, path: &Path) -> Result<ImageData, MediaError>;
+    fn math(&mut self, tex: &str, display: bool) -> Result<ImageData, MediaError>;
 }
 
 // =============================================================================
@@ -2776,10 +2777,10 @@ mod tests {
     fn tall_display_math_scales_to_single_page_content_height() {
         struct TallMathMedia;
         impl MediaProvider for TallMathMedia {
-            fn image(&mut self, _path: &Path) -> Result<ImageData, String> {
-                Err("无图片".into())
+            fn image(&mut self, _path: &Path) -> Result<ImageData, MediaError> {
+                Err(MediaError::Stub("无图片".into()))
             }
-            fn math(&mut self, _tex: &str, _display: bool) -> Result<ImageData, String> {
+            fn math(&mut self, _tex: &str, _display: bool) -> Result<ImageData, MediaError> {
                 Ok(ImageData {
                     w: 100,
                     h: 2000,
@@ -3679,7 +3680,7 @@ mod tests {
     struct FakeImageMedia;
 
     impl MediaProvider for FakeImageMedia {
-        fn image(&mut self, _path: &Path) -> Result<ImageData, String> {
+        fn image(&mut self, _path: &Path) -> Result<ImageData, MediaError> {
             Ok(ImageData {
                 w: 240,
                 h: 150,
@@ -3689,8 +3690,8 @@ mod tests {
             })
         }
 
-        fn math(&mut self, _tex: &str, _display: bool) -> Result<ImageData, String> {
-            Err("假媒体不支持公式".into())
+        fn math(&mut self, _tex: &str, _display: bool) -> Result<ImageData, MediaError> {
+            Err(MediaError::Stub("假媒体不支持公式".into()))
         }
     }
 
@@ -3719,7 +3720,7 @@ mod tests {
     }
 
     impl MediaProvider for FakeMathMedia {
-        fn image(&mut self, _path: &Path) -> Result<ImageData, String> {
+        fn image(&mut self, _path: &Path) -> Result<ImageData, MediaError> {
             Ok(ImageData {
                 w: 240,
                 h: 150,
@@ -3729,7 +3730,7 @@ mod tests {
             })
         }
 
-        fn math(&mut self, tex: &str, display: bool) -> Result<ImageData, String> {
+        fn math(&mut self, tex: &str, display: bool) -> Result<ImageData, MediaError> {
             self.calls.push((tex.to_string(), display));
             Ok(ImageData {
                 w: 40,

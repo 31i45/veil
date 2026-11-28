@@ -62,3 +62,41 @@ Suite B 精确/规范化各 +3，来自一致性档不再把 GFM 裸链接扩展
 - 列表项与围栏代码的容器前缀剥离仍包含少量行级几何代码；这些代码只做「去容器前缀/取围栏体」，
   不重新判定 Markdown 语法，后续拆分时与 core 既有原语合并。
 - PDF 多段落脚注的纯文本分隔符由旧的直接拼接变为 `\n`（单段落完全等价；PDF 用例未覆盖多段落）。
+
+## 阶段二：分层类型化错误
+
+### 改动
+
+- `veil-ui` 新增 `src/error.rs`：`UiError` 按域拆分（`Io/IoOp`、`Recovery`、`Snapshot`、
+  `Watch`、`Link`、`Export`、`Image`、`Math`、`Mermaid`、`Platform` 等），字段为路径、
+  操作种类、底层 `io::Error`/`FromUtf8Error` 等结构化数据；`Display` 复用既有 i18n 词条。
+- `veil-mermaid-offline` 新增 `MermaidError`（`WorkerSpawn/Init/Script/Exec/Timeout/SyncTimeout/NotReady/Source`）。
+- `veil` 新增 `src/error.rs`：`CliError`、`IpcError`、`AssocError`、`HttpError`、`ImageError`、
+  `PdfError`、`MediaError`、`PrintError`、`DiagError`、`QaError`，由 `PlatformError`/`AppError`
+  聚合；跨层只经 `From`/显式 `match`。
+- 产品源码（排除测试）`Result<_, String>`：**189 → 0**。
+- `crates/veil-ui/tests/boundary_guard.rs` 新增三条源码门禁：字符串错误计数 0、产品路径无
+  `pulldown_cmark`、产品依赖无 `thiserror`/`anyhow`。
+- `docs/error-recovery-layering.md` §2/§5 改为新契约（每层错误枚举 + 手写 `Display`）。
+
+### 验证
+
+- `cargo test --workspace --release -- --test-threads=1`：全绿
+  （veil 288、veil-core 373 + 各集成、veil-ui 1483、mermaid 29、boundary_guard 10）。
+- `cargo clippy --workspace --all-targets --release -- -D warnings`：通过。
+- `cargo fmt --all --check`：通过。
+- 门禁输出：`product_sources_have_no_string_error_results`、
+  `product_sources_do_not_reparse_with_pulldown`、
+  `product_manifests_exclude_untyped_error_crates` 均 pass。
+- `parser_differential`：GFM 语料改用 GFM 档计量（与 `gfm_conformance` 同口径），
+  渲染差分 34 → 21，低于基线 28；CommonMark/GFM 结构基线不变。
+
+### 决策与残余风险
+
+1. 第三方/替身端口只能给出不透明文本时，允许 `{ origin, detail }` 结构化兜底
+   （`UiError::Opaque`、`MediaError` 的 stage+detail）；产品主路径优先结构化变体。
+2. `platform/print.rs` 的 `run_print_job`/`run_layout_job` 仍返回 `Result<usize, &'static str>`
+   （i18n 静态文案，不是 `String` 错误），不在本次「消灭 `Result<_, String>`」的机械门禁范围；
+   如需同样收紧，应在后续 spec 中把静态文案改为错误枚举。
+3. `docs/error-recovery-layering.md` §3 矩阵的行号在阶段一/二重构后需要按符号名刷新，
+   放到收口阶段处理。

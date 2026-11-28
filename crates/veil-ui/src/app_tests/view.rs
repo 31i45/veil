@@ -1997,7 +1997,7 @@ fn ctrl_click_rejects_non_whitelisted_scheme() {
 #[test]
 fn ctrl_click_reports_open_failure_in_status_bar() {
     let calls = Rc::new(RefCell::new(Vec::new()));
-    let mut a = link_app(LINK_DOC, &calls, Err("模拟打开失败".into()));
+    let mut a = link_app(LINK_DOC, &calls, Err(UiError::stub("模拟打开失败")));
     let (x, y) = link_point(&mut a);
     a.input_state.mods.ctrl = true;
     click_at(&mut a, x, y);

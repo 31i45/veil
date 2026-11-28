@@ -6,8 +6,10 @@
 
 const BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
+use crate::error::{TextTarget, UiError};
+
 /// 文件字节 → (文本, 是否带 BOM)。非法 UTF-8 返回 Err。
-pub fn decode(bytes: &[u8]) -> Result<(String, bool), String> {
+pub fn decode(bytes: &[u8]) -> Result<(String, bool), UiError> {
     let (bom, rest) = match bytes.strip_prefix(&BOM) {
         Some(r) => (true, r),
         None => (false, bytes),
@@ -15,7 +17,7 @@ pub fn decode(bytes: &[u8]) -> Result<(String, bool), String> {
     // String::from_utf8 逐字节校验：任何非法序列（含孤立代理字节、截断多字节）都拒绝
     String::from_utf8(rest.to_vec())
         .map(|t| (t, bom))
-        .map_err(|_| crate::i18n::t(crate::i18n::Key::ErrNotUtf8).to_string())
+        .map_err(|_| UiError::not_utf8(TextTarget::Document))
 }
 
 /// (文本, 是否带 BOM) → 文件字节。`decode ∘ encode` 为恒等。
@@ -36,7 +38,7 @@ mod tests {
 
     #[test]
     fn plain_utf8_no_bom() {
-        assert_eq!(decode(b"abc"), Ok(("abc".into(), false)));
+        assert_eq!(decode(b"abc").unwrap(), ("abc".into(), false));
     }
 
     /// BOM + 内容拼成测试字节串。
@@ -48,7 +50,7 @@ mod tests {
 
     #[test]
     fn bom_is_stripped_and_flagged() {
-        assert_eq!(decode(&bombed(b"abc")), Ok(("abc".into(), true)));
+        assert_eq!(decode(&bombed(b"abc")).unwrap(), ("abc".into(), true));
     }
 
     #[test]
@@ -58,13 +60,13 @@ mod tests {
 
     #[test]
     fn empty_file_is_empty_text() {
-        assert_eq!(decode(b""), Ok((String::new(), false)));
-        assert_eq!(decode(&BOM), Ok((String::new(), true))); // 仅 BOM 也是合法空文档
+        assert_eq!(decode(b"").unwrap(), (String::new(), false));
+        assert_eq!(decode(&BOM).unwrap(), (String::new(), true)); // 仅 BOM 也是合法空文档
     }
 
     #[test]
     fn crlf_passes_through_untouched() {
-        assert_eq!(decode(b"a\r\nb"), Ok(("a\r\nb".into(), false)));
+        assert_eq!(decode(b"a\r\nb").unwrap(), ("a\r\nb".into(), false));
     }
 
     #[test]
@@ -77,7 +79,7 @@ mod tests {
     fn roundtrip_identity() {
         // 幂等不变量的编解码半边：含 BOM、CRLF、多字节的语料逐字节往返
         for (text, bom) in [("中\r\nx", true), ("中\r\nx", false), ("", true)] {
-            assert_eq!(decode(&encode(text, bom)), Ok((text.to_string(), bom)));
+            assert_eq!(decode(&encode(text, bom)).unwrap(), (text.to_string(), bom));
         }
     }
 
@@ -153,15 +155,15 @@ mod tests {
     }
 
     impl FileStore for FaultStore {
-        fn load(&mut self, path: &Path) -> Result<Vec<u8>, String> {
+        fn load(&mut self, path: &Path) -> Result<Vec<u8>, UiError> {
             self.state
                 .borrow()
                 .files
                 .get(path)
                 .cloned()
-                .ok_or_else(|| "文件不存在".to_string())
+                .ok_or_else(|| UiError::stub("文件不存在"))
         }
-        fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), String> {
+        fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), UiError> {
             let is_conflict = path
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -175,7 +177,7 @@ mod tests {
                 }
             };
             if let Some(msg) = injected {
-                return Err(msg);
+                return Err(UiError::stub(msg));
             }
             self.state
                 .borrow_mut()
@@ -199,24 +201,24 @@ mod tests {
     }
 
     impl FileStore for FsStore {
-        fn load(&mut self, path: &Path) -> Result<Vec<u8>, String> {
-            std::fs::read(path).map_err(|e| format!("读取失败: {e}"))
+        fn load(&mut self, path: &Path) -> Result<Vec<u8>, UiError> {
+            std::fs::read(path).map_err(|e| UiError::stub(format!("读取失败: {e}")))
         }
-        fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), String> {
+        fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), UiError> {
             let mut tmp_os = path.as_os_str().to_owned();
             tmp_os.push(".veil-tmp");
             let tmp = PathBuf::from(tmp_os);
             if let Err(e) = std::fs::write(&tmp, data) {
                 let _ = std::fs::remove_file(&tmp);
-                return Err(format!("写入失败: {e}"));
+                return Err(UiError::stub(format!("写入失败: {e}")));
             }
             if matches!(self.mode, FsMode::CrashBeforeRename) {
                 // 目标保持原样：等价于 rename 前进程被强行终止。
-                return Err("模拟：rename 前进程终止".into());
+                return Err(UiError::stub("模拟：rename 前进程终止"));
             }
             std::fs::rename(&tmp, path).map_err(|e| {
                 let _ = std::fs::remove_file(&tmp);
-                format!("写入失败: {e}")
+                UiError::stub(format!("写入失败: {e}"))
             })
         }
     }

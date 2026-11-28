@@ -5,6 +5,7 @@ use crate::app::{App, ConfigSave};
 use crate::chrome;
 use crate::document::block_index::{gap_after, gap_between, BlockGeom};
 use crate::editor::Intent;
+use crate::error::UiError;
 use crate::geometry::{Rect, BASE_FONT_SIZE, BASE_LINE_HEIGHT, MARGIN};
 use crate::html::html_to_markdown;
 use crate::i18n::{clip_error, t, tf, Key as I18nKey};
@@ -34,10 +35,13 @@ const ZOOM_MIN: f32 = 0.5;
 const ZOOM_MAX: f32 = 3.0;
 
 /// mermaid.live 打开结果的用户可见反馈；源码已在调用前复制，失败时给出手动恢复路径。
-pub(crate) fn mermaid_live_open_notice(result: Result<(), String>) -> Option<String> {
-    result
-        .err()
-        .map(|e| tf(I18nKey::NoticeMermaidLiveOpenFailed, &[&clip_error(&e)]))
+pub(crate) fn mermaid_live_open_notice(result: Result<(), UiError>) -> Option<String> {
+    result.err().map(|e| {
+        tf(
+            I18nKey::NoticeMermaidLiveOpenFailed,
+            &[&clip_error(&e.to_string())],
+        )
+    })
 }
 
 impl App {
@@ -3153,7 +3157,7 @@ mod tests {
 
     #[test]
     fn mermaid_live_open_failure_explains_manual_recovery() {
-        let notice = mermaid_live_open_notice(Err("浏览器不可用\n详细堆栈".into()))
+        let notice = mermaid_live_open_notice(Err(UiError::stub("浏览器不可用\n详细堆栈")))
             .expect("打开失败必须产生用户可见提示");
         assert!(notice.contains("无法打开 mermaid.live：浏览器不可用"));
         assert!(notice.contains("Mermaid 源码已复制"));

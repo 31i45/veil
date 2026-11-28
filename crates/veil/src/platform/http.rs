@@ -13,8 +13,9 @@
 #[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use veil_ui::i18n::{t, tf, Key};
 use veil_ui::ImageData;
+
+use crate::error::{HttpError, HttpOp};
 
 /// URL 长度上限（trim 后，字节）。
 const MAX_URL_LEN: usize = 2048;
@@ -77,33 +78,35 @@ impl HttpUrl {
 }
 
 /// 校验并解析远程图片 URL（纯函数，可单测）。拒绝本机/私网/数字型主机与用户信息。
-pub(crate) fn validate_url(url: &str) -> Result<HttpUrl, String> {
+pub(crate) fn validate_url(url: &str) -> Result<HttpUrl, HttpError> {
     let s = url.trim();
     if s.is_empty() {
-        return Err(t(Key::HttpUrlEmpty).into());
+        return Err(HttpError::UrlEmpty);
     }
     if s.len() > MAX_URL_LEN {
-        return Err(tf(Key::HttpUrlTooLong, &[&MAX_URL_LEN.to_string()]));
+        return Err(HttpError::UrlTooLong { max: MAX_URL_LEN });
     }
     if s.chars().any(char::is_control) {
-        return Err(t(Key::HttpUrlControl).into());
+        return Err(HttpError::UrlControl);
     }
-    let (scheme, rest) = s
-        .split_once("://")
-        .ok_or_else(|| t(Key::HttpUrlMissingScheme).to_string())?;
+    let (scheme, rest) = s.split_once("://").ok_or(HttpError::MissingScheme)?;
     let secure = match scheme.to_ascii_lowercase().as_str() {
         "http" => false,
         "https" => true,
-        other => return Err(tf(Key::HttpUnsupportedScheme, &[other])),
+        other => {
+            return Err(HttpError::UnsupportedScheme {
+                scheme: other.to_owned(),
+            })
+        }
     };
     // authority 到首个 / ? # 为止
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..end];
     if authority.is_empty() {
-        return Err(t(Key::HttpUrlMissingHost).into());
+        return Err(HttpError::MissingHost);
     }
     if authority.contains('@') {
-        return Err(t(Key::HttpUrlUserInfo).into());
+        return Err(HttpError::UserInfo);
     }
     let (host, port) = split_authority(authority, secure)?;
     validate_host(&host, port_was_bracketed(authority))?;
@@ -122,26 +125,21 @@ fn port_was_bracketed(authority: &str) -> bool {
 }
 
 /// 拆出 host 与 port（缺省端口按方案取 80/443）。
-fn split_authority(authority: &str, secure: bool) -> Result<(String, u16), String> {
+fn split_authority(authority: &str, secure: bool) -> Result<(String, u16), HttpError> {
     let (host, port_raw) = if let Some(rest) = authority.strip_prefix('[') {
-        let close = rest
-            .find(']')
-            .ok_or_else(|| t(Key::HttpIpv6MissingBracket).to_string())?;
+        let close = rest.find(']').ok_or(HttpError::Ipv6MissingBracket)?;
         let host = &rest[..close];
         let tail = &rest[close + 1..];
         let port = match tail {
             "" => None,
-            tail => Some(
-                tail.strip_prefix(':')
-                    .ok_or_else(|| t(Key::HttpHostTrailingChars).to_string())?,
-            ),
+            tail => Some(tail.strip_prefix(':').ok_or(HttpError::HostTrailingChars)?),
         };
         (host.to_string(), port)
     } else {
         match authority.rsplit_once(':') {
             Some((h, p)) => {
                 if h.contains(':') {
-                    return Err(t(Key::HttpIpv6NeedsBrackets).into());
+                    return Err(HttpError::Ipv6NeedsBrackets);
                 }
                 (h.to_string(), Some(p))
             }
@@ -158,14 +156,16 @@ fn split_authority(authority: &str, secure: bool) -> Result<(String, u16), Strin
         }
         Some(p) => {
             if p.is_empty() {
-                return Err(t(Key::HttpPortEmpty).into());
+                return Err(HttpError::PortEmpty);
             }
             if !p.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(tf(Key::HttpPortInvalid, &[p]));
+                return Err(HttpError::PortInvalid { port: p.to_owned() });
             }
-            let n: u32 = p.parse().map_err(|_| tf(Key::HttpPortInvalid, &[p]))?;
+            let n: u32 = p
+                .parse()
+                .map_err(|_| HttpError::PortInvalid { port: p.to_owned() })?;
             if n == 0 || n > 65535 {
-                return Err(tf(Key::HttpPortOutOfRange, &[p]));
+                return Err(HttpError::PortOutOfRange { port: p.to_owned() });
             }
             n as u16
         }
@@ -174,47 +174,55 @@ fn split_authority(authority: &str, secure: bool) -> Result<(String, u16), Strin
 }
 
 /// 主机合法性：拒绝本机/私网/保留地址与数字/十六进制字面量主机。
-fn validate_host(host: &str, bracketed: bool) -> Result<(), String> {
+fn validate_host(host: &str, bracketed: bool) -> Result<(), HttpError> {
     if host.is_empty() {
-        return Err(t(Key::HttpUrlMissingHost).into());
+        return Err(HttpError::MissingHost);
     }
     if host
         .chars()
         .any(|c| c == '\\' || c.is_whitespace() || c.is_control())
     {
-        return Err(t(Key::HttpHostInvalidChars).into());
+        return Err(HttpError::HostInvalidChars);
     }
     let ip: Option<std::net::IpAddr> = host.parse().ok();
     if bracketed && ip.is_none() {
-        return Err(tf(Key::HttpIpv6Invalid, &[host]));
+        return Err(HttpError::Ipv6Invalid {
+            host: host.to_owned(),
+        });
     }
     let lower = host.to_ascii_lowercase();
     let canonical = lower.strip_suffix('.').unwrap_or(&lower);
     if canonical == "localhost" || canonical.ends_with(".localhost") {
-        return Err(t(Key::HttpLocalhostBlocked).into());
+        return Err(HttpError::LocalhostBlocked);
     }
     match ip {
         Some(ip) => validate_ip(ip)?,
         None => {
             // 浏览器会把 2130706433 / 0x7f000001 当 IPv4 解析：数字/十六进制主机一律拒绝
             if numeric_like_host(&lower) {
-                return Err(tf(Key::HttpNumericHostBlocked, &[host]));
+                return Err(HttpError::NumericHostBlocked {
+                    host: host.to_owned(),
+                });
             }
             if !valid_domain(&lower) {
-                return Err(tf(Key::HttpHostInvalid, &[host]));
+                return Err(HttpError::HostInvalid {
+                    host: host.to_owned(),
+                });
             }
         }
     }
     Ok(())
 }
 
-fn validate_ip(addr: std::net::IpAddr) -> Result<(), String> {
+fn validate_ip(addr: std::net::IpAddr) -> Result<(), HttpError> {
     let blocked = match addr {
         std::net::IpAddr::V4(v4) => blocked_v4(v4),
         std::net::IpAddr::V6(v6) => blocked_v6(v6),
     };
     if blocked {
-        Err(tf(Key::HttpPrivateAddressBlocked, &[&addr.to_string()]))
+        Err(HttpError::PrivateAddressBlocked {
+            addr: addr.to_string(),
+        })
     } else {
         Ok(())
     }
@@ -301,10 +309,10 @@ fn request_target(rest: &str) -> String {
 }
 
 /// 解析重定向地址（纯函数，可单测）：绝对 / 协议相对 / 路径绝对 / 路径相对。
-pub(crate) fn resolve_redirect(base: &HttpUrl, location: &str) -> Result<HttpUrl, String> {
+pub(crate) fn resolve_redirect(base: &HttpUrl, location: &str) -> Result<HttpUrl, HttpError> {
     let loc = location.trim();
     if loc.is_empty() {
-        return Err(t(Key::HttpRedirectEmpty).into());
+        return Err(HttpError::RedirectEmpty);
     }
     if loc.contains("://") {
         return validate_url(loc);
@@ -358,8 +366,8 @@ pub(crate) fn is_downgrade(from: &HttpUrl, to: &HttpUrl) -> bool {
 /// 远程图片抓取器（UI 线程持有）：投递后台任务 + 非阻塞收集结果。
 #[cfg(windows)]
 pub struct HttpFetcher {
-    tx: Sender<(String, Result<ImageData, String>)>,
-    rx: Receiver<(String, Result<ImageData, String>)>,
+    tx: Sender<(String, Result<ImageData, HttpError>)>,
+    rx: Receiver<(String, Result<ImageData, HttpError>)>,
 }
 
 #[cfg(windows)]
@@ -386,12 +394,12 @@ impl HttpFetcher {
             let result = fetch(&url);
             let _ = tx.send((label, result));
         }) {
-            let _ = err_tx.send((err_url, Err(format!("后台抓取线程创建失败: {e}"))));
+            let _ = err_tx.send((err_url, Err(HttpError::ThreadSpawn { source: e })));
         }
     }
 
     /// 非阻塞取走全部已完成结果。
-    pub fn poll(&mut self) -> Vec<(String, Result<ImageData, String>)> {
+    pub fn poll(&mut self) -> Vec<(String, Result<ImageData, HttpError>)> {
         let mut out = Vec::new();
         while let Ok(item) = self.rx.try_recv() {
             out.push(item);
@@ -412,7 +420,7 @@ impl HttpFetcher {
 
     pub fn request(&mut self, _url: &str) {}
 
-    pub fn poll(&mut self) -> Vec<(String, Result<ImageData, String>)> {
+    pub fn poll(&mut self) -> Vec<(String, Result<ImageData, HttpError>)> {
         Vec::new()
     }
 }
@@ -561,9 +569,9 @@ struct Internet(sys::Hinter);
 
 #[cfg(windows)]
 impl Internet {
-    fn adopt(raw: sys::Hinter, what: Key) -> Result<Self, String> {
+    fn adopt(raw: sys::Hinter, what: HttpOp) -> Result<Self, HttpError> {
         if raw.is_null() {
-            Err(code_error(what))
+            Err(winhttp_error(what))
         } else {
             Ok(Self(raw))
         }
@@ -593,13 +601,16 @@ fn last_error() -> u32 {
 }
 
 #[cfg(windows)]
-fn code_error(what: Key) -> String {
-    tf(Key::HttpErrWithCode, &[t(what), &last_error().to_string()])
+fn winhttp_error(op: HttpOp) -> HttpError {
+    HttpError::WinHttp {
+        op,
+        code: last_error(),
+    }
 }
 
 /// 抓取并按 WIC 解码远程图片：只接受 200，手动跟跳（最多 3 次），响应体上限 20 MiB。
 #[cfg(windows)]
-fn fetch(url: &str) -> Result<ImageData, String> {
+fn fetch(url: &str) -> Result<ImageData, HttpError> {
     let mut current = validate_url(url)?;
     let mut hops = 0usize;
     loop {
@@ -611,25 +622,23 @@ fn fetch(url: &str) -> Result<ImageData, String> {
             }
             301 | 302 | 303 | 307 | 308 => {
                 if hops >= MAX_REDIRECTS {
-                    return Err(tf(Key::HttpRedirectTooMany, &[&MAX_REDIRECTS.to_string()]));
+                    return Err(HttpError::RedirectTooMany { max: MAX_REDIRECTS });
                 }
-                let location = hop
-                    .location
-                    .ok_or_else(|| t(Key::HttpRedirectMissingLocation).to_string())?;
+                let location = hop.location.ok_or(HttpError::RedirectMissingLocation)?;
                 let next = resolve_redirect(&current, &location)?;
                 if is_downgrade(&current, &next) {
-                    return Err(t(Key::HttpRedirectDowngrade).to_string());
+                    return Err(HttpError::RedirectDowngrade);
                 }
                 current = next;
                 hops += 1;
             }
-            status => return Err(format!("HTTP {status}")),
+            status => return Err(HttpError::Status { code: status }),
         }
     }
 }
 
 #[cfg(windows)]
-fn fetch_once(url: &HttpUrl) -> Result<Hop, String> {
+fn fetch_once(url: &HttpUrl) -> Result<Hop, HttpError> {
     let session = open_session()?;
     let connect = open_connect(&session, url)?;
     let request = open_request(&connect, url)?;
@@ -646,11 +655,11 @@ fn fetch_once(url: &HttpUrl) -> Result<Hop, String> {
         )
     };
     if ok == 0 {
-        return Err(code_error(Key::HttpOpSendRequest));
+        return Err(winhttp_error(HttpOp::SendRequest));
     }
     let ok = unsafe { sys::WinHttpReceiveResponse(request.raw(), std::ptr::null_mut()) };
     if ok == 0 {
-        return Err(code_error(Key::HttpOpReceiveResponse));
+        return Err(winhttp_error(HttpOp::ReceiveResponse));
     }
     verify_connected_peer(&request, url)?;
 
@@ -677,7 +686,7 @@ fn fetch_once(url: &HttpUrl) -> Result<Hop, String> {
 }
 
 #[cfg(windows)]
-fn open_session() -> Result<Internet, String> {
+fn open_session() -> Result<Internet, HttpError> {
     let agent = super::wide(&format!("Veil/{}", env!("CARGO_PKG_VERSION")));
     let raw = unsafe {
         sys::WinHttpOpen(
@@ -688,7 +697,7 @@ fn open_session() -> Result<Internet, String> {
             0,
         )
     };
-    let session = Internet::adopt(raw, Key::HttpOpOpenSession)?;
+    let session = Internet::adopt(raw, HttpOp::OpenSession)?;
     let ok = unsafe {
         sys::WinHttpSetTimeouts(
             session.raw(),
@@ -699,20 +708,20 @@ fn open_session() -> Result<Internet, String> {
         )
     };
     if ok == 0 {
-        return Err(code_error(Key::HttpOpSetTimeouts));
+        return Err(winhttp_error(HttpOp::SetTimeouts));
     }
     Ok(session)
 }
 
 #[cfg(windows)]
-fn open_connect(session: &Internet, url: &HttpUrl) -> Result<Internet, String> {
+fn open_connect(session: &Internet, url: &HttpUrl) -> Result<Internet, HttpError> {
     let host = super::wide(&url.host);
     let raw = unsafe { sys::WinHttpConnect(session.raw(), host.as_ptr(), url.port, 0) };
-    Internet::adopt(raw, Key::HttpOpConnect)
+    Internet::adopt(raw, HttpOp::Connect)
 }
 
 #[cfg(windows)]
-fn open_request(connect: &Internet, url: &HttpUrl) -> Result<Internet, String> {
+fn open_request(connect: &Internet, url: &HttpUrl) -> Result<Internet, HttpError> {
     let verb = super::wide("GET");
     let target = super::wide(&url.target);
     let flags = if url.secure { WINHTTP_FLAG_SECURE } else { 0 };
@@ -727,7 +736,7 @@ fn open_request(connect: &Internet, url: &HttpUrl) -> Result<Internet, String> {
             flags,
         )
     };
-    let request = Internet::adopt(raw, Key::HttpOpCreateRequest)?;
+    let request = Internet::adopt(raw, HttpOp::CreateRequest)?;
     // 禁 Cookie/认证/自动重定向：抓图不携带会话凭据，跳转必须逐跳复核。
     // WINHTTP_OPTION_DISABLE_FEATURE 只接受请求句柄；设在会话句柄会返回
     // ERROR_WINHTTP_ACCESS_TYPE_DENIED(12018)，导致请求根本发不出去。
@@ -742,13 +751,13 @@ fn open_request(connect: &Internet, url: &HttpUrl) -> Result<Internet, String> {
         )
     };
     if ok == 0 {
-        return Err(code_error(Key::HttpOpConfigureRequest));
+        return Err(winhttp_error(HttpOp::ConfigureRequest));
     }
     Ok(request)
 }
 
 #[cfg(windows)]
-fn verify_connected_peer(request: &Internet, url: &HttpUrl) -> Result<(), String> {
+fn verify_connected_peer(request: &Internet, url: &HttpUrl) -> Result<(), HttpError> {
     let mut info: ConnectionInfo = unsafe { std::mem::zeroed() };
     info.size = std::mem::size_of::<ConnectionInfo>() as u32;
     let mut len = info.size;
@@ -761,20 +770,14 @@ fn verify_connected_peer(request: &Internet, url: &HttpUrl) -> Result<(), String
         )
     };
     if ok == 0 {
-        return Err(format!(
-            "failed to verify remote image peer: WinHTTP error {}",
-            last_error()
-        ));
+        return Err(HttpError::PeerVerifyFailed { code: last_error() });
     }
-    let peer = socket_addr(&info.remote).ok_or_else(|| {
-        "failed to verify remote image peer: unsupported address family".to_string()
-    })?;
+    let peer = socket_addr(&info.remote).ok_or(HttpError::PeerFamilyUnsupported)?;
     if peer.port() != url.port {
-        return Err(format!(
-            "remote image connected to unexpected port {} (expected {})",
-            peer.port(),
-            url.port
-        ));
+        return Err(HttpError::PeerPortMismatch {
+            actual: peer.port(),
+            expected: url.port,
+        });
     }
     validate_ip(peer.ip())
 }
@@ -807,7 +810,7 @@ fn socket_addr(storage: &SockAddrStorage) -> Option<std::net::SocketAddr> {
 }
 
 #[cfg(windows)]
-fn query_status(request: &Internet) -> Result<u32, String> {
+fn query_status(request: &Internet) -> Result<u32, HttpError> {
     let mut value: u32 = 0;
     let mut len = std::mem::size_of::<u32>() as u32;
     let ok = unsafe {
@@ -821,14 +824,14 @@ fn query_status(request: &Internet) -> Result<u32, String> {
         )
     };
     if ok == 0 {
-        return Err(code_error(Key::HttpOpReadStatus));
+        return Err(winhttp_error(HttpOp::ReadStatus));
     }
     Ok(value)
 }
 
 /// 读字符串响应头；缺失/读取失败返回 None（由调用方给出可读错误）。
 #[cfg(windows)]
-fn query_header_string(request: &Internet, query: u32) -> Result<Option<String>, String> {
+fn query_header_string(request: &Internet, query: u32) -> Result<Option<String>, HttpError> {
     let mut len = 0u32;
     unsafe {
         sys::WinHttpQueryHeaders(
@@ -864,7 +867,7 @@ fn query_header_string(request: &Internet, query: u32) -> Result<Option<String>,
 
 /// Content-Length 已知且超限时先拒绝，避免下载大文件。
 #[cfg(windows)]
-fn check_content_length(request: &Internet) -> Result<(), String> {
+fn check_content_length(request: &Internet) -> Result<(), HttpError> {
     let mut value: u32 = 0;
     let mut len = std::mem::size_of::<u32>() as u32;
     let ok = unsafe {
@@ -878,13 +881,13 @@ fn check_content_length(request: &Internet) -> Result<(), String> {
         )
     };
     if ok != 0 && exceeds_body_limit(u64::from(value)) {
-        return Err(too_large_text(u64::from(value)));
+        return Err(too_large_error(u64::from(value)));
     }
     Ok(())
 }
 
 #[cfg(windows)]
-fn read_body(request: &Internet) -> Result<Vec<u8>, String> {
+fn read_body(request: &Internet) -> Result<Vec<u8>, HttpError> {
     let mut out: Vec<u8> = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
@@ -898,38 +901,38 @@ fn read_body(request: &Internet) -> Result<Vec<u8>, String> {
             )
         };
         if ok == 0 {
-            return Err(code_error(Key::HttpOpReadBody));
+            return Err(winhttp_error(HttpOp::ReadBody));
         }
         if read == 0 {
             break;
         }
         out.extend_from_slice(&chunk[..read as usize]);
         if exceeds_body_limit(out.len() as u64) {
-            return Err(too_large_text(out.len() as u64));
+            return Err(too_large_error(out.len() as u64));
         }
     }
     Ok(out)
 }
 
 #[cfg(windows)]
-fn too_large_text(bytes: u64) -> String {
-    tf(
-        Key::HttpResponseTooLarge,
-        &[&(MAX_BYTES / (1024 * 1024)).to_string(), &bytes.to_string()],
-    )
+fn too_large_error(bytes: u64) -> HttpError {
+    HttpError::ResponseTooLarge {
+        limit_mib: MAX_BYTES / (1024 * 1024),
+        bytes,
+    }
 }
 
 /// 响应字节 → 临时文件 → WIC 解码（完成后删除；失败只返回可读错误）。
 #[cfg(windows)]
-fn decode_bytes(bytes: &[u8]) -> Result<ImageData, String> {
+fn decode_bytes(bytes: &[u8]) -> Result<ImageData, HttpError> {
     if bytes.is_empty() {
-        return Err(t(Key::HttpResponseEmpty).into());
+        return Err(HttpError::ResponseEmpty);
     }
     let path = temp_path(bytes);
-    if let Err(e) = std::fs::write(&path, bytes) {
-        return Err(tf(Key::HttpTempWriteFailed, &[&e.to_string()]));
+    if let Err(source) = std::fs::write(&path, bytes) {
+        return Err(HttpError::TempWrite { source });
     }
-    let decoded = super::decode_image(&path);
+    let decoded = super::decode_image(&path).map_err(HttpError::Image);
     let _ = std::fs::remove_file(&path);
     decoded
 }
@@ -1209,7 +1212,7 @@ mod tests {
             Ok(_) => panic!("loopback response must fail closed; observed {observed:?}"),
         };
         assert!(
-            error.contains("127.0.0.1"),
+            error.to_string().contains("127.0.0.1"),
             "WinHTTP must report and reject the actual loopback peer: {error}"
         );
         let Some((target, peer)) = observed else {

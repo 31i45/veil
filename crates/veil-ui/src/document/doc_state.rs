@@ -13,6 +13,7 @@ use crate::app::{
 use crate::chrome::path_label;
 use crate::docio::{decode, encode};
 use crate::editor::Editor;
+use crate::error::UiError;
 use crate::i18n::{clip_error, t, tf, Key};
 use crate::mermaid_renderer::{MermaidImage, MermaidRenderer};
 use crate::view::modal;
@@ -39,7 +40,7 @@ impl App {
         if let Err(e) = self.ports.watcher.watch(&path) {
             self.ui_state
                 .chrome
-                .notify_error(tf(Key::NoticeWatchUnavailable, &[&e]));
+                .notify_error(tf(Key::NoticeWatchUnavailable, &[&e.to_string()]));
             eprintln!("文件监听不可用 {}: {e}", path.display());
         }
     }
@@ -125,14 +126,14 @@ impl App {
                     Err(e) => {
                         self.ui_state
                             .chrome
-                            .notify_error(tf(Key::NoticeExternalBackupFailed, &[&e]));
+                            .notify_error(tf(Key::NoticeExternalBackupFailed, &[&e.to_string()]));
                         eprintln!("外部修改备份失败，取消保存（不覆盖原文件）: {e}");
                         if kind == SaveKind::Manual {
                             self.show_error_modal(
                                 t(Key::ModalSaveFailedTitle),
                                 tf(
                                     Key::ModalExternalBackupFailBody,
-                                    &[&path_label(Some(path.as_path())), &e],
+                                    &[&path_label(Some(path.as_path())), &e.to_string()],
                                 ),
                                 ErrorPurpose::Save,
                                 save_error_buttons(),
@@ -196,7 +197,7 @@ impl App {
                 // 失败不沉默：保持 dirty、不动 last_saved_hhmm，并给出可行动的下一步
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeSaveFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeSaveFailed, &[&e.to_string()]));
                 eprintln!("保存失败 {}: {e}", path.display());
                 // 仅手工保存弹错误弹窗；自动保存失败留在状态栏，避免打断正在输入的用户。
                 if kind == SaveKind::Manual {
@@ -204,7 +205,7 @@ impl App {
                         t(Key::ModalSaveFailedTitle),
                         tf(
                             Key::ModalSaveFailedBody,
-                            &[&path_label(Some(path.as_path())), &e],
+                            &[&path_label(Some(path.as_path())), &e.to_string()],
                         ),
                         ErrorPurpose::Save,
                         save_error_buttons(),
@@ -227,7 +228,7 @@ impl App {
             eprintln!("版本快照写入失败（key={key:016x}）: {e}");
             self.ui_state
                 .chrome
-                .notify_error(tf(Key::NoticeSnapshotFailed, &[&e]));
+                .notify_error(tf(Key::NoticeSnapshotFailed, &[&e.to_string()]));
         }
     }
 
@@ -243,7 +244,7 @@ impl App {
                 let key = self.doc.history_key;
                 if let Err(e) = self.ports.snapshot.save_snapshot(key, &text) {
                     eprintln!("版本快照写入失败（key={key:016x}）: {e}");
-                    return Some(tf(Key::NoticeSnapshotFailed, &[&e]));
+                    return Some(tf(Key::NoticeSnapshotFailed, &[&e.to_string()]));
                 }
             }
         }
@@ -257,7 +258,7 @@ impl App {
             if !text.is_empty() {
                 if let Err(e) = self.ports.snapshot.save_snapshot(key, &text) {
                     eprintln!("版本快照写入失败（key={key:016x}）: {e}");
-                    return Some(tf(Key::NoticeSnapshotFailed, &[&e]));
+                    return Some(tf(Key::NoticeSnapshotFailed, &[&e.to_string()]));
                 }
             }
         }
@@ -269,9 +270,9 @@ impl App {
         &mut self,
         path: &Path,
         disk: &[u8],
-    ) -> Result<PathBuf, String> {
+    ) -> Result<PathBuf, UiError> {
         let bp = conflict_copy_path(&mut *self.ports.store, path)
-            .ok_or_else(|| t(Key::NoticeConflictNameExhausted).to_string())?;
+            .ok_or_else(UiError::conflict_name_exhausted)?;
         self.ports.store.save(&bp, disk)?;
         Ok(bp)
     }
@@ -345,7 +346,7 @@ impl App {
                 self.persist_state.recovery_failed_at = Some(now);
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeRecoveryWriteFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeRecoveryWriteFailed, &[&e.to_string()]));
                 eprintln!("崩溃恢复写入失败: {e}");
             }
         }
@@ -670,13 +671,13 @@ impl App {
             Err(e) => {
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeExportFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeExportFailed, &[&e.to_string()]));
                 eprintln!("导出失败: {e}");
                 self.show_error_modal(
                     t(Key::ModalExportFailedTitle),
                     tf(
                         Key::ModalExportFailedBody,
-                        &[&path_label(Some(&target)), &e],
+                        &[&path_label(Some(&target)), &e.to_string()],
                     ),
                     ErrorPurpose::ExportHtml,
                     retry_cancel_buttons(),
@@ -739,7 +740,7 @@ impl App {
                             eprintln!("版本历史迁移失败（旧历史保留，key={old_key:016x}）: {e}");
                             history_notice = Some(tf(
                                 Key::NoticeHistoryMigrationFailed,
-                                &[&path_label(Some(path.as_path())), &e],
+                                &[&path_label(Some(path.as_path())), &e.to_string()],
                             ));
                         }
                     }
@@ -770,13 +771,13 @@ impl App {
             Err(e) => {
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeSaveAsFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeSaveAsFailed, &[&e.to_string()]));
                 eprintln!("另存为失败 {}: {e}", path.display());
                 self.show_error_modal(
                     t(Key::ModalSaveAsFailedTitle),
                     tf(
                         Key::ModalSaveAsFailedBody,
-                        &[&path_label(Some(path.as_path())), &e],
+                        &[&path_label(Some(path.as_path())), &e.to_string()],
                     ),
                     ErrorPurpose::SaveAs(path),
                     vec![
@@ -925,7 +926,7 @@ impl App {
             if let Err(e) = self.ports.url_opener.open_url(crate::app::RELEASES_URL) {
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeLinkFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeLinkFailed, &[&e.to_string()]));
             }
         }
         self.request_redraw();
@@ -936,7 +937,7 @@ impl App {
         if let Err(e) = self.ports.url_opener.open_url(crate::app::RELEASES_URL) {
             self.ui_state
                 .chrome
-                .notify_error(tf(Key::NoticeUpdateOpenFailed, &[&e]));
+                .notify_error(tf(Key::NoticeUpdateOpenFailed, &[&e.to_string()]));
         }
         self.request_redraw();
     }
@@ -966,7 +967,7 @@ impl App {
                 crate::app::record_diag("diag", "export err");
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeDiagnosticsFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeDiagnosticsFailed, &[&e.to_string()]));
             }
         }
         self.request_redraw();
@@ -1307,9 +1308,9 @@ impl App {
             Err(e) => {
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeOpenFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeOpenFailed, &[&e.to_string()]));
                 eprintln!("打开失败 {}: {e}", path.display());
-                self.show_open_error(&path, &e);
+                self.show_open_error(&path, &e.to_string());
                 self.request_redraw();
                 return;
             }
@@ -1319,9 +1320,9 @@ impl App {
             Err(e) => {
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeOpenFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeOpenFailed, &[&e.to_string()]));
                 eprintln!("打开失败 {}: {e}", path.display());
-                self.show_open_error(&path, &e);
+                self.show_open_error(&path, &e.to_string());
                 self.request_redraw();
                 return;
             }
@@ -1586,17 +1587,18 @@ fn conflict_copy_path(store: &mut dyn FileStore, path: &Path) -> Option<PathBuf>
 #[cfg(test)]
 mod print_mermaid_tests {
     use super::ensure_mermaid_for_print_blocks;
+    use crate::error::UiError;
     use crate::mermaid_renderer::{MermaidImage, MermaidRenderer};
     use std::collections::{HashMap, VecDeque};
     use veil_core::BlockId;
 
     struct RecordingMermaid {
         calls: Vec<(String, String, bool)>,
-        results: VecDeque<Result<MermaidImage, String>>,
+        results: VecDeque<Result<MermaidImage, UiError>>,
     }
 
     impl RecordingMermaid {
-        fn new(results: Vec<Result<MermaidImage, String>>) -> Self {
+        fn new(results: Vec<Result<MermaidImage, UiError>>) -> Self {
             Self {
                 calls: Vec::new(),
                 results: results.into(),
@@ -1607,7 +1609,7 @@ mod print_mermaid_tests {
     impl MermaidRenderer for RecordingMermaid {
         fn request(&mut self, _label: String, _source: String, _dark: bool) {}
 
-        fn poll(&mut self) -> Vec<(String, Result<MermaidImage, String>)> {
+        fn poll(&mut self) -> Vec<(String, Result<MermaidImage, UiError>)> {
             Vec::new()
         }
 
@@ -1618,11 +1620,14 @@ mod print_mermaid_tests {
             label: String,
             source: String,
             dark: bool,
-        ) -> Result<MermaidImage, String> {
+        ) -> Result<MermaidImage, UiError> {
             self.calls.push((label, source, dark));
-            self.results
-                .pop_front()
-                .unwrap_or_else(|| Err("unexpected blocking render".into()))
+            self.results.pop_front().unwrap_or_else(|| {
+                Err(UiError::mermaid(
+                    crate::error::MermaidStage::Unsupported,
+                    "unexpected blocking render",
+                ))
+            })
         }
     }
 
@@ -1705,7 +1710,7 @@ mod print_mermaid_tests {
         let screen = HashMap::from([(id, image("dark-screen"))]);
         let mut print = HashMap::new();
         let mut renderer = RecordingMermaid::new(vec![
-            Err("injected offline render failure".into()),
+            Err(UiError::stub("injected offline render failure")),
             Ok(image("light-retry")),
         ]);
 

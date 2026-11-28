@@ -89,7 +89,10 @@ impl App {
         self.history_apply_entries(loaded);
     }
 
-    fn history_apply_entries(&mut self, loaded: Result<Vec<crate::app::SnapshotMeta>, String>) {
+    fn history_apply_entries(
+        &mut self,
+        loaded: Result<Vec<crate::app::SnapshotMeta>, crate::error::UiError>,
+    ) {
         match loaded {
             Ok(entries) => {
                 let labels = entries
@@ -105,7 +108,7 @@ impl App {
                 self.ui_state.history.entries.clear();
                 self.ui_state.history.labels.clear();
                 self.ui_state.history.selected = None;
-                self.ui_state.history.error = Some(e);
+                self.ui_state.history.error = Some(e.to_string());
             }
         }
         self.ui_state.history.current_hash = content_hash(self.history_live_text().as_bytes());
@@ -145,7 +148,7 @@ impl App {
                 // 损坏/缺失快照：保留原预览，状态栏给出可读原因，不崩溃
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeSnapshotReadFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeSnapshotReadFailed, &[&e.to_string()]));
             }
         }
         self.request_redraw();
@@ -209,7 +212,7 @@ impl App {
             Err(e) => {
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeSnapshotReadFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeSnapshotReadFailed, &[&e.to_string()]));
                 self.request_redraw();
                 return;
             }
@@ -309,7 +312,7 @@ impl App {
             Err(e) => self
                 .ui_state
                 .chrome
-                .notify_error(tf(Key::NoticeDeleteSnapshotFailed, &[&e])),
+                .notify_error(tf(Key::NoticeDeleteSnapshotFailed, &[&e.to_string()])),
         }
         self.request_redraw();
     }
@@ -355,7 +358,7 @@ impl App {
             Err(e) => self
                 .ui_state
                 .chrome
-                .notify_error(tf(Key::NoticeClearHistoryFailed, &[&e])),
+                .notify_error(tf(Key::NoticeClearHistoryFailed, &[&e.to_string()])),
         }
         self.request_redraw();
     }

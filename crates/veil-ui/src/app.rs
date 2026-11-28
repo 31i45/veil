@@ -20,6 +20,7 @@ use crate::chrome::{self, Chrome, NoticeKind, Viewport};
 use crate::docio::{decode, encode};
 use crate::document::{history, recovery, session};
 use crate::editor::Editor;
+use crate::error::UiError;
 use crate::geometry::{clamp_window_geom, ScreenRect, BASE_LINE_HEIGHT};
 use crate::i18n::{clip_error, t, tf, Key};
 use crate::image::{AssetStore, ImageData, ImageLoader};
@@ -83,11 +84,11 @@ pub trait Clipboard {
 /// 字节级接口：BOM/UTF-8 编解码为本层纯逻辑（docio），实现只做字节搬运。
 /// `save` 须原子（产品层用 tmp+rename）：任何失败不得留下半截文件。
 pub trait FileStore {
-    fn load(&mut self, path: &Path) -> Result<Vec<u8>, String>;
-    fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), String>;
+    fn load(&mut self, path: &Path) -> Result<Vec<u8>, UiError>;
+    fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), UiError>;
     /// 列出目录内的普通文件（快速打开，阶段 1）：只做 IO，不排序/不按扩展名过滤
     /// （候选语义在视图层）。默认空实现：测试与不关心文件树的实现无需改动。
-    fn list_files(&mut self, _dir: &Path) -> Result<Vec<PathBuf>, String> {
+    fn list_files(&mut self, _dir: &Path) -> Result<Vec<PathBuf>, UiError> {
         Ok(Vec::new())
     }
 }
@@ -166,7 +167,7 @@ pub enum FileEvent {
 /// 实现须监听目标文件的父目录并过滤目标名，以兼容「tmp + rename」式原子保存；
 /// `poll` 非阻塞取走事件，无事件返回空。
 pub trait FileWatcher {
-    fn watch(&mut self, path: &Path) -> Result<(), String>;
+    fn watch(&mut self, path: &Path) -> Result<(), UiError>;
     fn unwatch(&mut self);
     fn poll(&mut self) -> Vec<FileEvent>;
 }
@@ -186,13 +187,13 @@ pub trait Exporter {
         source_path: Option<&Path>,
         target: Option<&Path>,
         mermaids: Option<&std::collections::HashMap<veil_core::BlockId, crate::MermaidImage>>,
-    ) -> Result<PathBuf, String>;
+    ) -> Result<PathBuf, UiError>;
 }
 
 /// 用系统默认程序打开链接：实现由产品层（veil）注入（同 Clipboard 模式）。
-/// `Err(String)` 是可直接展示给用户的失败原因（不崩溃、不吞错）。
+/// `Err(UiError)` 的 `Display` 是可直接展示给用户的失败原因（不崩溃、不吞错）。
 pub trait UrlOpener {
-    fn open_url(&mut self, url: &str) -> Result<(), String>;
+    fn open_url(&mut self, url: &str) -> Result<(), UiError>;
 }
 
 /// IME 组合窗/候选窗锚点纠正：实现由产品层（veil）注入，纯 UI 层不写 Win32。
@@ -246,16 +247,16 @@ pub use veil_core::normalize_link_url;
 /// `save` 须原子（tmp+rename）：恢复文件自身半截比没有更糟。
 /// `load` 在无恢复文件时返回 Err（正常状态）；`clear` 在文件不存在时视为成功。
 pub trait RecoveryStore {
-    fn load(&mut self) -> Result<Vec<u8>, String>;
-    fn save(&mut self, data: &[u8]) -> Result<(), String>;
-    fn clear(&mut self) -> Result<(), String>;
+    fn load(&mut self) -> Result<Vec<u8>, UiError>;
+    fn save(&mut self, data: &[u8]) -> Result<(), UiError>;
+    fn clear(&mut self) -> Result<(), UiError>;
 }
 
 /// 会话状态存储（0b）：最近文件小文本读写（形状同 ConfigStore，语义独立）。
 /// 实现由产品层注入；`load` 在文件不存在时返回 Err（首次运行属正常）。
 pub trait SessionStore {
-    fn load(&mut self) -> Result<String, String>;
-    fn save(&mut self, text: &str) -> Result<(), String>;
+    fn load(&mut self) -> Result<String, UiError>;
+    fn save(&mut self, text: &str) -> Result<(), UiError>;
 }
 
 /// 单份版本快照的元数据（N1）：时间戳 + 内容哈希 + 字节数。
@@ -279,20 +280,21 @@ pub fn content_hash(data: &[u8]) -> u64 {
 /// 实现不得把内容哈希当目录键（内容一变历史就碎成多个目录）。
 pub trait SnapshotStore {
     /// 保存一份快照；同一内容（哈希相同）不重复写，返回既有元数据。
-    fn save_snapshot(&mut self, doc_key: u64, snapshot_text: &str) -> Result<SnapshotMeta, String>;
+    fn save_snapshot(&mut self, doc_key: u64, snapshot_text: &str)
+        -> Result<SnapshotMeta, UiError>;
     /// 列出某文档的全部快照，按时间倒序（最新在前）。损坏/缺失项跳过而不是报错。
-    fn list_snapshots(&mut self, doc_key: u64) -> Result<Vec<SnapshotMeta>, String>;
+    fn list_snapshots(&mut self, doc_key: u64) -> Result<Vec<SnapshotMeta>, UiError>;
     /// 读取某槽纯文本；缺失/校验失败返回可读错误（调用方展示错误态，不崩溃）。
-    fn read_snapshot(&mut self, doc_key: u64, ts_ms: u64) -> Result<String, String>;
+    fn read_snapshot(&mut self, doc_key: u64, ts_ms: u64) -> Result<String, UiError>;
     /// 删除某槽（快照 + 元数据）；已不存在视为成功。
-    fn delete_snapshot(&mut self, doc_key: u64, ts_ms: u64) -> Result<(), String>;
+    fn delete_snapshot(&mut self, doc_key: u64, ts_ms: u64) -> Result<(), UiError>;
     /// 清空某文档全部快照，返回删除份数。
-    fn clear_snapshots(&mut self, doc_key: u64) -> Result<usize, String>;
+    fn clear_snapshots(&mut self, doc_key: u64) -> Result<usize, UiError>;
     /// 删除某文档最旧的 N 槽（超出保留上限时调用）。
-    fn prune(&mut self, doc_key: u64, keep_newest: usize) -> Result<usize, String>;
+    fn prune(&mut self, doc_key: u64, keep_newest: usize) -> Result<usize, UiError>;
     /// 未命名草稿首次保存：把临时会话键的快照迁移到路径键目录，返回迁移份数。
     /// 目标目录已有同内容快照时去重跳过。
-    fn migrate_key(&mut self, from: u64, to: u64) -> Result<usize, String>;
+    fn migrate_key(&mut self, from: u64, to: u64) -> Result<usize, UiError>;
 }
 
 /// 持久化能力打包（0b）：崩溃恢复 + 会话/最近文件 + 版本快照。与 ThemeEnv 同模式，
@@ -1011,7 +1013,6 @@ fn startup_doc(ports: &mut AppPorts, doc: Doc) -> StartupDoc {
             match ports
                 .store
                 .load(&last)
-                .map_err(|e| e.to_string())
                 .and_then(|b| decode(&b).map(|(t, bom)| (t, bom, b)))
             {
                 Ok((text, bom, bytes)) => {
@@ -1584,7 +1585,7 @@ impl App {
                         self.cache.mermaid_failed.insert(key, count + 1);
                         self.mermaid_auto_requested.remove(&key);
                         failed = true;
-                        mermaid_err = Some(clip_error(&e));
+                        mermaid_err = Some(clip_error(&e.to_string()));
                         eprintln!("Mermaid 渲染失败 (连续第 {} 次): {e}", count + 1);
                     }
                 }
@@ -1912,7 +1913,7 @@ impl App {
                 eprintln!("版本快照写入失败: {e}");
                 self.ui_state
                     .chrome
-                    .notify_error(tf(Key::NoticeSnapshotFailed, &[&e]));
+                    .notify_error(tf(Key::NoticeSnapshotFailed, &[&e.to_string()]));
             } else if let Some(n) = archive_notice {
                 self.ui_state.chrome.notify_error(n);
             }

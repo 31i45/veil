@@ -22,6 +22,7 @@ mod docio;
 mod document;
 mod editor;
 mod editor_helpers;
+mod error;
 mod geometry;
 mod html;
 pub mod i18n;
@@ -67,6 +68,11 @@ pub use app::{
 };
 pub use chrome::path_label;
 pub use docio::decode;
+pub use error::{
+    ExportError, ImageError, ImageStage, IoError, IoOp, LinkError, Location, MathError, MathStage,
+    MermaidError, MermaidStage, OpaqueOrigin, PlatformError, RecoveryError, SnapshotError,
+    TextTarget, UiError, UiResult, WatchError,
+};
 pub use image::{AssetMigration, AssetStore, ImageData, ImageLoader};
 pub use math::{MathImage, MathRenderer};
 pub use mermaid_renderer::{MermaidImage, MermaidRenderer};

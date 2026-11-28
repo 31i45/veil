@@ -7,9 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
-use veil_ui::i18n::{t, Key};
 use veil_ui::MathRenderer;
 
+use crate::error::MediaError;
 use crate::platform::pdf::ImageData;
 use crate::platform::pdf_layout::MediaProvider;
 
@@ -29,18 +29,18 @@ impl PdfMedia {
 }
 
 impl MediaProvider for PdfMedia {
-    fn image(&mut self, path: &Path) -> Result<ImageData, String> {
+    fn image(&mut self, path: &Path) -> Result<ImageData, MediaError> {
         let abs = if path.is_absolute() {
             path.to_path_buf()
         } else {
             self.base_dir
                 .as_ref()
-                .ok_or_else(|| t(Key::ErrPdfNoDocPath).to_string())?
+                .ok_or(MediaError::NoDocPath)?
                 .join(path)
         };
-        let img = crate::platform::wic::decode_image(&abs)?;
+        let img = crate::platform::wic::decode_image(&abs).map_err(MediaError::Image)?;
         if img.width == 0 || img.height == 0 {
-            return Err(t(Key::ErrPdfImageEmpty).into());
+            return Err(MediaError::ImageEmpty);
         }
         let (w, h, pixels) = clamp_megapixels(img.width, img.height, &img.pixels);
         let rgb = rgba_to_rgb(&pixels);
@@ -53,11 +53,8 @@ impl MediaProvider for PdfMedia {
         })
     }
 
-    fn math(&mut self, tex: &str, display: bool) -> Result<ImageData, String> {
-        let renderer = self
-            .math
-            .as_mut()
-            .ok_or_else(|| t(Key::ErrMathRendererUnavailable).to_string())?;
+    fn math(&mut self, tex: &str, display: bool) -> Result<ImageData, MediaError> {
+        let renderer = self.math.as_mut().ok_or(MediaError::MathUnavailable)?;
         // 行内 11pt / 块级 13pt：MathRenderer 以 8pt(text) / 12pt(display) 为基准，
         // 故 scale 取目标/基准；输出 dpi = 144 × scale，px→pt = 1/(2×scale)。
         let scale = if display { 13.0 / 12.0 } else { 11.0 / 8.0 };
@@ -65,10 +62,10 @@ impl MediaProvider for PdfMedia {
         let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             renderer.render(tex, display, scale, [24, 28, 35])
         }))
-        .map_err(|_| t(Key::ErrMathRendererInternal).to_string())?;
-        let img = rendered?;
+        .map_err(|_| MediaError::MathPanic)?;
+        let img = rendered.map_err(MediaError::Math)?;
         if img.width == 0 || img.height == 0 {
-            return Err(t(Key::ErrMathRenderEmpty).into());
+            return Err(MediaError::MathEmpty);
         }
         // 超长公式可能产出超大位图：复用 12MP 钳制，并按缩放比修正 px→pt 以保持物理尺寸。
         let (w, h, pixels) = clamp_megapixels(img.width, img.height, &img.pixels);

@@ -3,6 +3,8 @@
 //! 与 MathRenderer 同架构：veil-ui 只见 trait，veil 平台层注入实现
 //! （唯一实现：进程内 QuickJS + mermaid.js 离线渲染，源码不出机器）。
 
+use crate::error::{MermaidStage, UiError};
+
 /// resvg 光栅化位图 + 可选原始 SVG 文本。
 /// HTML 导出优先用 svg_text 内嵌 SVG（矢量清晰），无则退化为 base64 PNG。
 #[derive(Clone)]
@@ -31,7 +33,7 @@ pub trait MermaidRenderer {
     /// 投递一次渲染请求。
     fn request(&mut self, label: String, source: String, dark: bool);
     /// 非阻塞取走全部已完成的光栅化结果（label + 位图/错误）。
-    fn poll(&mut self) -> Vec<(String, Result<MermaidImage, String>)>;
+    fn poll(&mut self) -> Vec<(String, Result<MermaidImage, UiError>)>;
     /// 设置 DPI scale（影响 resvg 光栅化倍率）。
     fn set_dpi_scale(&mut self, scale: f32);
     /// 同步渲染（导出/打印路径用）：阻塞至多内部超时后返回位图。
@@ -41,7 +43,10 @@ pub trait MermaidRenderer {
         _label: String,
         _source: String,
         _dark: bool,
-    ) -> Result<MermaidImage, String> {
-        Err("blocking render unsupported".into())
+    ) -> Result<MermaidImage, UiError> {
+        Err(UiError::mermaid(
+            MermaidStage::Unsupported,
+            "blocking render unsupported",
+        ))
     }
 }

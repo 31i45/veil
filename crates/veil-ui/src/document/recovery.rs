@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::error::{RecoveryError, UiError};
+
 /// 恢复文件魔数（首行，含换行）。v2 增加内容长度与校验和，用于识别截断/损坏；
 /// v1 仅作升级期兼容读取（旧文件由旧版原子写产生，无法自证长度）。
 pub(crate) const MAGIC: &[u8] = b"VEIL-RECOVERY-2\n";
@@ -44,18 +46,18 @@ pub(crate) fn encode_recovery(path: Option<&Path>, bom: bool, text: &str) -> Vec
 }
 
 /// 解码恢复文件。头部损坏、长度不符或校验失败 → Err（调用方忽略该文件，正常打开文档）。
-pub(crate) fn decode_recovery(data: &[u8]) -> Result<Recovered, String> {
+pub(crate) fn decode_recovery(data: &[u8]) -> Result<Recovered, UiError> {
     if let Some(rest) = data.strip_prefix(MAGIC) {
         decode_v2(rest)
     } else if let Some(rest) = data.strip_prefix(LEGACY_MAGIC) {
         decode_legacy(rest)
     } else {
-        Err("非恢复文件（魔数不符）".into())
+        Err(UiError::recovery(RecoveryError::BadMagic))
     }
 }
 
 /// v2：内容长度与 FNV-1a 校验和共同证明完整；任一不符都拒绝，绝不把截断当短文本。
-fn decode_v2(mut rest: &[u8]) -> Result<Recovered, String> {
+fn decode_v2(mut rest: &[u8]) -> Result<Recovered, UiError> {
     let (bom_line, r) = parse_line(rest)?;
     let bom = parse_bom(bom_line)?;
     let (path_line, r) = parse_line(r)?;
@@ -65,34 +67,36 @@ fn decode_v2(mut rest: &[u8]) -> Result<Recovered, String> {
     let (sum_line, r) = parse_line(r)?;
     let sum_hex = sum_line
         .strip_prefix(b"checksum=")
-        .ok_or_else(|| "checksum 字段非法".to_string())?;
+        .ok_or_else(|| UiError::recovery(RecoveryError::BadChecksumField))?;
     let checksum = std::str::from_utf8(sum_hex)
         .ok()
         .and_then(|s| u64::from_str_radix(s, 16).ok())
-        .ok_or_else(|| "checksum 字段非法".to_string())?;
+        .ok_or_else(|| UiError::recovery(RecoveryError::BadChecksumField))?;
     rest = r;
     let need = path_len
         .checked_add(1)
-        .ok_or_else(|| "path_len 溢出".to_string())?;
+        .ok_or_else(|| UiError::recovery(RecoveryError::PathLenOverflow))?;
     if rest.len() < need {
-        return Err("路径字节不完整".into());
+        return Err(UiError::recovery(RecoveryError::TruncatedPath));
     }
     let (path_bytes, rest) = rest.split_at(path_len);
     if rest.first() != Some(&b'\n') {
-        return Err("路径后缺换行".into());
+        return Err(UiError::recovery(RecoveryError::MissingPathNewline));
     }
     let content = rest.get(1..).unwrap_or_default();
     if content.len() != content_len {
-        return Err(format!(
-            "内容长度不符（声明 {content_len}，实际 {}，可能被截断）",
-            content.len()
-        ));
+        return Err(UiError::recovery(RecoveryError::ContentLengthMismatch {
+            declared: content_len,
+            actual: content.len(),
+        }));
     }
     if fnv64(content) != checksum {
-        return Err("内容校验失败（可能损坏）".into());
+        return Err(UiError::recovery(RecoveryError::ChecksumMismatch));
     }
-    let path_str = std::str::from_utf8(path_bytes).map_err(|_| "路径非 UTF-8".to_string())?;
-    let text = String::from_utf8(content.to_vec()).map_err(|_| "内容非 UTF-8".to_string())?;
+    let path_str = std::str::from_utf8(path_bytes)
+        .map_err(|_| UiError::recovery(RecoveryError::PathNotUtf8))?;
+    let text = String::from_utf8(content.to_vec())
+        .map_err(|_| UiError::recovery(RecoveryError::ContentNotUtf8))?;
     Ok(Recovered {
         path: if path_len == 0 {
             None
@@ -105,23 +109,25 @@ fn decode_v2(mut rest: &[u8]) -> Result<Recovered, String> {
 }
 
 /// v1 兼容读取：旧版恢复文件没有长度/校验字段，只能做头部严格校验。
-fn decode_legacy(rest: &[u8]) -> Result<Recovered, String> {
+fn decode_legacy(rest: &[u8]) -> Result<Recovered, UiError> {
     let (bom_line, rest) = parse_line(rest)?;
     let bom = parse_bom(bom_line)?;
     let (len_line, rest) = parse_line(rest)?;
     let path_len = parse_field(len_line, b"path_len=", "path_len")?;
     let need = path_len
         .checked_add(1)
-        .ok_or_else(|| "path_len 溢出".to_string())?;
+        .ok_or_else(|| UiError::recovery(RecoveryError::PathLenOverflow))?;
     if rest.len() < need {
-        return Err("路径字节不完整".into());
+        return Err(UiError::recovery(RecoveryError::TruncatedPath));
     }
     let (path_bytes, rest) = rest.split_at(path_len);
     if rest.first() != Some(&b'\n') {
-        return Err("路径后缺换行".into());
+        return Err(UiError::recovery(RecoveryError::MissingPathNewline));
     }
-    let path_str = std::str::from_utf8(path_bytes).map_err(|_| "路径非 UTF-8".to_string())?;
-    let text = String::from_utf8(rest[1..].to_vec()).map_err(|_| "内容非 UTF-8".to_string())?;
+    let path_str = std::str::from_utf8(path_bytes)
+        .map_err(|_| UiError::recovery(RecoveryError::PathNotUtf8))?;
+    let text = String::from_utf8(rest[1..].to_vec())
+        .map_err(|_| UiError::recovery(RecoveryError::ContentNotUtf8))?;
     Ok(Recovered {
         path: if path_len == 0 {
             None
@@ -133,27 +139,27 @@ fn decode_legacy(rest: &[u8]) -> Result<Recovered, String> {
     })
 }
 
-fn parse_bom(line: &[u8]) -> Result<bool, String> {
+fn parse_bom(line: &[u8]) -> Result<bool, UiError> {
     match line {
         b"bom=0" => Ok(false),
         b"bom=1" => Ok(true),
-        _ => Err("bom 字段非法".into()),
+        _ => Err(UiError::recovery(RecoveryError::BadBom)),
     }
 }
 
-fn parse_field(line: &[u8], prefix: &[u8], name: &str) -> Result<usize, String> {
+fn parse_field(line: &[u8], prefix: &[u8], name: &'static str) -> Result<usize, UiError> {
     line.strip_prefix(prefix)
         .and_then(|d| std::str::from_utf8(d).ok())
         .and_then(|d| d.parse::<usize>().ok())
-        .ok_or_else(|| format!("{name} 字段非法"))
+        .ok_or_else(|| UiError::recovery(RecoveryError::BadField { name }))
 }
 
 /// 取一行（到 `\n` 为止，不含），返回 (行, 剩余)。
-fn parse_line(data: &[u8]) -> Result<(&[u8], &[u8]), String> {
+fn parse_line(data: &[u8]) -> Result<(&[u8], &[u8]), UiError> {
     let i = data
         .iter()
         .position(|&b| b == b'\n')
-        .ok_or_else(|| "头部行不完整".to_string())?;
+        .ok_or_else(|| UiError::recovery(RecoveryError::IncompleteHeader))?;
     Ok((&data[..i], &data[i + 1..]))
 }
 

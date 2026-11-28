@@ -18,6 +18,8 @@ use super::pdf_layout::{layout_document, DocLayout, LayoutOpts, PageGeom};
 use super::pdf_media::PdfMedia;
 use super::wide;
 
+use crate::error::PrintError;
+
 type Hwnd = *mut c_void;
 type Hdc = *mut c_void;
 type Hglobal = *mut c_void;
@@ -330,7 +332,7 @@ fn temp_pdf_path(target: &std::path::Path) -> std::path::PathBuf {
 
 /// 用临时文件替换目标：旧文件先改名为备份（Windows 的 rename 不允许目标已存在），
 /// 新文件落位成功后才删备份；任何一步失败都把旧文件恢复回去。
-fn replace_file(tmp: &std::path::Path, target: &std::path::Path) -> Result<(), String> {
+fn replace_file(tmp: &std::path::Path, target: &std::path::Path) -> Result<(), PrintError> {
     let stem = target
         .file_stem()
         .and_then(|s| s.to_str())
@@ -338,14 +340,13 @@ fn replace_file(tmp: &std::path::Path, target: &std::path::Path) -> Result<(), S
     let backup = target.with_file_name(format!(".{stem}.{}.bak", std::process::id()));
     let had_old = target.exists();
     if had_old {
-        std::fs::rename(target, &backup)
-            .map_err(|e| tf(Key::PrintErrBackupOld, &[&e.to_string()]))?;
+        std::fs::rename(target, &backup).map_err(|source| PrintError::BackupOld { source })?;
     }
-    if let Err(e) = std::fs::rename(tmp, target) {
+    if let Err(source) = std::fs::rename(tmp, target) {
         if had_old {
             let _ = std::fs::rename(&backup, target); // 落位失败：把旧文件放回去
         }
-        return Err(tf(Key::PrintErrWriteTarget, &[&e.to_string()]));
+        return Err(PrintError::WriteTarget { source });
     }
     if had_old {
         let _ = std::fs::remove_file(&backup);
@@ -362,11 +363,11 @@ struct PrintLayout {
 }
 
 /// 构建与 PDF 导出完全同源的版面。失败时返回原因，由调用方决定回退策略。
-fn build_print_layout(session: &mut PrintSession) -> Result<PrintLayout, String> {
-    let font_path = find_cjk_font().ok_or_else(|| t(Key::PrintErrNoCjkFont).to_string())?;
+fn build_print_layout(session: &mut PrintSession) -> Result<PrintLayout, PrintError> {
+    let font_path = find_cjk_font().ok_or(PrintError::NoCjkFont)?;
     let markdown = session.markdown_text();
     if markdown.trim().is_empty() {
-        return Err(t(Key::PrintErrDocEmpty).into());
+        return Err(PrintError::DocEmpty);
     }
     let metrics = FontMetrics::load(std::path::Path::new(font_path), markdown.chars())?;
     let cfg = session.export_options();
@@ -386,7 +387,7 @@ fn build_print_layout(session: &mut PrintSession) -> Result<PrintLayout, String>
         &mermaids,
     );
     if layout.pages.is_empty() {
-        return Err(t(Key::PrintErrNoPrintablePages).into());
+        return Err(PrintError::NoPrintablePages);
     }
     Ok(PrintLayout {
         layout,
@@ -824,7 +825,7 @@ impl Print for WinPrint {
         // 失败时 try_native_pdf 保证既有目标未被改动（tmp + 原子替换）；
         // 不弹打印对话框、不生成位图 PDF，只给出可操作错误。
         if let Err(e) = try_native_pdf(&target, session) {
-            session.export_pdf_error(&e);
+            session.export_pdf_error(&e.to_string());
         }
     }
 }
@@ -834,17 +835,17 @@ impl Print for WinPrint {
 // =============================================================================
 
 /// 尝试原生 PDF 导出。成功写盘 Ok(())，失败 Err(原因) 由调用方显示可操作错误。
-fn try_native_pdf(target: &std::path::Path, session: &mut PrintSession) -> Result<(), String> {
+fn try_native_pdf(target: &std::path::Path, session: &mut PrintSession) -> Result<(), PrintError> {
     use super::pdf::{find_cjk_font, render_pages, FontMetrics};
     use super::pdf_layout::{layout_document, LayoutOpts, PageGeom};
     use super::pdf_media::PdfMedia;
 
-    let font_path = find_cjk_font().ok_or_else(|| t(Key::PrintErrNoCjkFont).to_string())?;
+    let font_path = find_cjk_font().ok_or(PrintError::NoCjkFont)?;
     let font_path = std::path::Path::new(font_path);
 
     let markdown = session.markdown_text();
     if markdown.trim().is_empty() {
-        return Err(t(Key::PrintErrDocEmpty).into());
+        return Err(PrintError::DocEmpty);
     }
 
     // 分页与书签同源：版面引擎一次产出 pages 与 outline，禁止二次切分。
@@ -869,7 +870,7 @@ fn try_native_pdf(target: &std::path::Path, session: &mut PrintSession) -> Resul
     );
 
     if layout.pages.is_empty() {
-        return Err(t(Key::PrintErrNoExportPages).into());
+        return Err(PrintError::NoExportPages);
     }
 
     let bytes = render_pages(
@@ -881,20 +882,21 @@ fn try_native_pdf(target: &std::path::Path, session: &mut PrintSession) -> Resul
     )?;
 
     if bytes.len() > 40 * 1024 * 1024 {
-        return Err(tf(
-            Key::PrintErrPdfTooLarge,
-            &[&(bytes.len() / 1_000_000).to_string()],
-        ));
+        return Err(PrintError::TooLarge {
+            megabytes: bytes.len() / 1_000_000,
+        });
     }
 
     let tmp = temp_pdf_path(target);
-    if let Err(e) = std::fs::write(&tmp, &bytes) {
+    if let Err(source) = std::fs::write(&tmp, &bytes) {
         let _ = std::fs::remove_file(&tmp);
-        return Err(tf(Key::PrintErrWriteTemp, &[&e.to_string()]));
+        return Err(PrintError::WriteTemp { source });
     }
     if let Err(e) = replace_file(&tmp, target) {
         let _ = std::fs::remove_file(&tmp);
-        return Err(tf(Key::PrintErrReplaceTarget, &[&e.to_string()]));
+        return Err(PrintError::ReplaceTarget {
+            detail: e.to_string(),
+        });
     }
 
     session.notice(&tf(

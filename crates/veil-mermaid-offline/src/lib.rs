@@ -22,6 +22,84 @@ use std::time::{Duration, Instant};
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping};
 use rquickjs::{Context, Ctx, Function, Runtime};
 
+/// QuickJS 初始化子阶段。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InitStage {
+    /// 创建 Runtime 失败。
+    Runtime,
+    /// 创建 Context 失败。
+    Context,
+    /// 绑定文本度量回调失败。
+    BindMeasure,
+    /// 注册文本度量全局函数失败。
+    SetMeasure,
+    /// 加载后探测 `mermaid.render` 失败。
+    Probe,
+}
+
+/// JS 执行子阶段。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExecStage {
+    /// 调用 `mermaid.render` 失败。
+    Call,
+    /// 探测渲染结果失败。
+    Probe,
+    /// 推进定时器失败。
+    FlushTimers,
+}
+
+/// 离线 Mermaid 渲染错误：按初始化/脚本/执行/超时/未就绪分类，
+/// `Display` 与迁移前的可读诊断逐字一致。
+#[derive(Clone, Debug)]
+pub enum MermaidError {
+    /// 渲染工作线程启动失败。
+    WorkerSpawn { detail: String },
+    /// QuickJS 初始化失败。
+    Init { stage: InitStage, detail: String },
+    /// 预置脚本加载失败（linkedom/bootstrap/mermaid/init）。
+    Script { name: &'static str, detail: String },
+    /// JS 执行失败。
+    Exec { stage: ExecStage, detail: String },
+    /// 单次渲染超时。
+    Timeout { duration: Duration },
+    /// 同步渲染等待超时。
+    SyncTimeout,
+    /// 引擎未就绪或渲染停滞。
+    NotReady { detail: String },
+    /// Mermaid 源码本身导致的错误（JS 异常文本）。
+    Source { detail: String },
+}
+
+impl std::fmt::Display for MermaidError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MermaidError::WorkerSpawn { detail } => {
+                write!(f, "spawn mermaid worker failed: {detail}")
+            }
+            MermaidError::Init { stage, detail } => match stage {
+                InitStage::Runtime => write!(f, "QuickJS runtime: {detail}"),
+                InitStage::Context => write!(f, "QuickJS context: {detail}"),
+                InitStage::BindMeasure => write!(f, "bind measure: {detail}"),
+                InitStage::SetMeasure => write!(f, "set measure: {detail}"),
+                InitStage::Probe => write!(f, "probe mermaid: {detail}"),
+            },
+            MermaidError::Script { name, detail } => write!(f, "{name} script: {detail}"),
+            MermaidError::Exec { stage, detail } => match stage {
+                ExecStage::Call => write!(f, "mermaid.render call: {detail}"),
+                ExecStage::Probe => write!(f, "probe result: {detail}"),
+                ExecStage::FlushTimers => write!(f, "flush timers: {detail}"),
+            },
+            MermaidError::Timeout { duration } => write!(f, "timeout after {duration:?}"),
+            MermaidError::SyncTimeout => f.write_str("sync render timeout"),
+            MermaidError::NotReady { detail } | MermaidError::Source { detail } => {
+                f.write_str(detail)
+            }
+        }
+    }
+}
+
+impl std::error::Error for MermaidError {}
+
 #[doc(hidden)]
 pub mod corpus;
 
@@ -44,7 +122,7 @@ struct Job {
 }
 
 /// 渲染结果：(label, 成功为 SVG 文本 / 失败为可读原因)
-pub type RenderReply = (String, Result<String, String>);
+pub type RenderReply = (String, Result<String, MermaidError>);
 
 /// 离线 Mermaid 引擎句柄（可克隆给多处使用；内部只持有通道）。
 pub struct MermaidEngine {
@@ -54,13 +132,15 @@ pub struct MermaidEngine {
 
 impl MermaidEngine {
     /// 启动渲染工作线程。初始化失败（QuickJS/脚本）以 Err 返回，调用方降级为源码块。
-    pub fn new() -> Result<Self, String> {
+    pub fn new() -> Result<Self, MermaidError> {
         let (job_tx, job_rx) = channel::<Job>();
         let (res_tx, res_rx) = channel::<RenderReply>();
         std::thread::Builder::new()
             .name("veil-mermaid-offline".into())
             .spawn(move || worker(job_rx, res_tx))
-            .map_err(|e| format!("spawn mermaid worker failed: {e}"))?;
+            .map_err(|e| MermaidError::WorkerSpawn {
+                detail: e.to_string(),
+            })?;
         Ok(Self {
             jobs: job_tx,
             results: res_rx,
@@ -92,7 +172,11 @@ fn worker(jobs: Receiver<Job>, results: Sender<RenderReply>) {
     while let Ok(job) = jobs.recv() {
         let reply = match session.as_mut() {
             Ok(s) => s.render(&job.source, job.dark),
-            Err(_) => Err(init_error.clone().unwrap_or_else(|| "init failed".into())),
+            Err(_) => Err(init_error
+                .clone()
+                .unwrap_or_else(|| MermaidError::NotReady {
+                    detail: "init failed".into(),
+                })),
         };
         if results.send((job.label, reply)).is_err() {
             break;
@@ -111,8 +195,11 @@ struct Session {
 }
 
 impl Session {
-    fn new() -> Result<Self, String> {
-        let rt = Runtime::new().map_err(|e| format!("QuickJS runtime: {e}"))?;
+    fn new() -> Result<Self, MermaidError> {
+        let rt = Runtime::new().map_err(|e| MermaidError::Init {
+            stage: InitStage::Runtime,
+            detail: e.to_string(),
+        })?;
         rt.set_memory_limit(MEMORY_LIMIT);
         let deadline = Rc::new(Cell::new(None));
         let interrupt_deadline = deadline.clone();
@@ -124,34 +211,48 @@ impl Session {
         // Chevrotain 的 parser 在 gitGraph / treemap 等图型中递归较深；
         // QuickJS 默认栈上限会在合法小图上提前溢出。
         rt.set_max_stack_size(4 * 1024 * 1024);
-        let ctx = Context::full(&rt).map_err(|e| format!("QuickJS context: {e}"))?;
+        let ctx = Context::full(&rt).map_err(|e| MermaidError::Init {
+            stage: InitStage::Context,
+            detail: e.to_string(),
+        })?;
 
         // 文本度量桥：mermaid 的 getBBox 依赖真实字形宽度，否则节点/边尺寸塌缩。
         // FontSystem 只在本线程使用，用 Rc<RefCell> 共享给 JS 回调。
         let fonts = Rc::new(RefCell::new(FontSystem::new()));
         let fonts_cb = fonts.clone();
 
-        ctx.with(|ctx| -> Result<(), String> {
+        ctx.with(|ctx| -> Result<(), MermaidError> {
             let measure = Function::new(
                 ctx.clone(),
                 move |text: String, _family: String, size: f64| -> f64 {
                     measure_text(&mut fonts_cb.borrow_mut(), &text, size as f32) as f64
                 },
             )
-            .map_err(|e| format!("bind measure: {e}"))?;
+            .map_err(|e| MermaidError::Init {
+                stage: InitStage::BindMeasure,
+                detail: e.to_string(),
+            })?;
             ctx.globals()
                 .set("__veilMeasureText", measure)
-                .map_err(|e| format!("set measure: {e}"))?;
+                .map_err(|e| MermaidError::Init {
+                    stage: InitStage::SetMeasure,
+                    detail: e.to_string(),
+                })?;
 
             run_script(&ctx, "linkedom", LINKEDOM_JS)?;
             run_script(&ctx, "bootstrap", BOOTSTRAP_JS)?;
             run_script(&ctx, "mermaid", MERMAID_JS)?;
 
-            let probe: String = ctx
-                .eval("typeof mermaid.render")
-                .map_err(|e| format!("probe mermaid: {e}"))?;
+            let probe: String =
+                ctx.eval("typeof mermaid.render")
+                    .map_err(|e| MermaidError::Init {
+                        stage: InitStage::Probe,
+                        detail: e.to_string(),
+                    })?;
             if probe != "function" {
-                return Err("mermaid.render not available after load".into());
+                return Err(MermaidError::NotReady {
+                    detail: "mermaid.render not available after load".into(),
+                });
             }
             Ok(())
         })?;
@@ -164,7 +265,7 @@ impl Session {
         })
     }
 
-    fn render(&mut self, source: &str, dark: bool) -> Result<String, String> {
+    fn render(&mut self, source: &str, dark: bool) -> Result<String, MermaidError> {
         self.counter += 1;
         let id = format!("veil-mm-{}", self.counter);
         let theme = if dark { "dark" } else { "default" };
@@ -239,10 +340,13 @@ impl Session {
 
         let started = Instant::now();
         self.deadline.set(Some(started + RENDER_TIMEOUT));
-        let result = self.ctx.with(|ctx| -> Result<String, String> {
+        let result = self.ctx.with(|ctx| -> Result<String, MermaidError> {
             run_script(&ctx, "init", &init)?;
             ctx.eval::<String, _>(call.as_str())
-                .map_err(|e| format!("mermaid.render call: {}", error_text(&ctx, e)))?;
+                .map_err(|e| MermaidError::Exec {
+                    stage: ExecStage::Call,
+                    detail: error_text(&ctx, e),
+                })?;
 
             let mut idle = 0u32;
             loop {
@@ -252,33 +356,45 @@ impl Session {
                          if (!o) return '__VEIL_PENDING__'; \
                          return (o.ok !== undefined) ? ('S' + o.ok) : ('E' + o.err); })()",
                     )
-                    .map_err(|e| format!("probe result: {}", error_text(&ctx, e)))?;
+                    .map_err(|e| MermaidError::Exec {
+                        stage: ExecStage::Probe,
+                        detail: error_text(&ctx, e),
+                    })?;
                 if probe == "__VEIL_PENDING__" {
                     if ctx.execute_pending_job() {
                         idle = 0;
                         continue;
                     }
                     // 微任务已空：推进被 shim 排队的定时器（若有）。
-                    let flushed: i64 = ctx
-                        .eval("globalThis.__veilFlushTimers()")
-                        .map_err(|e| format!("flush timers: {}", error_text(&ctx, e)))?;
+                    let flushed: i64 = ctx.eval("globalThis.__veilFlushTimers()").map_err(|e| {
+                        MermaidError::Exec {
+                            stage: ExecStage::FlushTimers,
+                            detail: error_text(&ctx, e),
+                        }
+                    })?;
                     if flushed > 0 {
                         idle = 0;
                         continue;
                     }
                     idle += 1;
                     if idle > 3 {
-                        return Err("render stalled: no pending microtasks".into());
+                        return Err(MermaidError::NotReady {
+                            detail: "render stalled: no pending microtasks".into(),
+                        });
                     }
                 } else if let Some(svg) = probe.strip_prefix('S') {
                     // viewBox 必须由 Mermaid 在修正后的 DOM 测量上自行计算；
                     // 不在 Rust 侧根据部分坐标重写最终尺寸。
                     return Ok(svg.to_string());
                 } else if let Some(err) = probe.strip_prefix('E') {
-                    return Err(err.to_string());
+                    return Err(MermaidError::Source {
+                        detail: err.to_string(),
+                    });
                 }
                 if started.elapsed() > RENDER_TIMEOUT {
-                    return Err(format!("timeout after {:?}", RENDER_TIMEOUT));
+                    return Err(MermaidError::Timeout {
+                        duration: RENDER_TIMEOUT,
+                    });
                 }
             }
         });
@@ -287,9 +403,11 @@ impl Session {
     }
 }
 
-fn run_script(ctx: &Ctx, name: &str, src: &str) -> Result<(), String> {
-    ctx.eval::<(), _>(src)
-        .map_err(|e| format!("{name} script: {}", error_text(ctx, e)))
+fn run_script(ctx: &Ctx, name: &'static str, src: &str) -> Result<(), MermaidError> {
+    ctx.eval::<(), _>(src).map_err(|e| MermaidError::Script {
+        name,
+        detail: error_text(ctx, e),
+    })
 }
 
 /// rquickjs 的 Display 不含异常消息，必须用 `ctx.catch()` 取回可读文本。
@@ -346,7 +464,7 @@ fn measure_text(fonts: &mut FontSystem, text: &str, size: f32) -> f32 {
 }
 
 /// 同步渲染（测试/脚本用）：内部起一个临时引擎，阻塞直到结果返回。
-pub fn render_blocking(source: &str, dark: bool) -> Result<String, String> {
+pub fn render_blocking(source: &str, dark: bool) -> Result<String, MermaidError> {
     let engine = MermaidEngine::new()?;
     engine.submit("__sync__".into(), source.to_string(), dark);
     let deadline = Instant::now() + RENDER_TIMEOUT + Duration::from_secs(10);
@@ -357,7 +475,7 @@ pub fn render_blocking(source: &str, dark: bool) -> Result<String, String> {
             }
         }
         if Instant::now() > deadline {
-            return Err("sync render timeout".into());
+            return Err(MermaidError::SyncTimeout);
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -445,7 +563,7 @@ mod tests {
     #[test]
     fn invalid_source_is_recoverable() {
         let err = render_blocking("graph TD\n A -->", false).expect_err("should fail");
-        assert!(!err.is_empty());
+        assert!(!err.to_string().is_empty());
         let ok = render_blocking("sequenceDiagram\n A->>B: hi", false).expect("recover");
         assert!(ok.contains("<svg"));
     }
@@ -738,7 +856,7 @@ mod tests {
 
         // 真正无法渲染的源码（语法错误或语义错误）应返回错误
         let err = render_blocking("graph TD\n A --> [B\n C -->", false).expect_err("broken");
-        assert!(!err.is_empty(), "错误消息必须可读：{err}");
+        assert!(!err.to_string().is_empty(), "错误消息必须可读：{err}");
     }
 
     #[test]
@@ -2156,7 +2274,10 @@ mod tests {
         }
 
         if let Err(error) = session.render("graph TD\n  A -->", false) {
-            assert!(!error.is_empty(), "syntax error must remain readable");
+            assert!(
+                !error.to_string().is_empty(),
+                "syntax error must remain readable"
+            );
         } else {
             failures.push("invalid source unexpectedly rendered".into());
         }

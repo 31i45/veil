@@ -3,7 +3,8 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use veil_ui::i18n::{t, Key as I18nKey};
+
+use crate::error::IpcError;
 
 const MAGIC: &[u8; 4] = b"VEIL";
 const VERSION: u8 = 1;
@@ -23,23 +24,21 @@ pub enum Instance {
     Secondary,
 }
 
-fn validate_path(path: &Path) -> Result<(), String> {
+fn validate_path(path: &Path) -> Result<(), IpcError> {
     if !path.is_absolute() {
-        return Err(t(I18nKey::IpcPathAbsolute).into());
+        return Err(IpcError::PathNotAbsolute);
     }
-    let text = path
-        .to_str()
-        .ok_or_else(|| t(I18nKey::IpcPathUtf8).to_string())?;
+    let text = path.to_str().ok_or(IpcError::PathNotUtf8)?;
     if text.is_empty() || text.contains('\0') {
-        return Err(t(I18nKey::IpcPathInvalid).into());
+        return Err(IpcError::PathInvalid);
     }
     if text.len() > MAX_PATH_BYTES {
-        return Err(t(I18nKey::IpcPathTooLong).into());
+        return Err(IpcError::PathTooLong);
     }
     Ok(())
 }
 
-pub fn encode_frame(request: &IpcRequest) -> Result<Vec<u8>, String> {
+pub fn encode_frame(request: &IpcRequest) -> Result<Vec<u8>, IpcError> {
     let IpcRequest::NewWindow(path) = request;
     let path_bytes = match path {
         Some(path) => {
@@ -60,65 +59,67 @@ pub fn encode_frame(request: &IpcRequest) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-pub fn decode_frame(payload: &[u8]) -> Result<IpcRequest, String> {
+pub fn decode_frame(payload: &[u8]) -> Result<IpcRequest, IpcError> {
     if payload.len() < PAYLOAD_HEADER || payload.len() > MAX_PAYLOAD {
-        return Err("IPC 帧长度无效".into());
+        return Err(IpcError::FrameLengthInvalid);
     }
     if &payload[..4] != MAGIC || payload[4] != VERSION || payload[5] != KIND_NEW_WINDOW {
-        return Err("IPC 帧标识或版本无效".into());
+        return Err(IpcError::FrameMagic);
     }
     if payload[7] != 0 || payload[6] > 1 {
-        return Err("IPC 帧标志无效".into());
+        return Err(IpcError::FrameFlags);
     }
     let has_path = payload[6] == 1;
     let path = &payload[PAYLOAD_HEADER..];
     if !has_path {
         if !path.is_empty() {
-            return Err("无路径 IPC 帧包含额外数据".into());
+            return Err(IpcError::FrameTrailingData);
         }
         return Ok(IpcRequest::NewWindow(None));
     }
     if path.is_empty() {
-        return Err("IPC 路径为空".into());
+        return Err(IpcError::FramePathEmpty);
     }
-    let text = std::str::from_utf8(path).map_err(|_| "IPC 路径不是有效 UTF-8".to_string())?;
+    let text = std::str::from_utf8(path).map_err(|_| IpcError::FramePathUtf8)?;
     let path = PathBuf::from(text);
     validate_path(&path)?;
     Ok(IpcRequest::NewWindow(Some(path)))
 }
 
-pub fn read_frame(reader: &mut impl Read) -> Result<IpcRequest, String> {
+pub fn read_frame(reader: &mut impl Read) -> Result<IpcRequest, IpcError> {
     let mut length = [0_u8; LENGTH_PREFIX];
     reader
         .read_exact(&mut length)
-        .map_err(|e| format!("IPC 帧头截断: {e}"))?;
+        .map_err(|source| IpcError::FrameHeaderTruncated { source })?;
     let len = u32::from_le_bytes(length) as usize;
     if !(PAYLOAD_HEADER..=MAX_PAYLOAD).contains(&len) {
-        return Err("IPC 帧长度超出限制".into());
+        return Err(IpcError::FrameLengthOverLimit);
     }
     let mut payload = vec![0_u8; len];
     reader
         .read_exact(&mut payload)
-        .map_err(|e| format!("IPC 帧内容截断: {e}"))?;
+        .map_err(|source| IpcError::FramePayloadTruncated { source })?;
     decode_frame(&payload)
 }
 
-pub fn write_frame(writer: &mut impl Write, request: &IpcRequest) -> Result<(), String> {
+pub fn write_frame(writer: &mut impl Write, request: &IpcRequest) -> Result<(), IpcError> {
     let bytes = encode_frame(request)?;
-    writer.write_all(&bytes).map_err(|e| e.to_string())?;
-    writer.flush().map_err(|e| e.to_string())
+    writer
+        .write_all(&bytes)
+        .map_err(|source| IpcError::Write { source })?;
+    writer.flush().map_err(|source| IpcError::Write { source })
 }
 
 #[cfg(windows)]
 mod imp {
-    use super::{read_frame, write_frame, Instance, IpcRequest, PrimaryInstance};
+    use super::{read_frame, write_frame, Instance, IpcError, IpcRequest, PrimaryInstance};
     use std::ffi::c_void;
     use std::fs::{File, OpenOptions};
     use std::io::{self, Read};
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use std::sync::mpsc::{channel, Receiver};
     use std::time::{Duration, Instant};
-    use veil_ui::i18n::{t, tf, Key as I18nKey};
+    use veil_ui::i18n::{t, Key as I18nKey};
 
     type Handle = *mut c_void;
     const ERROR_ALREADY_EXISTS: u32 = 183;
@@ -225,12 +226,14 @@ mod imp {
         format!(r"\\.\pipe\Veil.SingleInstance.{}", session_id())
     }
 
-    pub(super) fn acquire() -> Result<Instance, String> {
+    pub(super) fn acquire() -> Result<Instance, IpcError> {
         let name = super::super::wide(&mutex_name());
         // SAFETY: name 是 NUL 结尾 UTF-16；attrs 可为空。
         let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 1, name.as_ptr()) };
         if handle.is_null() {
-            return Err(io::Error::last_os_error().to_string());
+            return Err(IpcError::MutexCreate {
+                source: io::Error::last_os_error(),
+            });
         }
         // SAFETY: GetLastError 无前置条件。
         if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
@@ -245,7 +248,7 @@ mod imp {
         }))
     }
 
-    pub(super) fn listen_on(endpoint: String) -> Result<Receiver<IpcRequest>, String> {
+    pub(super) fn listen_on(endpoint: String) -> Result<Receiver<IpcRequest>, IpcError> {
         let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("veil-ipc-listener".into())
@@ -303,19 +306,19 @@ mod imp {
                     continue;
                 }
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|source| IpcError::ListenerSpawn { source })?;
         Ok(rx)
     }
 
-    pub(super) fn listen(_mutex: &Mutex) -> Result<Receiver<IpcRequest>, String> {
+    pub(super) fn listen(_mutex: &Mutex) -> Result<Receiver<IpcRequest>, IpcError> {
         listen_on(pipe_name())
     }
 
-    pub(super) fn send(request: &IpcRequest) -> Result<(), String> {
+    pub(super) fn send(request: &IpcRequest) -> Result<(), IpcError> {
         send_to(pipe_name(), request)
     }
 
-    pub(super) fn send_to(endpoint: String, request: &IpcRequest) -> Result<(), String> {
+    pub(super) fn send_to(endpoint: String, request: &IpcRequest) -> Result<(), IpcError> {
         let mut last = None;
         for attempt in 0..20 {
             match OpenOptions::new().write(true).open(&endpoint) {
@@ -328,10 +331,9 @@ mod imp {
                 }
             }
         }
-        Err(tf(
-            I18nKey::IpcConnectPrimary,
-            &[&last.map_or_else(|| t(I18nKey::IpcUnknown).into(), |e| e.to_string())],
-        ))
+        Err(IpcError::ConnectPrimary {
+            detail: last.map_or_else(|| t(I18nKey::IpcUnknown).to_owned(), |e| e.to_string()),
+        })
     }
 }
 
@@ -342,18 +344,18 @@ pub struct PrimaryInstance {
 
 #[cfg(windows)]
 impl PrimaryInstance {
-    pub fn listen(&self) -> Result<Receiver<IpcRequest>, String> {
+    pub fn listen(&self) -> Result<Receiver<IpcRequest>, IpcError> {
         imp::listen(&self._mutex)
     }
 }
 
 #[cfg(windows)]
-pub fn acquire() -> Result<Instance, String> {
+pub fn acquire() -> Result<Instance, IpcError> {
     imp::acquire()
 }
 
 #[cfg(windows)]
-pub fn send(request: &IpcRequest) -> Result<(), String> {
+pub fn send(request: &IpcRequest) -> Result<(), IpcError> {
     imp::send(request)
 }
 
@@ -362,20 +364,20 @@ pub struct PrimaryInstance;
 
 #[cfg(not(windows))]
 impl PrimaryInstance {
-    pub fn listen(&self) -> Result<Receiver<IpcRequest>, String> {
+    pub fn listen(&self) -> Result<Receiver<IpcRequest>, IpcError> {
         let (_tx, rx) = std::sync::mpsc::channel();
         Ok(rx)
     }
 }
 
 #[cfg(not(windows))]
-pub fn acquire() -> Result<Instance, String> {
+pub fn acquire() -> Result<Instance, IpcError> {
     Ok(Instance::Primary(PrimaryInstance))
 }
 
 #[cfg(not(windows))]
-pub fn send(_request: &IpcRequest) -> Result<(), String> {
-    Err(t(I18nKey::IpcUnsupported).into())
+pub fn send(_request: &IpcRequest) -> Result<(), IpcError> {
+    Err(IpcError::Unsupported)
 }
 
 #[cfg(test)]
@@ -421,7 +423,10 @@ mod tests {
         let mut payload = Vec::new();
         payload.extend_from_slice(MAGIC);
         payload.extend_from_slice(&[VERSION, KIND_NEW_WINDOW, 1, 0, 0xff]);
-        assert!(decode_frame(&payload).unwrap_err().contains("UTF-8"));
+        assert!(decode_frame(&payload)
+            .unwrap_err()
+            .to_string()
+            .contains("UTF-8"));
         assert!(encode_frame(&IpcRequest::NewWindow(Some(PathBuf::from("relative.md")))).is_err());
         assert!(encode_frame(&IpcRequest::NewWindow(Some(PathBuf::new()))).is_err());
     }

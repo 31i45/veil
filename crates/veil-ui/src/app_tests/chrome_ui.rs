@@ -1660,7 +1660,7 @@ fn about_modal_close_button_does_not_open_url_and_failure_notifies() {
         &store,
         Box::new(FakeUrl {
             calls: Rc::new(RefCell::new(Vec::new())),
-            result: Err("未找到默认浏览器".into()),
+            result: Err(UiError::stub("未找到默认浏览器")),
         }),
     );
     b.perform_menu(MenuAction::About);
@@ -1798,7 +1798,7 @@ fn check_update_calls_url_port_once_and_failure_notifies() {
         &store,
         Box::new(FakeUrl {
             calls: Rc::new(RefCell::new(Vec::new())),
-            result: Err("ShellExecuteW 返回 2".into()),
+            result: Err(UiError::stub("ShellExecuteW 返回 2")),
         }),
     );
     b.perform_menu(MenuAction::CheckUpdate);

@@ -11,6 +11,21 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use veil_mermaid_offline::MermaidEngine;
+use veil_ui::{MermaidStage, UiError};
+
+/// 离线引擎错误 → 视图层类型化错误；阶段分类保留，`Display` 文本不变。
+fn map_mermaid_error(err: veil_mermaid_offline::MermaidError) -> UiError {
+    use veil_mermaid_offline::MermaidError as M;
+    let stage = match &err {
+        M::WorkerSpawn { .. } => MermaidStage::Worker,
+        M::Init { .. } | M::Script { .. } => MermaidStage::Init,
+        M::Exec { .. } => MermaidStage::Exec,
+        M::Timeout { .. } | M::SyncTimeout => MermaidStage::Timeout,
+        M::NotReady { .. } => MermaidStage::NotReady,
+        M::Source { .. } => MermaidStage::Source,
+    };
+    UiError::mermaid(stage, err.to_string())
+}
 
 /// 导出期同步渲染等待上限（离线本机渲染通常 < 1s）。
 const BLOCKING_TIMEOUT: Duration = Duration::from_secs(30);
@@ -19,7 +34,7 @@ pub struct OfflineMermaid {
     /// 首次渲染请求时才创建；`None` 表示尚未初始化。
     engine: Option<MermaidEngine>,
     /// render_blocking 期间收到的其它块结果：暂存给下一次 poll，避免丢失。
-    backlog: VecDeque<(String, Result<veil_ui::MermaidImage, String>)>,
+    backlog: VecDeque<(String, Result<veil_ui::MermaidImage, UiError>)>,
     scale: f32,
 }
 
@@ -34,21 +49,17 @@ impl OfflineMermaid {
     }
 
     /// 首次使用时创建离线引擎；创建失败返回可读错误，下次请求重试（可恢复）。
-    fn ensure_engine(&mut self) -> Result<(), String> {
+    fn ensure_engine(&mut self) -> Result<(), UiError> {
         if self.engine.is_some() {
             return Ok(());
         }
-        match MermaidEngine::new() {
-            Ok(engine) => {
-                self.engine = Some(engine);
-                Ok(())
-            }
-            Err(e) => Err(e),
-        }
+        let engine = MermaidEngine::new().map_err(map_mermaid_error)?;
+        self.engine = Some(engine);
+        Ok(())
     }
 
     /// SVG → 位图（并保留原始 SVG 文本供 HTML 导出内嵌）。
-    fn convert(&self, svg: String) -> Result<veil_ui::MermaidImage, String> {
+    fn convert(&self, svg: String) -> Result<veil_ui::MermaidImage, UiError> {
         let bmp = super::mermaid::svg_to_bitmap(&svg, self.scale)?;
         Ok(veil_ui::MermaidImage {
             data: bmp.data,
@@ -82,7 +93,7 @@ impl veil_ui::MermaidRenderer for OfflineMermaid {
         }
     }
 
-    fn poll(&mut self) -> Vec<(String, Result<veil_ui::MermaidImage, String>)> {
+    fn poll(&mut self) -> Vec<(String, Result<veil_ui::MermaidImage, UiError>)> {
         let raw = match &self.engine {
             Some(engine) => engine.try_recv(),
             // 未初始化：没有在途渲染，只返回 backlog（含初始化失败的可读错误）。
@@ -90,7 +101,9 @@ impl veil_ui::MermaidRenderer for OfflineMermaid {
         };
         let mut out: Vec<_> = self.backlog.drain(..).collect();
         for (label, res) in raw {
-            let img = res.and_then(|svg| self.convert(svg));
+            let img = res
+                .map_err(map_mermaid_error)
+                .and_then(|svg| self.convert(svg));
             out.push((label, img));
         }
         out
@@ -105,7 +118,7 @@ impl veil_ui::MermaidRenderer for OfflineMermaid {
         label: String,
         source: String,
         dark: bool,
-    ) -> Result<veil_ui::MermaidImage, String> {
+    ) -> Result<veil_ui::MermaidImage, UiError> {
         self.ensure_engine()?;
         if let Some(engine) = &self.engine {
             engine.submit(label.clone(), source, dark);
@@ -118,14 +131,19 @@ impl veil_ui::MermaidRenderer for OfflineMermaid {
                 None => Vec::new(),
             };
             for (l, res) in raw {
-                let img = res.and_then(|svg| self.convert(svg));
+                let img = res
+                    .map_err(map_mermaid_error)
+                    .and_then(|svg| self.convert(svg));
                 if l == label {
                     return img;
                 }
                 self.backlog.push_back((l, img));
             }
             if Instant::now() > deadline {
-                return Err(format!("offline mermaid timeout: {label}"));
+                return Err(UiError::mermaid(
+                    MermaidStage::Timeout,
+                    format!("offline mermaid timeout: {label}"),
+                ));
             }
             std::thread::sleep(Duration::from_millis(5));
         }

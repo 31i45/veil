@@ -39,13 +39,12 @@ pub use error::{
 
 use std::path::PathBuf;
 
-use veil_ui::i18n::{t, tf, Key};
-#[cfg(not(windows))]
-use veil_ui::NativeWindow;
 use veil_ui::{
-    ConfigStore, FileDialog, FileWatcher, ImageData, PersistEnv, RecoveryStore, SessionStore,
-    SnapshotMeta, SnapshotStore, SystemTheme, ThemeEnv, WindowEffects,
+    ConfigStore, FileDialog, FileWatcher, ImageData, Location, PersistEnv, RecoveryStore,
+    SessionStore, SnapshotMeta, SnapshotStore, SystemTheme, ThemeEnv, UiError, WindowEffects,
 };
+
+use crate::error::ImageError;
 
 /// UTF-16 + NUL 结尾：Win32 W 系列 API 唯一接受的字符串形态。
 /// 各 Win32 子模块共用此一份实现（等价于 `OsStr::encode_wide`，但无需额外 trait）。
@@ -57,13 +56,13 @@ fn wide(s: &str) -> Vec<u16> {
 /// 非 PNG 图片解码（阶段 1）：Windows 走 WIC（系统编解码器，覆盖 JPEG/WebP/BMP/GIF/TIFF）；
 /// 其他平台返回可读错误，PNG 路径仍由产品层 png 解码器承担。
 #[cfg(windows)]
-pub fn decode_image(path: &std::path::Path) -> Result<ImageData, String> {
+pub fn decode_image(path: &std::path::Path) -> Result<ImageData, ImageError> {
     wic::decode_image(path)
 }
 
 #[cfg(not(windows))]
-pub fn decode_image(_path: &std::path::Path) -> Result<ImageData, String> {
-    Err(t(Key::ErrUnsupportedImage).into())
+pub fn decode_image(_path: &std::path::Path) -> Result<ImageData, ImageError> {
+    Err(ImageError::Unsupported)
 }
 
 /// 系统文件对话框。非 Windows 平台为「总是取消」的兜底实现。
@@ -143,8 +142,8 @@ impl FileDialog for NoDialogs {
 struct NoUrlOpener;
 #[cfg(not(windows))]
 impl veil_ui::UrlOpener for NoUrlOpener {
-    fn open_url(&mut self, _url: &str) -> Result<(), String> {
-        Err(t(Key::ErrUrlUnsupported).into())
+    fn open_url(&mut self, _url: &str) -> Result<(), UiError> {
+        Err(UiError::Link(LinkError::Unsupported))
     }
 }
 
@@ -155,40 +154,30 @@ pub struct FsConfig {
 }
 
 impl ConfigStore for FsConfig {
-    fn load(&mut self) -> Result<String, String> {
+    fn load(&mut self) -> Result<String, UiError> {
         let path = self
             .path
             .as_ref()
-            .ok_or_else(|| t(Key::ErrNoConfigDir).to_string())?;
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            .ok_or_else(|| UiError::missing_location(Location::ConfigDir))?;
+        let bytes = std::fs::read(path).map_err(|e| UiError::io_path(path, e))?;
         // 非法 UTF-8 不整文件拒绝：逐行解析时非法值会被忽略并提示（容错优于失效）
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
-    fn save(&mut self, text: &str) -> Result<(), String> {
+    fn save(&mut self, text: &str) -> Result<(), UiError> {
         let path = self
             .path
             .as_ref()
-            .ok_or_else(|| t(Key::ErrNoConfigDir).to_string())?;
+            .ok_or_else(|| UiError::missing_location(Location::ConfigDir))?;
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| {
-                tf(
-                    Key::ErrIoCreateDir,
-                    &[&e.to_string(), &dir.display().to_string()],
-                )
-            })?;
+            std::fs::create_dir_all(dir).map_err(|e| UiError::io_create_dir(dir, e))?;
         }
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(".veil-tmp");
         let tmp = PathBuf::from(tmp);
         std::fs::write(&tmp, text)
             .and_then(|()| std::fs::rename(&tmp, path))
-            .map_err(|e| {
-                tf(
-                    Key::ErrIoWriteFile,
-                    &[&e.to_string(), &path.display().to_string()],
-                )
-            })
+            .map_err(|e| UiError::io_write(path, e))
     }
 }
 
@@ -227,14 +216,9 @@ fn remove_leftover_tmp(tmp: &std::path::Path) {
 }
 
 /// 原子写小助手：同目录 tmp + rename，并按需创建父目录（config/recovery/session 共用）。
-fn atomic_write(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+fn atomic_write(path: &std::path::Path, data: &[u8]) -> Result<(), UiError> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| {
-            tf(
-                Key::ErrIoCreateDir,
-                &[&e.to_string(), &dir.display().to_string()],
-            )
-        })?;
+        std::fs::create_dir_all(dir).map_err(|e| UiError::io_create_dir(dir, e))?;
     }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".veil-tmp");
@@ -242,10 +226,7 @@ fn atomic_write(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
     let result = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, path));
     if let Err(e) = result {
         remove_leftover_tmp(&tmp);
-        return Err(tf(
-            Key::ErrIoWriteFile,
-            &[&e.to_string(), &path.display().to_string()],
-        ));
+        return Err(UiError::io_write(path, e));
     }
     Ok(())
 }
@@ -267,7 +248,7 @@ mod atomic_write_tests {
         let target = dir.join("recovery.dat");
         std::fs::create_dir_all(target.join("keep")).unwrap();
         let err = atomic_write(&target, b"data").expect_err("rename 必然失败");
-        assert!(!err.is_empty(), "须返回可诊断错误");
+        assert!(!err.to_string().is_empty(), "须返回可诊断错误");
         assert!(
             !dir.join("recovery.dat.veil-tmp").exists(),
             "rename 失败后不得残留临时文件"
@@ -282,29 +263,29 @@ pub struct FsRecovery {
 }
 
 impl RecoveryStore for FsRecovery {
-    fn load(&mut self) -> Result<Vec<u8>, String> {
+    fn load(&mut self) -> Result<Vec<u8>, UiError> {
         let path = self
             .path
             .as_ref()
-            .ok_or_else(|| t(Key::ErrNoDataDir).to_string())?;
-        std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+            .ok_or_else(|| UiError::missing_location(Location::DataDir))?;
+        std::fs::read(path).map_err(|e| UiError::io_path(path, e))
     }
-    fn save(&mut self, data: &[u8]) -> Result<(), String> {
+    fn save(&mut self, data: &[u8]) -> Result<(), UiError> {
         let path = self
             .path
             .as_ref()
-            .ok_or_else(|| t(Key::ErrNoDataDir).to_string())?;
+            .ok_or_else(|| UiError::missing_location(Location::DataDir))?;
         atomic_write(path, data)
     }
-    fn clear(&mut self) -> Result<(), String> {
+    fn clear(&mut self) -> Result<(), UiError> {
         let path = self
             .path
             .as_ref()
-            .ok_or_else(|| t(Key::ErrNoDataDir).to_string())?;
+            .ok_or_else(|| UiError::missing_location(Location::DataDir))?;
         match std::fs::remove_file(path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(format!("{}: {e}", path.display())),
+            Err(e) => Err(UiError::io_path(path, e)),
         }
     }
 }
@@ -315,19 +296,19 @@ pub struct FsSession {
 }
 
 impl SessionStore for FsSession {
-    fn load(&mut self) -> Result<String, String> {
+    fn load(&mut self) -> Result<String, UiError> {
         let path = self
             .path
             .as_ref()
-            .ok_or_else(|| t(Key::ErrNoDataDir).to_string())?;
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            .ok_or_else(|| UiError::missing_location(Location::DataDir))?;
+        let bytes = std::fs::read(path).map_err(|e| UiError::io_path(path, e))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
-    fn save(&mut self, text: &str) -> Result<(), String> {
+    fn save(&mut self, text: &str) -> Result<(), UiError> {
         let path = self
             .path
             .as_ref()
-            .ok_or_else(|| t(Key::ErrNoDataDir).to_string())?;
+            .ok_or_else(|| UiError::missing_location(Location::DataDir))?;
         atomic_write(path, text.as_bytes())
     }
 }
@@ -398,7 +379,7 @@ impl FsSnapshotStore {
         ts: u64,
         hash: u64,
         bytes: u64,
-    ) -> Result<(), String> {
+    ) -> Result<(), UiError> {
         let meta = dir.join(format!("{ts:016x}.meta"));
         atomic_write(&meta, format!("v1\n{hash:016x}\n{bytes}\n").as_bytes())
     }
@@ -525,7 +506,7 @@ impl SnapshotStore for FsSnapshotStore {
         &mut self,
         doc_key: u64,
         snapshot_text: &str,
-    ) -> Result<veil_ui::SnapshotMeta, String> {
+    ) -> Result<veil_ui::SnapshotMeta, UiError> {
         use std::time::{SystemTime, UNIX_EPOCH};
         let data = snapshot_text.as_bytes();
         let hash = veil_ui::content_hash(data);
@@ -535,18 +516,17 @@ impl SnapshotStore for FsSnapshotStore {
             return Ok(existing);
         }
         let dir = self.dir_of(doc_key);
-        std::fs::create_dir_all(&dir)
-            .map_err(|e| tf(Key::ErrSnapshotDirCreate, &[&e.to_string()]))?;
+        std::fs::create_dir_all(&dir).map_err(|e| UiError::snapshot_dir_create(&dir, e))?;
         let mut ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| UiError::snapshot_clock(e.to_string()))?;
         // 毫秒级同刻冲突：递增到未占用槽名，保证目录内唯一
         while dir.join(format!("{ts:016x}.md")).exists() {
             ts += 1;
         }
         let (md_path, _) = self.slot_paths(doc_key, ts);
-        atomic_write(&md_path, data).map_err(|e| tf(Key::ErrSnapshotWrite, &[&e]))?;
+        atomic_write(&md_path, data).map_err(UiError::snapshot_write)?;
         if let Err(e) = Self::write_meta_file(&dir, ts, hash, bytes) {
             // 元数据失败不丢正文：列表会按正文重建元数据
             eprintln!("快照元数据写入失败（将按正文重建）: {e}");
@@ -561,44 +541,34 @@ impl SnapshotStore for FsSnapshotStore {
         })
     }
 
-    fn list_snapshots(&mut self, doc_key: u64) -> Result<Vec<veil_ui::SnapshotMeta>, String> {
+    fn list_snapshots(&mut self, doc_key: u64) -> Result<Vec<veil_ui::SnapshotMeta>, UiError> {
         Ok(self.scan_dir(doc_key))
     }
 
-    fn read_snapshot(&mut self, doc_key: u64, ts_ms: u64) -> Result<String, String> {
+    fn read_snapshot(&mut self, doc_key: u64, ts_ms: u64) -> Result<String, UiError> {
         let (md_path, meta_path) = self.slot_paths(doc_key, ts_ms);
-        let data = std::fs::read(&md_path).map_err(|e| {
-            tf(
-                Key::ErrSnapshotRead,
-                &[&md_path.display().to_string(), &e.to_string()],
-            )
-        })?;
+        let data = std::fs::read(&md_path).map_err(|e| UiError::snapshot_read(&md_path, e))?;
         if let Some((hash, bytes)) = Self::read_meta_file(&meta_path) {
             if hash != veil_ui::content_hash(&data) || bytes != data.len() as u64 {
-                return Err(t(Key::ErrSnapshotMeta).into());
+                return Err(UiError::snapshot_meta());
             }
         }
-        String::from_utf8(data).map_err(|e| tf(Key::ErrSnapshotUtf8, &[&e.to_string()]))
+        String::from_utf8(data).map_err(UiError::snapshot_not_utf8)
     }
 
-    fn delete_snapshot(&mut self, doc_key: u64, ts_ms: u64) -> Result<(), String> {
+    fn delete_snapshot(&mut self, doc_key: u64, ts_ms: u64) -> Result<(), UiError> {
         let (md_path, meta_path) = self.slot_paths(doc_key, ts_ms);
         for path in [md_path, meta_path] {
             match std::fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    return Err(tf(
-                        Key::ErrSnapshotDelete,
-                        &[&path.display().to_string(), &e.to_string()],
-                    ))
-                }
+                Err(e) => return Err(UiError::snapshot_delete(&path, e)),
             }
         }
         Ok(())
     }
 
-    fn clear_snapshots(&mut self, doc_key: u64) -> Result<usize, String> {
+    fn clear_snapshots(&mut self, doc_key: u64) -> Result<usize, UiError> {
         let dir = self.dir_of(doc_key);
         let Ok(rd) = std::fs::read_dir(&dir) else {
             return Ok(0);
@@ -609,14 +579,14 @@ impl SnapshotStore for FsSnapshotStore {
             if entry.path().is_file() {
                 match std::fs::remove_file(entry.path()) {
                     Ok(()) => removed += usize::from(is_snapshot),
-                    Err(e) => return Err(tf(Key::ErrHistoryClear, &[&e.to_string()])),
+                    Err(e) => return Err(UiError::history_clear(e)),
                 }
             }
         }
         Ok(removed)
     }
 
-    fn prune(&mut self, doc_key: u64, keep_newest: usize) -> Result<usize, String> {
+    fn prune(&mut self, doc_key: u64, keep_newest: usize) -> Result<usize, UiError> {
         let mut all = self.scan_dir(doc_key);
         if all.len() <= keep_newest {
             return Ok(0);
@@ -630,7 +600,7 @@ impl SnapshotStore for FsSnapshotStore {
         Ok(removed)
     }
 
-    fn migrate_key(&mut self, from: u64, to: u64) -> Result<usize, String> {
+    fn migrate_key(&mut self, from: u64, to: u64) -> Result<usize, UiError> {
         if from == to {
             return Ok(0);
         }
@@ -639,8 +609,7 @@ impl SnapshotStore for FsSnapshotStore {
         if !src.is_dir() {
             return Ok(0);
         }
-        std::fs::create_dir_all(&dst)
-            .map_err(|e| tf(Key::ErrSnapshotDirCreate, &[&e.to_string()]))?;
+        std::fs::create_dir_all(&dst).map_err(|e| UiError::snapshot_dir_create(&dst, e))?;
         let existing: Vec<u64> = self.scan_dir(to).into_iter().map(|m| m.hash).collect();
         let mut moved = 0;
         for meta in self.scan_dir(from) {
@@ -657,7 +626,7 @@ impl SnapshotStore for FsSnapshotStore {
             }
             let (to_md, to_meta) = self.slot_paths(to, ts);
             if let Err(e) = std::fs::rename(&md, &to_md) {
-                return Err(tf(Key::ErrSnapshotMigrate, &[&e.to_string()]));
+                return Err(UiError::snapshot_migrate(e));
             }
             if std::fs::rename(&metap, &to_meta).is_err() {
                 let _ = Self::write_meta_file(&dst, ts, meta.hash, meta.bytes);

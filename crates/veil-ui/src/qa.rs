@@ -12,6 +12,7 @@ use crate::app::{
     RecoveryStore, SessionStore, SnapshotMeta, SnapshotStore, UrlOpener,
 };
 use crate::chrome;
+use crate::error::UiError;
 use crate::image::{AssetMigration, AssetStore, ImageData, ImageLoader};
 use crate::math::{MathImage, MathRenderer};
 use crate::mermaid_renderer::{MermaidImage, MermaidRenderer};
@@ -167,10 +168,13 @@ impl Clipboard for QaClipboard {
 
 struct QaStore;
 impl FileStore for QaStore {
-    fn load(&mut self, path: &Path) -> Result<Vec<u8>, String> {
-        Err(format!("qa store: 不读取文件（{}）", path.display()))
+    fn load(&mut self, path: &Path) -> Result<Vec<u8>, UiError> {
+        Err(UiError::stub(format!(
+            "qa store: 不读取文件（{}）",
+            path.display()
+        )))
     }
-    fn save(&mut self, _path: &Path, _data: &[u8]) -> Result<(), String> {
+    fn save(&mut self, _path: &Path, _data: &[u8]) -> Result<(), UiError> {
         Ok(())
     }
 }
@@ -190,15 +194,15 @@ impl MathRenderer for QaMath {
         _display: bool,
         _scale: f32,
         _color: [u8; 3],
-    ) -> Result<MathImage, String> {
-        Err("qa matherer: 未注入公式渲染器".into())
+    ) -> Result<MathImage, UiError> {
+        Err(UiError::stub("qa matherer: 未注入公式渲染器"))
     }
 }
 
 struct QaMermaid;
 impl MermaidRenderer for QaMermaid {
     fn request(&mut self, _label: String, _source: String, _dark: bool) {}
-    fn poll(&mut self) -> Vec<(String, Result<MermaidImage, String>)> {
+    fn poll(&mut self) -> Vec<(String, Result<MermaidImage, UiError>)> {
         Vec::new()
     }
     fn set_dpi_scale(&mut self, _scale: f32) {}
@@ -206,15 +210,18 @@ impl MermaidRenderer for QaMermaid {
 
 struct QaImages;
 impl ImageLoader for QaImages {
-    fn load(&mut self, path: &Path) -> Result<ImageData, String> {
-        Err(format!("qa images: 不读取图片（{}）", path.display()))
+    fn load(&mut self, path: &Path) -> Result<ImageData, UiError> {
+        Err(UiError::stub(format!(
+            "qa images: 不读取图片（{}）",
+            path.display()
+        )))
     }
 }
 
 struct QaAssets;
 impl AssetStore for QaAssets {
-    fn save_pasted_image(&mut self, _doc: &Path, _image: &ImageData) -> Result<String, String> {
-        Err("qa assets: 只读".into())
+    fn save_pasted_image(&mut self, _doc: &Path, _image: &ImageData) -> Result<String, UiError> {
+        Err(UiError::stub("qa assets: 只读"))
     }
     fn migrate_relative_assets(
         &mut self,
@@ -235,8 +242,8 @@ impl Exporter for QaExporter {
         _source_path: Option<&Path>,
         _target: Option<&Path>,
         _mermaids: Option<&HashMap<veil_core::BlockId, MermaidImage>>,
-    ) -> Result<PathBuf, String> {
-        Err("qa exporter: 只读".into())
+    ) -> Result<PathBuf, UiError> {
+        Err(UiError::stub("qa exporter: 只读"))
     }
 }
 
@@ -252,7 +259,7 @@ impl FileDialog for QaDialogs {
 
 struct QaWatcher;
 impl FileWatcher for QaWatcher {
-    fn watch(&mut self, _path: &Path) -> Result<(), String> {
+    fn watch(&mut self, _path: &Path) -> Result<(), UiError> {
         Ok(())
     }
     fn unwatch(&mut self) {}
@@ -263,17 +270,17 @@ impl FileWatcher for QaWatcher {
 
 struct QaUrl;
 impl UrlOpener for QaUrl {
-    fn open_url(&mut self, _url: &str) -> Result<(), String> {
+    fn open_url(&mut self, _url: &str) -> Result<(), UiError> {
         Ok(())
     }
 }
 
 struct QaConfig;
 impl ConfigStore for QaConfig {
-    fn load(&mut self) -> Result<String, String> {
-        Err("qa config: 无配置文件".into())
+    fn load(&mut self) -> Result<String, UiError> {
+        Err(UiError::stub("qa config: 无配置文件"))
     }
-    fn save(&mut self, _text: &str) -> Result<(), String> {
+    fn save(&mut self, _text: &str) -> Result<(), UiError> {
         Ok(())
     }
 }
@@ -292,23 +299,23 @@ impl WindowEffects for QaEffects {
 
 struct QaRecovery;
 impl RecoveryStore for QaRecovery {
-    fn load(&mut self) -> Result<Vec<u8>, String> {
-        Err("qa recovery: 空槽".into())
+    fn load(&mut self) -> Result<Vec<u8>, UiError> {
+        Err(UiError::stub("qa recovery: 空槽"))
     }
-    fn save(&mut self, _data: &[u8]) -> Result<(), String> {
+    fn save(&mut self, _data: &[u8]) -> Result<(), UiError> {
         Ok(())
     }
-    fn clear(&mut self) -> Result<(), String> {
+    fn clear(&mut self) -> Result<(), UiError> {
         Ok(())
     }
 }
 
 struct QaSession;
 impl SessionStore for QaSession {
-    fn load(&mut self) -> Result<String, String> {
-        Err("qa session: 空".into())
+    fn load(&mut self) -> Result<String, UiError> {
+        Err(UiError::stub("qa session: 空"))
     }
-    fn save(&mut self, _text: &str) -> Result<(), String> {
+    fn save(&mut self, _text: &str) -> Result<(), UiError> {
         Ok(())
     }
 }
@@ -319,25 +326,25 @@ impl SnapshotStore for QaSnapshots {
         &mut self,
         _doc_key: u64,
         _snapshot_text: &str,
-    ) -> Result<SnapshotMeta, String> {
-        Err("qa snapshots: 只读".into())
+    ) -> Result<SnapshotMeta, UiError> {
+        Err(UiError::stub("qa snapshots: 只读"))
     }
-    fn list_snapshots(&mut self, _doc_key: u64) -> Result<Vec<SnapshotMeta>, String> {
+    fn list_snapshots(&mut self, _doc_key: u64) -> Result<Vec<SnapshotMeta>, UiError> {
         Ok(Vec::new())
     }
-    fn read_snapshot(&mut self, _doc_key: u64, _ts_ms: u64) -> Result<String, String> {
-        Err("qa snapshots: 只读".into())
+    fn read_snapshot(&mut self, _doc_key: u64, _ts_ms: u64) -> Result<String, UiError> {
+        Err(UiError::stub("qa snapshots: 只读"))
     }
-    fn delete_snapshot(&mut self, _doc_key: u64, _ts_ms: u64) -> Result<(), String> {
+    fn delete_snapshot(&mut self, _doc_key: u64, _ts_ms: u64) -> Result<(), UiError> {
         Ok(())
     }
-    fn clear_snapshots(&mut self, _doc_key: u64) -> Result<usize, String> {
+    fn clear_snapshots(&mut self, _doc_key: u64) -> Result<usize, UiError> {
         Ok(0)
     }
-    fn prune(&mut self, _doc_key: u64, _keep_newest: usize) -> Result<usize, String> {
+    fn prune(&mut self, _doc_key: u64, _keep_newest: usize) -> Result<usize, UiError> {
         Ok(0)
     }
-    fn migrate_key(&mut self, _from: u64, _to: u64) -> Result<usize, String> {
+    fn migrate_key(&mut self, _from: u64, _to: u64) -> Result<usize, UiError> {
         Ok(0)
     }
 }

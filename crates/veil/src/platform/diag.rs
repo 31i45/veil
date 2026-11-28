@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
+use crate::error::DiagError;
+
 /// 单份报告体积上限（截断后含截断标记）。
 pub const MAX_REPORT_BYTES: usize = 64 * 1024;
 /// 报告文件名前缀。
@@ -35,20 +37,26 @@ pub fn log_dir() -> Option<PathBuf> {
 }
 
 /// 原子写出报告：目录按需创建，先写 `.tmp-...` 再 rename；失败返回可读错误。
-pub fn write_crash_report(dir: &Path, text: &str) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+pub fn write_crash_report(dir: &Path, text: &str) -> Result<PathBuf, DiagError> {
+    std::fs::create_dir_all(dir).map_err(|source| DiagError::Write {
+        path: dir.to_path_buf(),
+        source,
+    })?;
     let name = format!("{REPORT_PREFIX}{}-{}.txt", unix_ms(), std::process::id());
     let path = dir.join(&name);
     let tmp = dir.join(format!(".{name}.tmp-{}", std::process::id()));
     let body = clamp_report(text);
-    if let Err(e) = std::fs::write(&tmp, body.as_bytes()) {
+    if let Err(source) = std::fs::write(&tmp, body.as_bytes()) {
         // 写盘失败也可能留下半截临时文件，尽力清理。
         let _ = std::fs::remove_file(&tmp);
-        return Err(format!("{}: {e}", tmp.display()));
+        return Err(DiagError::Write {
+            path: tmp.clone(),
+            source,
+        });
     }
-    if let Err(e) = std::fs::rename(&tmp, &path) {
+    if let Err(source) = std::fs::rename(&tmp, &path) {
         let _ = std::fs::remove_file(&tmp);
-        return Err(format!("{}: {e}", path.display()));
+        return Err(DiagError::Write { path, source });
     }
     Ok(path)
 }

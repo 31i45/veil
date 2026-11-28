@@ -4,6 +4,7 @@
 #![allow(clippy::chunks_exact_to_as_chunks)] // 通道展开用 chunks_exact(4/3/2) 更直观
 
 mod cli;
+mod error;
 mod export;
 mod platform;
 // T5 语料 harness 专用只读门面（HTML/PDF 导出入口）；不参与产品路径。
@@ -19,7 +20,9 @@ pub use platform::diag;
 use std::path::{Path, PathBuf};
 
 use veil_ui::i18n::{t, tf, Key};
-use veil_ui::{decode, Doc, FileStore, ImageData, MathImage, StartupError};
+use veil_ui::{
+    decode, Doc, FileStore, ImageData, ImageStage, MathImage, MathStage, StartupError, UiError,
+};
 
 /// 无 CLI 参数时的首跑欢迎文档：安静、可读、可直接改写。
 /// 只给三条可发现性提示（打开文件 / 直接开始写 / 导出），不出现内部术语或迭代编号。
@@ -31,7 +34,7 @@ fn sample_document() -> &'static str {
 /// 读取并解码文档：IO 失败按种类归因（不存在/无权限/其他），解码失败归因非 UTF-8。
 fn load_document(path: &Path) -> Result<(String, bool), platform::OpenFailure> {
     let bytes = std::fs::read(path).map_err(|e| platform::OpenFailure::from_io(&e))?;
-    decode(&bytes).map_err(platform::OpenFailure::NotUtf8)
+    decode(&bytes).map_err(|e| platform::OpenFailure::NotUtf8(e.to_string()))
 }
 
 pub fn run() {
@@ -75,10 +78,11 @@ pub fn run() {
                 }
             }
             Err(e) => {
+                let message = error::AppError::from(e).to_string();
                 if quiet {
-                    eprintln!("veil: {e}");
+                    eprintln!("veil: {message}");
                 } else {
-                    platform::show_error(t(Key::AssocFailedTitle), &e);
+                    platform::show_error(t(Key::AssocFailedTitle), &message);
                 }
                 std::process::exit(1);
             }
@@ -87,9 +91,10 @@ pub fn run() {
     }
     let launch = match cli::parse(raw_args) {
         Ok(launch) => launch,
-        Err(message) => {
+        Err(e) => {
             // GUI 构建没有控制台，但参数错误仍须写入 stderr 供脚本/托管方诊断
             // （DEF-T10-002）；可见错误对话框保留。
+            let message = error::AppError::from(e).to_string();
             eprintln!("veil: {message}");
             platform::show_error(t(Key::MainOpenFailedTitle), &message);
             std::process::exit(2);
@@ -101,7 +106,8 @@ pub fn run() {
         cli::Launch::Open(path) | cli::Launch::NewWindow(Some(path)) => {
             let path = match cli::absolute_path(path) {
                 Ok(path) => path,
-                Err(message) => {
+                Err(e) => {
+                    let message = error::AppError::from(e).to_string();
                     eprintln!("veil: {message}");
                     platform::show_error(t(Key::MainOpenFailedTitle), &message);
                     std::process::exit(2);
@@ -115,7 +121,8 @@ pub fn run() {
     let (primary, requests) = match platform::ipc::acquire() {
         Ok(platform::ipc::Instance::Secondary) => {
             let request = platform::ipc::IpcRequest::NewWindow(initial_path);
-            if let Err(message) = platform::ipc::send(&request) {
+            if let Err(e) = platform::ipc::send(&request) {
+                let message = error::AppError::from(e).to_string();
                 platform::show_error(t(Key::MainOpenFailedTitle), &message);
                 std::process::exit(1);
             }
@@ -124,14 +131,16 @@ pub fn run() {
         Ok(platform::ipc::Instance::Primary(primary)) => {
             let requests = match primary.listen() {
                 Ok(requests) => requests,
-                Err(message) => {
+                Err(e) => {
+                    let message = error::AppError::from(e).to_string();
                     platform::show_error(t(Key::MainOpenFailedTitle), &message);
                     std::process::exit(1);
                 }
             };
             (Some(primary), Some(requests))
         }
-        Err(message) => {
+        Err(e) => {
+            let message = error::AppError::from(e).to_string();
             platform::show_error(t(Key::MainOpenFailedTitle), &message);
             std::process::exit(1);
         }
@@ -259,7 +268,7 @@ pub fn run() {
     if let Err(e) = result {
         eprintln!("{e}");
         // 发布构建无控制台：必须弹可见错误框，不能只写 stderr 后静默退出。
-        platform::fatal_error(&e);
+        platform::fatal_error(&e.to_string());
         std::process::exit(1);
     }
 }
@@ -289,8 +298,8 @@ impl veil_ui::Exporter for NoExport {
         _p: Option<&Path>,
         _t: Option<&Path>,
         _mermaids: Option<&std::collections::HashMap<veil_core::BlockId, veil_ui::MermaidImage>>,
-    ) -> Result<PathBuf, String> {
-        Err(t(Key::ErrMathFontUnavailable).into())
+    ) -> Result<PathBuf, UiError> {
+        Err(UiError::export_font_unavailable())
     }
 }
 
@@ -310,10 +319,11 @@ impl veil_ui::MathRenderer for LatexMath {
         display: bool,
         scale: f32,
         color: [u8; 3],
-    ) -> Result<MathImage, String> {
+    ) -> Result<MathImage, UiError> {
         let pt = if display { 12.0 } else { 8.0 };
         let dpi = 144.0 * scale;
-        let ast = latex_rust::parse(tex).map_err(|e| e.to_string())?;
+        let ast =
+            latex_rust::parse(tex).map_err(|e| UiError::math(MathStage::Parse, e.to_string()))?;
         let style = if display {
             latex_rust::MathStyle::Display
         } else {
@@ -321,12 +331,13 @@ impl veil_ui::MathRenderer for LatexMath {
         };
         let em_pt = latex_rust::Dim::parse(&format!("{pt}"));
         let tree = latex_rust::layout_with_em_size_pt(&ast, &self.font, style, &em_pt)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| UiError::math(MathStage::Layout, e.to_string()))?;
         let mut opt = latex_rust::PngOptions::new();
         opt.font_size_pt = latex_rust::Dim::parse(&format!("{pt}"));
         opt.dpi = latex_rust::Dim::parse(&format!("{dpi}"));
         opt.color = latex_rust::Color::rgb(color[0], color[1], color[2]);
-        let png = latex_rust::render_png(&tree, &self.font, &opt).map_err(|e| e.to_string())?;
+        let png = latex_rust::render_png(&tree, &self.font, &opt)
+            .map_err(|e| UiError::math(MathStage::Raster, e.to_string()))?;
         let data = decode_png_rgba(&png)?;
         // 基线 = height(em) × em_px，与 raster.rs 的图内基线公式一致（baseline = height*em_px）
         let em_px = pt * dpi / 72.0;
@@ -360,25 +371,32 @@ impl veil_ui::MathRenderer for NoMath {
         _display: bool,
         _scale: f32,
         _color: [u8; 3],
-    ) -> Result<MathImage, String> {
-        Err(t(Key::ErrMathFontUnavailable).into())
+    ) -> Result<MathImage, UiError> {
+        Err(UiError::math(MathStage::FontUnavailable, ""))
     }
 }
 
 /// PNG 字节 → RGBA8 位图（切片 13 通用解码：latex-rust 产物为 RGBA8；文档图片可能是
 /// RGB/灰度/调色板，统一经 png 变换展开为 straight alpha RGBA8）。
-fn decode_png_rgba(png: &[u8]) -> Result<ImageData, String> {
+fn decode_png_rgba(png: &[u8]) -> Result<ImageData, UiError> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
     // 调色板/低位深灰度展开、16-bit 降为 8-bit、tRNS 转 alpha
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut reader = decoder
+        .read_info()
+        .map_err(|e| UiError::image(ImageStage::Decode, e.to_string()))?;
     let size = reader
         .output_buffer_size()
-        .ok_or_else(|| t(Key::ErrPngOutputOverflow).to_string())?;
+        .ok_or_else(|| UiError::image(ImageStage::Decode, t(Key::ErrPngOutputOverflow)))?;
     let mut buf = vec![0; size];
-    let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    let info = reader
+        .next_frame(&mut buf)
+        .map_err(|e| UiError::image(ImageStage::Decode, e.to_string()))?;
     if info.bit_depth != png::BitDepth::Eight {
-        return Err(tf(Key::ErrPngBitDepth, &[&format!("{:?}", info.bit_depth)]));
+        return Err(UiError::image(
+            ImageStage::Decode,
+            tf(Key::ErrPngBitDepth, &[&format!("{:?}", info.bit_depth)]),
+        ));
     }
     buf.truncate(info.buffer_size());
     let n = info.width as usize * info.height as usize;
@@ -406,7 +424,9 @@ fn decode_png_rgba(png: &[u8]) -> Result<ImageData, String> {
             out
         }
         // EXPAND 后不应出现调色板类型
-        png::ColorType::Indexed => return Err(t(Key::ErrIndexedPng).into()),
+        png::ColorType::Indexed => {
+            return Err(UiError::image(ImageStage::Decode, t(Key::ErrIndexedPng)))
+        }
     };
     Ok(ImageData {
         pixels,
@@ -431,14 +451,16 @@ impl FsImages {
 }
 
 impl veil_ui::ImageLoader for FsImages {
-    fn load(&mut self, path: &Path) -> Result<ImageData, String> {
-        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    fn load(&mut self, path: &Path) -> Result<ImageData, UiError> {
+        let bytes =
+            std::fs::read(path).map_err(|e| UiError::image(ImageStage::Read, e.to_string()))?;
         // PNG 走既有 png 解码（调色板/灰度/16-bit 经 png 变换展开）；
         // 其余格式（JPEG/WebP/BMP/GIF/TIFF）经 WIC，系统缺编解码器时返回可读错误
         if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             decode_png_rgba(&bytes)
         } else {
             platform::decode_image(path)
+                .map_err(|e| UiError::image(ImageStage::Decode, e.to_string()))
         }
     }
 
@@ -446,8 +468,17 @@ impl veil_ui::ImageLoader for FsImages {
         self.remote.request(url);
     }
 
-    fn poll_remote(&mut self) -> Vec<(String, Result<ImageData, String>)> {
-        self.remote.poll()
+    fn poll_remote(&mut self) -> Vec<(String, Result<ImageData, UiError>)> {
+        self.remote
+            .poll()
+            .into_iter()
+            .map(|(url, res)| {
+                (
+                    url,
+                    res.map_err(|e| UiError::image(ImageStage::Remote, e.to_string())),
+                )
+            })
+            .collect()
     }
 }
 
@@ -462,18 +493,13 @@ struct FsAssets {
     next: u32,
 }
 impl veil_ui::AssetStore for FsAssets {
-    fn save_pasted_image(&mut self, doc: &Path, image: &ImageData) -> Result<String, String> {
+    fn save_pasted_image(&mut self, doc: &Path, image: &ImageData) -> Result<String, UiError> {
         let dir_name = asset_dir_name(doc);
         let dir = doc
             .parent()
             .unwrap_or_else(|| Path::new(""))
             .join(&dir_name);
-        std::fs::create_dir_all(&dir).map_err(|e| {
-            tf(
-                Key::ErrIoCreateDir,
-                &[&e.to_string(), &dir.display().to_string()],
-            )
-        })?;
+        std::fs::create_dir_all(&dir).map_err(|e| UiError::io_create_dir(&dir, e))?;
         let (name, n) = unique_asset_name(&dir, self.next);
         self.next = n;
         let png = encode_png_rgba(image)?;
@@ -482,12 +508,7 @@ impl veil_ui::AssetStore for FsAssets {
         let tmp = dir.join(format!(".{name}.tmp"));
         std::fs::write(&tmp, png)
             .and_then(|()| std::fs::rename(&tmp, &path))
-            .map_err(|e| {
-                tf(
-                    Key::ErrIoWriteFile,
-                    &[&e.to_string(), &path.display().to_string()],
-                )
-            })?;
+            .map_err(|e| UiError::io_write(&path, e))?;
         Ok(format!("{dir_name}/{name}"))
     }
 
@@ -632,16 +653,19 @@ fn unique_asset_name(dir: &Path, next: u32) -> (String, u32) {
 }
 
 /// RGBA8 → PNG 编码（粘贴资产写入；尺寸与像素长度先校验，不信任外部输入）。
-fn encode_png_rgba(image: &ImageData) -> Result<Vec<u8>, String> {
+fn encode_png_rgba(image: &ImageData) -> Result<Vec<u8>, UiError> {
     let expect = image.width as usize * image.height as usize * 4;
     if image.pixels.len() != expect {
-        return Err(tf(
-            Key::ErrBitmapSizeMismatch,
-            &[
-                &image.pixels.len().to_string(),
-                &image.width.to_string(),
-                &image.height.to_string(),
-            ],
+        return Err(UiError::image(
+            ImageStage::Encode,
+            tf(
+                Key::ErrBitmapSizeMismatch,
+                &[
+                    &image.pixels.len().to_string(),
+                    &image.width.to_string(),
+                    &image.height.to_string(),
+                ],
+            ),
         ));
     }
     let mut out = Vec::new();
@@ -649,9 +673,9 @@ fn encode_png_rgba(image: &ImageData) -> Result<Vec<u8>, String> {
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()
-        .map_err(|e| e.to_string())?
+        .map_err(|e| UiError::image(ImageStage::Encode, e.to_string()))?
         .write_image_data(&image.pixels)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| UiError::image(ImageStage::Encode, e.to_string()))?;
     Ok(out)
 }
 
@@ -668,10 +692,10 @@ fn remove_leftover_tmp(tmp: &Path) {
 /// （INSTANCE §9：Defender 受控文件夹拦截时给可读错误而非崩溃）。
 struct Fs;
 impl FileStore for Fs {
-    fn load(&mut self, path: &Path) -> Result<Vec<u8>, String> {
-        std::fs::read(path).map_err(|e| e.to_string())
+    fn load(&mut self, path: &Path) -> Result<Vec<u8>, UiError> {
+        std::fs::read(path).map_err(UiError::io_plain)
     }
-    fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), String> {
+    fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), UiError> {
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(".veil-tmp");
         let tmp = PathBuf::from(tmp);
@@ -680,17 +704,14 @@ impl FileStore for Fs {
         let result = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, path));
         if let Err(e) = result {
             remove_leftover_tmp(&tmp);
-            return Err(tf(
-                Key::ErrIoWriteFile,
-                &[&e.to_string(), &path.display().to_string()],
-            ));
+            return Err(UiError::io_write(path, e));
         }
         Ok(())
     }
-    fn list_files(&mut self, dir: &Path) -> Result<Vec<PathBuf>, String> {
+    fn list_files(&mut self, dir: &Path) -> Result<Vec<PathBuf>, UiError> {
         let mut out = Vec::new();
-        for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
+        for entry in std::fs::read_dir(dir).map_err(UiError::io_plain)? {
+            let entry = entry.map_err(UiError::io_plain)?;
             if entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
                 out.push(entry.path());
             }
@@ -1000,7 +1021,7 @@ mod tests {
         std::fs::create_dir_all(target.join("keep")).unwrap();
         let mut store = Fs;
         let err = store.save(&target, b"data").expect_err("rename 必然失败");
-        assert!(!err.is_empty(), "须返回可诊断错误");
+        assert!(!err.to_string().is_empty(), "须返回可诊断错误");
         assert!(
             !dir.join("a.md.veil-tmp").exists(),
             "rename 失败后不得残留临时文件"
@@ -1122,7 +1143,7 @@ mod tests {
         use veil_ui::{Exporter, MathRenderer};
         let mut no_math = NoMath;
         match no_math.render("x", false, 1.0, [0, 0, 0]) {
-            Err(e) => assert!(!e.is_empty(), "错误须含可归因提示"),
+            Err(e) => assert!(!e.to_string().is_empty(), "错误须含可归因提示"),
             Ok(_) => panic!("NoMath 必须 Err（公式降级源码）"),
         }
 

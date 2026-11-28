@@ -31,22 +31,26 @@ pub struct MermaidBitmap {
 /// 把 SVG 文本光栅化为 RGBA 位图。
 ///
 /// resvg 0.50 API：`resvg::render(&usvg::Tree, Transform, &mut PixmapMut)`
-pub fn svg_to_bitmap(svg_text: &str, dpi_scale: f32) -> Result<MermaidBitmap, String> {
+pub fn svg_to_bitmap(svg_text: &str, dpi_scale: f32) -> Result<MermaidBitmap, veil_ui::UiError> {
+    use veil_ui::MermaidStage;
+
     let scale = dpi_scale.clamp(2.0, 4.0);
 
     let mut opt = resvg::usvg::Options::default();
     opt.fontdb_mut().load_system_fonts();
 
-    let tree = resvg::usvg::Tree::from_str(svg_text, &opt)
-        .map_err(|e| format!("SVG parse failed: {e}"))?;
+    let tree = resvg::usvg::Tree::from_str(svg_text, &opt).map_err(|e| {
+        veil_ui::UiError::mermaid(MermaidStage::SvgParse, format!("SVG parse failed: {e}"))
+    })?;
 
     // usvg 0.50: Tree::size() 返回 SVG viewport 尺寸
     let orig = tree.size();
     let w = (orig.width() * scale).round().clamp(1.0, 4096.0) as u32;
     let h = (orig.height() * scale).round().clamp(1.0, 4096.0) as u32;
 
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)
-        .ok_or_else(|| format!("pixmap alloc failed: {w}x{h}"))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).ok_or_else(|| {
+        veil_ui::UiError::mermaid(MermaidStage::Size, format!("pixmap alloc failed: {w}x{h}"))
+    })?;
 
     // tiny-skia-path 0.12: Transform::from_scale(sx, sy)
     let transform = tiny_skia_path::Transform::from_scale(scale, scale);

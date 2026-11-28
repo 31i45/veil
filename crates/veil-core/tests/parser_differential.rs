@@ -1,7 +1,7 @@
 //! 双解析器差分 oracle（Task 5）。
 //!
-//! 编辑器使用自研增量语义树；HTML 导出/一致性门禁使用 pulldown-cmark。本测试不让两者
-//! 合流，只让差异可见、可测、可解释。
+//! 编辑器与 HTML 导出现在消费同一份 AST（`veil_core::html`）；本测试仍保留 pulldown-cmark
+//! 作为独立参照，只让结构差异可见、可测、可解释。
 //!
 //! 运行：
 //! ```powershell
@@ -30,7 +30,7 @@ use std::ops::Range as ByteRange;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-use common::{actual_blocks, canonical, export_body, pulldown_blocks, short, B};
+use common::{actual_blocks, canonical, export_body, export_body_gfm, pulldown_blocks, short, B};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use veil_core::{AdmonitionType, BlockKind, InlineKind, Range, Session};
 
@@ -319,7 +319,13 @@ fn kind_label(kind: &BlockKind) -> String {
 }
 
 /// 单文件四维差分。`expected` 为规范期望 HTML（真实文档为 None）。
-fn analyze_doc(label: &str, md: &str, expected: Option<&str>, details: &mut Vec<String>) -> Stats {
+fn analyze_doc(
+    label: &str,
+    md: &str,
+    expected: Option<&str>,
+    gfm: bool,
+    details: &mut Vec<String>,
+) -> Stats {
     let mut st = Stats {
         files: 1,
         ..Stats::default()
@@ -331,7 +337,13 @@ fn analyze_doc(label: &str, md: &str, expected: Option<&str>, details: &mut Vec<
         let eb = editor_diff_blocks(&s);
         let refs = ref_blocks(md);
         let render_diff = expected.is_some_and(|exp| {
-            let got = export_body(&s);
+            // GFM 语料必须用 GFM 档（删除线/裸链接等扩展），否则会把「档位差异」
+            // 误记为渲染回退。
+            let got = if gfm {
+                export_body_gfm(&s)
+            } else {
+                export_body(&s)
+            };
             canonical(&normalize_newlines(&got)) != canonical(&normalize_newlines(exp))
         });
         (s, vb, rb, eb, refs, render_diff)
@@ -472,8 +484,15 @@ fn run_corpus(
     details: &mut Vec<String>,
 ) -> Stats {
     let mut st = Stats::default();
+    let gfm = name == "gfm";
     for (label, md, expected) in docs {
-        let one = analyze_doc(&format!("{name}:{label}"), md, expected.as_deref(), details);
+        let one = analyze_doc(
+            &format!("{name}:{label}"),
+            md,
+            expected.as_deref(),
+            gfm,
+            details,
+        );
         st.merge(&one);
     }
     println!(

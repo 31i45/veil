@@ -6,6 +6,8 @@
 
 use std::path::Path;
 
+use crate::error::UiError;
+
 /// 已解码位图（straight alpha RGBA8，行主序，长度 = width × height × 4）。
 pub struct ImageData {
     pub pixels: Vec<u8>,
@@ -15,13 +17,13 @@ pub struct ImageData {
 
 /// 按本地绝对/相对路径加载图片（相对路径已由 shell 按文档目录解析）。
 pub trait ImageLoader {
-    fn load(&mut self, path: &Path) -> Result<ImageData, String>;
+    fn load(&mut self, path: &Path) -> Result<ImageData, UiError>;
 
     /// 远程图片异步请求（v1.4）：产品层实现。调用方保证同一 URL 在一个文档会话内只请求一次。
     fn request_remote(&mut self, _url: &str) {}
 
     /// 非阻塞取走已完成的远程图片结果：`(url, Ok(位图) | Err(可读原因))`；默认空。
-    fn poll_remote(&mut self) -> Vec<(String, Result<ImageData, String>)> {
+    fn poll_remote(&mut self) -> Vec<(String, Result<ImageData, UiError>)> {
         Vec::new()
     }
 }
@@ -50,7 +52,7 @@ impl AssetMigration {
 /// 返回值是插入 Markdown 用的相对 URL（正斜杠，如 `notes.assets/image-1.png`）。
 /// 草稿无路径时调用方不调用本方法；失败返回 Err → 粘贴不动文档并报错。
 pub trait AssetStore {
-    fn save_pasted_image(&mut self, doc: &Path, image: &ImageData) -> Result<String, String>;
+    fn save_pasted_image(&mut self, doc: &Path, image: &ImageData) -> Result<String, UiError>;
 
     /// 另存到其他目录时迁移文档引用的相对图片资产（DEF-T08-002）：保持相对 URL
     /// 不变，把 `old_doc` 所在目录可解析的源文件复制到 `new_doc` 所在目录的同一

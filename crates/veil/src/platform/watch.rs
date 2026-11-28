@@ -9,8 +9,7 @@ use std::sync::mpsc::{channel, Receiver};
 
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use veil_ui::i18n::{t, tf, Key};
-use veil_ui::{FileEvent, FileWatcher};
+use veil_ui::{FileEvent, FileWatcher, UiError, WatchError};
 
 pub struct NotifyWatcher {
     watcher: Option<RecommendedWatcher>,
@@ -46,24 +45,19 @@ impl Default for NotifyWatcher {
 }
 
 impl FileWatcher for NotifyWatcher {
-    fn watch(&mut self, path: &Path) -> Result<(), String> {
+    fn watch(&mut self, path: &Path) -> Result<(), UiError> {
         self.unwatch();
         let watcher = self
             .watcher
             .as_mut()
-            .ok_or_else(|| t(Key::ErrWatchInit).to_string())?;
+            .ok_or(UiError::Watch(WatchError::Init))?;
         let dir = match path.parent() {
             Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
             _ => PathBuf::from("."),
         };
         watcher
             .watch(&dir, RecursiveMode::NonRecursive)
-            .map_err(|e| {
-                tf(
-                    Key::ErrWatchPath,
-                    &[&e.to_string(), &dir.display().to_string()],
-                )
-            })?;
+            .map_err(|e| UiError::watch_path(&dir, e.to_string()))?;
         self.canonical = path.canonicalize().ok();
         self.target = Some(path.to_path_buf());
         Ok(())

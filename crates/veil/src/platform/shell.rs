@@ -7,8 +7,7 @@
 
 use std::ffi::c_void;
 
-use veil_ui::i18n::{tf, Key};
-use veil_ui::UrlOpener;
+use veil_ui::{LinkError, UiError, UrlOpener};
 
 use super::wide;
 
@@ -34,9 +33,11 @@ const SHELL_EXECUTE_MIN_SUCCESS: isize = 32;
 pub struct SystemUrlOpener;
 
 impl UrlOpener for SystemUrlOpener {
-    fn open_url(&mut self, url: &str) -> Result<(), String> {
+    fn open_url(&mut self, url: &str) -> Result<(), UiError> {
         if !veil_ui::url_is_openable(url) {
-            return Err(tf(Key::ErrShellProtocol, &[url]));
+            return Err(UiError::Link(LinkError::Protocol {
+                url: url.to_string(),
+            }));
         }
         let op = wide("open");
         let file = wide(url);
@@ -53,7 +54,7 @@ impl UrlOpener for SystemUrlOpener {
             )
         };
         if ret <= SHELL_EXECUTE_MIN_SUCCESS {
-            return Err(tf(Key::ErrShellExecute, &[&ret.to_string()]));
+            return Err(UiError::Link(LinkError::ShellExecute { code: ret }));
         }
         Ok(())
     }
@@ -73,7 +74,10 @@ mod tests {
             "a.md",
         ] {
             let err = o.open_url(bad).expect_err("白名单外必须拒绝");
-            assert!(err.contains("不支持的链接协议"), "错误信息可读: {err}");
+            assert!(
+                err.to_string().contains("不支持的链接协议"),
+                "错误信息可读: {err}"
+            );
         }
     }
 }

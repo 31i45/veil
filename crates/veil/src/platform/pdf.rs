@@ -17,7 +17,7 @@ use pdf_writer::{Filter, Name, Pdf, Rect, Ref, Str};
 
 use super::pdf_layout::{LinkAnnot, LinkTarget};
 
-use veil_ui::i18n::{t, tf, Key};
+use crate::error::PdfError;
 
 /// A4 默认尺寸（pt，72 pt / inch）。
 pub const A4_WIDTH: f32 = 595.28;
@@ -193,15 +193,14 @@ pub struct FontMetrics {
 
 impl FontMetrics {
     /// `chars` 应覆盖文档全部字符（含书签标题），未覆盖字符走回退宽度。
-    pub fn load(font_path: &Path, chars: impl IntoIterator<Item = char>) -> Result<Self, String> {
-        let bytes = std::fs::read(font_path).map_err(|e| {
-            tf(
-                Key::ErrFontRead,
-                &[&font_path.display().to_string(), &e.to_string()],
-            )
+    pub fn load(font_path: &Path, chars: impl IntoIterator<Item = char>) -> Result<Self, PdfError> {
+        let bytes = std::fs::read(font_path).map_err(|source| PdfError::FontRead {
+            path: font_path.to_path_buf(),
+            source,
         })?;
-        let face = ttf_parser::Face::parse(&bytes, 0)
-            .map_err(|e| tf(Key::ErrFontParse, &[&e.to_string()]))?;
+        let face = ttf_parser::Face::parse(&bytes, 0).map_err(|e| PdfError::FontParse {
+            detail: e.to_string(),
+        })?;
         let upem = face.units_per_em().max(1) as f32;
         let scale = 1000.0 / upem;
 
@@ -532,15 +531,14 @@ impl FontResource {
         font_path: &Path,
         required_chars: impl IntoIterator<Item = char>,
         no_subset: bool,
-    ) -> Result<Self, String> {
-        let font_bytes = std::fs::read(font_path).map_err(|e| {
-            tf(
-                Key::ErrFontRead,
-                &[&font_path.display().to_string(), &e.to_string()],
-            )
+    ) -> Result<Self, PdfError> {
+        let font_bytes = std::fs::read(font_path).map_err(|source| PdfError::FontRead {
+            path: font_path.to_path_buf(),
+            source,
         })?;
-        let face = ttf_parser::Face::parse(&font_bytes, 0)
-            .map_err(|e| tf(Key::ErrFontParse, &[&e.to_string()]))?;
+        let face = ttf_parser::Face::parse(&font_bytes, 0).map_err(|e| PdfError::FontParse {
+            detail: e.to_string(),
+        })?;
 
         let mut all_chars: BTreeSet<char> = BTreeSet::new();
         all_chars.insert(' ');
@@ -576,8 +574,9 @@ impl FontResource {
         let subset_bytes = if no_subset {
             font_bytes.clone()
         } else {
-            subsetter::subset(&font_bytes, 0, &remapper)
-                .map_err(|e| tf(Key::ErrFontSubset, &[&e.to_string()]))?
+            subsetter::subset(&font_bytes, 0, &remapper).map_err(|e| PdfError::FontSubset {
+                detail: e.to_string(),
+            })?
         };
 
         let max_cid = char_to_cid.values().copied().max().unwrap_or(0);
@@ -970,9 +969,9 @@ pub fn render_pages(
     outline: &[OutlineItem],
     links: &[LinkAnnot],
     font_path: &Path,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, PdfError> {
     if pages.is_empty() {
-        return Err(t(Key::PrintErrNoExportPages).into());
+        return Err(PdfError::NoExportPages);
     }
 
     let mut chars: Vec<char> = Vec::new();

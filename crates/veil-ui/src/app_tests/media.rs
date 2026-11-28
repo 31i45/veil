@@ -1280,7 +1280,7 @@ fn paste_image_asset_failure_keeps_document_unchanged() {
         None,
         None,
         Some(solid(2, 2)),
-        Err("磁盘只读".into()),
+        Err(UiError::stub("磁盘只读")),
     );
     f.app.paste_clipboard();
     assert_eq!(doc_text(&f.app), "ab");
@@ -1369,7 +1369,7 @@ fn remote_poll_failure_is_remembered_without_retry() {
     a.ensure_layouts_all();
     results
         .borrow_mut()
-        .push((REMOTE_URL.to_string(), Err("404".into())));
+        .push((REMOTE_URL.to_string(), Err(UiError::stub("404"))));
     a.poll_remote_images();
     assert!(a.cache.remote_failed.contains(REMOTE_URL));
     assert!(a.cache.remote_image(REMOTE_URL).is_none());
@@ -1589,7 +1589,7 @@ fn drop_image_asset_failure_keeps_document() {
         "ab",
         Some("dir/notes.md"),
         &[("pic.png", 2, 2)],
-        Err("磁盘只读".into()),
+        Err(UiError::stub("磁盘只读")),
     );
     f.app.drop_file(PathBuf::from("pic.png"));
     assert_eq!(doc_text(&f.app), "ab");
@@ -2015,7 +2015,7 @@ fn mermaid_offline_snapshot_save_failure_has_no_url_fallback() {
         &store,
         images,
         FakeAssets {
-            result: Err("只读目录".into()),
+            result: Err(UiError::stub("只读目录")),
             calls: calls.clone(),
         },
     );
@@ -2039,7 +2039,7 @@ fn mermaid_offline_render_failure_preserves_source_without_url_fallback() {
     let requests = images.requests.clone();
     let calls = Rc::new(RefCell::new(Vec::new()));
     let mermaid = RecordingMermaid::new();
-    *mermaid.blocking_result.borrow_mut() = Some(Err("本地渲染失败".into()));
+    *mermaid.blocking_result.borrow_mut() = Some(Err(UiError::stub("本地渲染失败")));
     let doc = "p\n\n```mermaid\ngraph TD\nA-->B\n```\n";
     let mut a = app_remote_assets(
         doc,
@@ -2167,7 +2167,7 @@ fn mermaid_preview_open_failure_keeps_source_and_shows_recovery_notice() {
         &store,
         Box::new(FakeUrl {
             calls: calls.clone(),
-            result: Err("模拟浏览器失败".into()),
+            result: Err(UiError::stub("模拟浏览器失败")),
         }),
     );
     let log = Rc::new(RefCell::new(Vec::new()));

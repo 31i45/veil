@@ -28,6 +28,8 @@
 use std::ffi::OsString;
 use std::io::Cursor;
 use std::path::PathBuf;
+
+use crate::error::{TextTarget, UiError};
 use std::str::FromStr;
 use std::sync::OnceLock;
 
@@ -1324,9 +1326,8 @@ pub fn ui_language_from_config_bytes(bytes: &[u8]) -> Option<&'static str> {
     parse_config(text).config.ui_language.code()
 }
 
-pub fn decode_config(bytes: &[u8]) -> Result<ConfigParse, String> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| crate::i18n::t(crate::i18n::Key::ErrConfigNotUtf8).to_string())?;
+pub fn decode_config(bytes: &[u8]) -> Result<ConfigParse, UiError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| UiError::not_utf8(TextTarget::Config))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     Ok(parse_config(text))
 }
@@ -1420,8 +1421,8 @@ pub fn config_path_of(
 /// 配置读写抽象（切片 17）：实现由产品层注入，`save` 须原子写并按需创建父目录。
 /// `load` 在文件不存在时返回 Err（正常状态：调用方静默使用默认配置）。
 pub trait ConfigStore {
-    fn load(&mut self) -> Result<String, String>;
-    fn save(&mut self, text: &str) -> Result<(), String>;
+    fn load(&mut self) -> Result<String, UiError>;
+    fn save(&mut self, text: &str) -> Result<(), UiError>;
 }
 
 /// 原生窗口句柄（v1 仅 Windows）：深色标题栏 / Mica 背景需要 HWND。
@@ -1475,10 +1476,10 @@ pub(crate) mod test_support {
     /// 无配置文件（load 恒 Err、save 静默成功）。
     pub struct NoConfig;
     impl ConfigStore for NoConfig {
-        fn load(&mut self) -> Result<String, String> {
-            Err("测试无配置文件".into())
+        fn load(&mut self) -> Result<String, UiError> {
+            Err(UiError::stub("测试无配置文件"))
         }
-        fn save(&mut self, _text: &str) -> Result<(), String> {
+        fn save(&mut self, _text: &str) -> Result<(), UiError> {
             Ok(())
         }
     }

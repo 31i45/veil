@@ -2,6 +2,11 @@
 //! 依赖边界是构建事实，直接读被守护 crate 的清单，比文档约定更早失效。
 //! 缓存失效入口的唯一性由 `app_tests::memo_hit_equals_forced_after_any_sequence`
 //! 等基线性质测试守护（派生缓存命中 == 强制重算）。
+//!
+//! 另含三项产品源码门禁（阶段二·分层类型化错误）：
+//! - 产品代码不得返回 `Result<_, String>`（测试模块与测试目录除外）；
+//! - 产品路径不得重新引入 `pulldown_cmark`（渲染只能经 `veil_core::html`）；
+//! - 产品依赖不得引入 `thiserror` / `anyhow`（手写枚举 + `Display`）。
 
 const CORE_MANIFEST: &str = include_str!("../../veil-core/Cargo.toml");
 
@@ -136,6 +141,183 @@ fn orchestration_layer_does_not_rasterize_svg_directly() {
             assert!(
                 !src.contains(needle),
                 "编排层 {name} 不得直连光栅化实现（出现 `{needle}`）：请经 MermaidRenderer trait 调用"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 产品源码守卫：类型化错误 / 单一渲染源 / 错误依赖
+// ---------------------------------------------------------------------------
+
+use std::path::{Path, PathBuf};
+
+/// 仓库根（`crates/veil-ui` 的上两级）。
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("crates/<crate> 上级应为仓库根")
+        .to_path_buf()
+}
+
+/// 全部产品源码（`crates/*/src/**/*.rs`，排除测试目录与 `*_tests.rs`）。
+fn product_sources() -> Vec<(PathBuf, String)> {
+    fn walk(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().and_then(|s| s.to_str()) == Some("rs") {
+                let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                if name.ends_with("_tests.rs") {
+                    continue;
+                }
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    out.push((path, text));
+                }
+            }
+        }
+    }
+    let crates = workspace_root().join("crates");
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&crates) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let src = entry.path().join("src");
+        if src.is_dir() {
+            walk(&src, &mut out);
+        }
+    }
+    out
+}
+
+/// 裁掉文件末尾的 `#[cfg(test)] mod tests { ... }` 段。
+/// 约定：文件内测试模块一律位于文件末尾（阶段二 SubTask 2.1）。
+fn product_part(src: &str) -> &str {
+    let mut offset = 0usize;
+    for line in src.split_inclusive('\n') {
+        if line.trim() == "#[cfg(test)]" {
+            let rest = &src[offset + line.len()..];
+            let next = rest
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with("//"));
+            if next.is_some_and(|l| l.starts_with("mod ") && l.ends_with('{')) {
+                return &src[..offset];
+            }
+        }
+        offset += line.len();
+    }
+    src
+}
+
+/// 统计错误类型为 `String` 的 `Result<_, String>`（支持多行泛型、嵌套尖括号）。
+/// 只认同名标识符：`HashMap<String, String>` 等不会被误计。
+fn string_error_results(src: &str) -> Vec<String> {
+    let bytes = src.as_bytes();
+    let mut hits = Vec::new();
+    let mut i = 0usize;
+    while let Some(found) = src[i..].find("Result") {
+        let start = i + found;
+        let after = start + "Result".len();
+        let ident_before =
+            start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_');
+        if ident_before {
+            i = after;
+            continue;
+        }
+        let mut j = after;
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j >= bytes.len() || bytes[j] != b'<' {
+            i = after;
+            continue;
+        }
+        let mut depth = 0i32;
+        let mut comma = None;
+        let mut k = j;
+        while k < bytes.len() {
+            match bytes[k] {
+                b'<' => depth += 1,
+                b'>' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                b',' if depth == 1 && comma.is_none() => comma = Some(k),
+                _ => {}
+            }
+            k += 1;
+        }
+        if let Some(c) = comma {
+            let err = src[c + 1..k].trim().trim_end_matches('>').trim();
+            let err = err.strip_prefix("&'static ").unwrap_or(err).trim();
+            if matches!(
+                err,
+                "String" | "std::string::String" | "alloc::string::String"
+            ) {
+                let line = src[..start].bytes().filter(|&b| b == b'\n').count() + 1;
+                hits.push(format!("line {line}: {}", src[start..k + 1].trim()));
+            }
+        }
+        i = k.max(after);
+    }
+    hits
+}
+
+#[test]
+fn product_sources_have_no_string_error_results() {
+    let mut failures = Vec::new();
+    for (path, text) in product_sources() {
+        let hits = string_error_results(product_part(&text));
+        if !hits.is_empty() {
+            let rel = path.strip_prefix(workspace_root()).unwrap_or(&path);
+            failures.push(format!("{}: {hits:?}", rel.display()));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "产品代码仍返回 Result<_, String>（应返回本层错误枚举）：{failures:#?}"
+    );
+}
+
+#[test]
+fn product_sources_do_not_reparse_with_pulldown() {
+    let mut failures = Vec::new();
+    for (path, text) in product_sources() {
+        if product_part(&text).contains("pulldown_cmark") {
+            let rel = path.strip_prefix(workspace_root()).unwrap_or(&path);
+            failures.push(rel.display().to_string());
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "产品代码重新引入 pulldown_cmark（Markdown 只能经 veil_core::html 渲染）：{failures:?}"
+    );
+}
+
+#[test]
+fn product_manifests_exclude_untyped_error_crates() {
+    for (name, manifest) in [
+        ("veil-core", include_str!("../../veil-core/Cargo.toml")),
+        ("veil-ui", include_str!("../../veil-ui/Cargo.toml")),
+        (
+            "veil-mermaid-offline",
+            include_str!("../../veil-mermaid-offline/Cargo.toml"),
+        ),
+        ("veil", include_str!("../../veil/Cargo.toml")),
+    ] {
+        for needle in ["thiserror", "anyhow"] {
+            assert!(
+                !manifest.contains(needle),
+                "{name}/Cargo.toml 不得引入 {needle}：错误类型手写 Display/Error，避免两套模型"
             );
         }
     }

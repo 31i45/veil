@@ -9,10 +9,12 @@ use std::path::Path;
 
 use veil_core::{BlockId, BlockKind, CalloutRegistry, Session};
 
+use crate::error::QaError;
+
 /// 导出 HTML 全文（与产品导出同源：`html_of_doc(base_dir)`）。
 /// `base_dir` 为 `Some` 时把该目录内的相对图片内嵌为 data URI。
 /// 返回 Err 仅表示公式字体不可用（此时无法构造导出所需字体）。
-pub fn html_of_doc(md: &str, base_dir: Option<&Path>) -> Result<String, String> {
+pub fn html_of_doc(md: &str, base_dir: Option<&Path>) -> Result<String, QaError> {
     html_with_session(md, base_dir, None)
 }
 
@@ -21,7 +23,7 @@ pub fn html_of_doc_with_callouts(
     md: &str,
     base_dir: Option<&Path>,
     callouts: &CalloutRegistry,
-) -> Result<String, String> {
+) -> Result<String, QaError> {
     html_with_session(md, base_dir, Some(callouts))
 }
 
@@ -29,9 +31,8 @@ fn html_with_session(
     md: &str,
     base_dir: Option<&Path>,
     callouts: Option<&CalloutRegistry>,
-) -> Result<String, String> {
-    let font =
-        latex_rust::MathFont::stix_two_math().map_err(|_| "STIX 公式字体不可用".to_string())?;
+) -> Result<String, QaError> {
+    let font = latex_rust::MathFont::stix_two_math().map_err(|_| QaError::FontUnavailable)?;
     let session = match callouts {
         Some(c) => Session::open_with_callouts(md, c),
         None => Session::open(md),
@@ -52,7 +53,7 @@ fn html_with_session(
 /// 同一条 `export::html_of_doc`。任何一块渲染失败都返回 Err——调用方据此判 FAIL，
 /// 而不是让 `mermaids=None` 静默降级成源码围栏。
 #[cfg(feature = "mermaid-offline")]
-pub fn html_of_doc_with_mermaid(md: &str, base_dir: Option<&Path>) -> Result<String, String> {
+pub fn html_of_doc_with_mermaid(md: &str, base_dir: Option<&Path>) -> Result<String, QaError> {
     html_with_mermaid_session(md, base_dir, None)
 }
 
@@ -63,7 +64,7 @@ pub fn html_of_doc_with_mermaid_and_callouts(
     md: &str,
     base_dir: Option<&Path>,
     callouts: &CalloutRegistry,
-) -> Result<String, String> {
+) -> Result<String, QaError> {
     html_with_mermaid_session(md, base_dir, Some(callouts))
 }
 
@@ -72,9 +73,8 @@ fn html_with_mermaid_session(
     md: &str,
     base_dir: Option<&Path>,
     callouts: Option<&CalloutRegistry>,
-) -> Result<String, String> {
-    let font =
-        latex_rust::MathFont::stix_two_math().map_err(|_| "STIX 公式字体不可用".to_string())?;
+) -> Result<String, QaError> {
+    let font = latex_rust::MathFont::stix_two_math().map_err(|_| QaError::FontUnavailable)?;
     let session = match callouts {
         Some(c) => Session::open_with_callouts(md, c),
         None => Session::open(md),
@@ -94,7 +94,7 @@ fn html_with_mermaid_session(
 /// QuickJS 首次初始化需解析约 3 MB JS，逐用例重建代价高；用 `OnceLock` 让整个
 /// 测试进程只初始化一次，后续用例复用同一工作线程/引擎。
 #[cfg(feature = "mermaid-offline")]
-fn render_mermaids(session: &Session) -> Result<HashMap<BlockId, veil_ui::MermaidImage>, String> {
+fn render_mermaids(session: &Session) -> Result<HashMap<BlockId, veil_ui::MermaidImage>, QaError> {
     use std::sync::{Mutex, OnceLock};
 
     use veil_ui::MermaidRenderer;
@@ -113,7 +113,7 @@ fn render_mermaids(session: &Session) -> Result<HashMap<BlockId, veil_ui::Mermai
     let mut renderer = RENDERER
         .get_or_init(|| Mutex::new(crate::platform::mermaid_offline::OfflineMermaid::new()))
         .lock()
-        .map_err(|_| "Mermaid 渲染器锁中毒".to_string())?;
+        .map_err(|_| QaError::MermaidLocked)?;
 
     let mut out = HashMap::new();
     for id in ids {
@@ -122,7 +122,9 @@ fn render_mermaids(session: &Session) -> Result<HashMap<BlockId, veil_ui::Mermai
             .fenced_code_source(id)
             .map(|(_, body)| body)
             .unwrap_or_default();
-        let image = renderer.render_blocking(format!("case-{}", id.0), source, false)?;
+        let image = renderer
+            .render_blocking(format!("case-{}", id.0), source, false)
+            .map_err(QaError::Mermaid)?;
         out.insert(id, image);
     }
     Ok(out)
@@ -142,7 +144,7 @@ pub fn pdf_available() -> bool {
 
 /// 走现有 PDF 导出链路：FontMetrics → layout_document → render_pages。
 /// 与打印/导出共用同一版面函数；不含图片解码（媒体接缝传 None，降级为源码/占位）。
-pub fn pdf_of_doc(md: &str) -> Result<PdfOutcome, String> {
+pub fn pdf_of_doc(md: &str) -> Result<PdfOutcome, QaError> {
     pdf_with_session(md, Session::open(md))
 }
 
@@ -150,16 +152,16 @@ pub fn pdf_of_doc(md: &str) -> Result<PdfOutcome, String> {
 pub fn pdf_of_doc_with_callouts(
     md: &str,
     callouts: &CalloutRegistry,
-) -> Result<PdfOutcome, String> {
+) -> Result<PdfOutcome, QaError> {
     pdf_with_session(md, Session::open_with_callouts(md, callouts))
 }
 
-fn pdf_with_session(md: &str, session: Session) -> Result<PdfOutcome, String> {
+fn pdf_with_session(md: &str, session: Session) -> Result<PdfOutcome, QaError> {
     use crate::platform::pdf::{find_cjk_font, render_pages, DrawOp, FontMetrics};
     use crate::platform::pdf_layout::{layout_document, LayoutOpts, PageGeom};
 
-    let font_path = find_cjk_font().ok_or_else(|| "未找到 CJK 字体".to_string())?;
-    let metrics = FontMetrics::load(Path::new(font_path), md.chars())?;
+    let font_path = find_cjk_font().ok_or(QaError::NoCjkFont)?;
+    let metrics = FontMetrics::load(Path::new(font_path), md.chars()).map_err(QaError::Pdf)?;
     let layout = layout_document(
         &session,
         &metrics,
@@ -174,7 +176,8 @@ fn pdf_with_session(md: &str, session: Session) -> Result<PdfOutcome, String> {
         &layout.outline,
         &layout.links,
         Path::new(font_path),
-    )?;
+    )
+    .map_err(QaError::Pdf)?;
     let mut text = String::new();
     for page in &layout.pages {
         for op in page {

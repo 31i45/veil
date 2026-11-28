@@ -1469,7 +1469,7 @@ impl App {
                         }
                         self.ui_state.chrome.notify_error(tf(
                             I18nKey::NoticeMermaidRenderFailed,
-                            &[&clip_error(&e)],
+                            &[&clip_error(&e.to_string())],
                         ));
                         self.request_redraw();
                     }

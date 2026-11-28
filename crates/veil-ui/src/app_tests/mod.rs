@@ -8,6 +8,7 @@ use crate::document::block_index::{gap_after, gap_before, gap_between, BlockGeom
 use crate::document::recovery;
 use crate::document::ExternalState;
 use crate::editor::Intent;
+use crate::error::{MermaidStage, UiError};
 use crate::geometry::{ScreenRect, BASE_LINE_HEIGHT, MARGIN, PARA_GAP};
 use crate::i18n::{t, Key as I18nKey};
 use crate::image::{AssetMigration, AssetStore, ImageData, ImageLoader};
@@ -53,7 +54,7 @@ impl Clipboard for NoClip {
 /// 默认 URL 打开端口：成功且无副作用（既有测试不关心「打开链接」）。
 struct NoUrl;
 impl UrlOpener for NoUrl {
-    fn open_url(&mut self, _url: &str) -> Result<(), String> {
+    fn open_url(&mut self, _url: &str) -> Result<(), UiError> {
         Ok(())
     }
 }
@@ -91,11 +92,11 @@ impl WindowEffects for RecordingEffects {
 #[derive(Clone)]
 struct FakeUrl {
     calls: Rc<RefCell<Vec<String>>>,
-    result: Result<(), String>,
+    result: Result<(), UiError>,
 }
 
 impl UrlOpener for FakeUrl {
-    fn open_url(&mut self, url: &str) -> Result<(), String> {
+    fn open_url(&mut self, url: &str) -> Result<(), UiError> {
         self.calls.borrow_mut().push(url.to_string());
         self.result.clone()
     }
@@ -114,25 +115,25 @@ struct FakeRecovery {
 }
 
 impl RecoveryStore for FakeRecovery {
-    fn load(&mut self) -> Result<Vec<u8>, String> {
+    fn load(&mut self) -> Result<Vec<u8>, UiError> {
         self.calls.borrow_mut().push("load".into());
         self.slot
             .borrow()
             .clone()
-            .ok_or_else(|| "无恢复文件".into())
+            .ok_or_else(|| UiError::stub("无恢复文件"))
     }
-    fn save(&mut self, data: &[u8]) -> Result<(), String> {
+    fn save(&mut self, data: &[u8]) -> Result<(), UiError> {
         self.calls.borrow_mut().push("save".into());
         if self.fail_save.get() {
-            return Err("模拟恢复写入失败".into());
+            return Err(UiError::stub("模拟恢复写入失败"));
         }
         *self.slot.borrow_mut() = Some(data.to_vec());
         Ok(())
     }
-    fn clear(&mut self) -> Result<(), String> {
+    fn clear(&mut self) -> Result<(), UiError> {
         self.calls.borrow_mut().push("clear".into());
         if self.fail_clear.get() {
-            return Err("模拟恢复清理失败".into());
+            return Err(UiError::stub("模拟恢复清理失败"));
         }
         *self.slot.borrow_mut() = None;
         Ok(())
@@ -146,13 +147,13 @@ struct FakeSession {
 }
 
 impl SessionStore for FakeSession {
-    fn load(&mut self) -> Result<String, String> {
+    fn load(&mut self) -> Result<String, UiError> {
         self.text
             .borrow()
             .clone()
-            .ok_or_else(|| "无会话文件".into())
+            .ok_or_else(|| UiError::stub("无会话文件"))
     }
-    fn save(&mut self, text: &str) -> Result<(), String> {
+    fn save(&mut self, text: &str) -> Result<(), UiError> {
         *self.text.borrow_mut() = Some(text.to_string());
         Ok(())
     }
@@ -202,9 +203,9 @@ impl FakeSnapshot {
 }
 
 impl SnapshotStore for FakeSnapshot {
-    fn save_snapshot(&mut self, key: u64, text: &str) -> Result<SnapshotMeta, String> {
+    fn save_snapshot(&mut self, key: u64, text: &str) -> Result<SnapshotMeta, UiError> {
         if self.fail_save.get() {
-            return Err("模拟版本历史写入失败".into());
+            return Err(UiError::stub("模拟版本历史写入失败"));
         }
         let hash = content_hash(text.as_bytes());
         if let Some((_, m, _)) = self
@@ -232,9 +233,9 @@ impl SnapshotStore for FakeSnapshot {
         Ok(meta)
     }
 
-    fn list_snapshots(&mut self, key: u64) -> Result<Vec<SnapshotMeta>, String> {
+    fn list_snapshots(&mut self, key: u64) -> Result<Vec<SnapshotMeta>, UiError> {
         if self.fail_list.get() {
-            return Err("模拟读取失败".into());
+            return Err(UiError::stub("模拟读取失败"));
         }
         let mut v: Vec<SnapshotMeta> = self
             .slots
@@ -247,29 +248,29 @@ impl SnapshotStore for FakeSnapshot {
         Ok(v)
     }
 
-    fn read_snapshot(&mut self, key: u64, ts: u64) -> Result<String, String> {
+    fn read_snapshot(&mut self, key: u64, ts: u64) -> Result<String, UiError> {
         self.slots
             .borrow()
             .iter()
             .find(|(k, m, _)| *k == key && m.ts_ms == ts)
             .map(|(_, _, t)| t.clone())
-            .ok_or_else(|| "快照不存在".into())
+            .ok_or_else(|| UiError::stub("快照不存在"))
     }
 
-    fn delete_snapshot(&mut self, key: u64, ts: u64) -> Result<(), String> {
+    fn delete_snapshot(&mut self, key: u64, ts: u64) -> Result<(), UiError> {
         self.slots
             .borrow_mut()
             .retain(|(k, m, _)| !(*k == key && m.ts_ms == ts));
         Ok(())
     }
 
-    fn clear_snapshots(&mut self, key: u64) -> Result<usize, String> {
+    fn clear_snapshots(&mut self, key: u64) -> Result<usize, UiError> {
         let before = self.slots.borrow().len();
         self.slots.borrow_mut().retain(|(k, _, _)| *k != key);
         Ok(before - self.slots.borrow().len())
     }
 
-    fn prune(&mut self, key: u64, keep_newest: usize) -> Result<usize, String> {
+    fn prune(&mut self, key: u64, keep_newest: usize) -> Result<usize, UiError> {
         let list = self.list_snapshots(key)?;
         let mut removed = 0;
         for m in list.into_iter().skip(keep_newest) {
@@ -279,9 +280,9 @@ impl SnapshotStore for FakeSnapshot {
         Ok(removed)
     }
 
-    fn migrate_key(&mut self, from: u64, to: u64) -> Result<usize, String> {
+    fn migrate_key(&mut self, from: u64, to: u64) -> Result<usize, UiError> {
         if self.fail_migrate.get() {
-            return Err("模拟历史迁移失败".into());
+            return Err(UiError::stub("模拟历史迁移失败"));
         }
         let moved: Vec<_> = self
             .slots
@@ -312,8 +313,8 @@ impl SnapshotStore for FakeSnapshot {
 /// 不加载任何图片（既有测试的默认注入）：所有图片降级 alt 文本。
 struct NoImages;
 impl ImageLoader for NoImages {
-    fn load(&mut self, _path: &Path) -> Result<ImageData, String> {
-        Err("测试未注入图片".into())
+    fn load(&mut self, _path: &Path) -> Result<ImageData, UiError> {
+        Err(UiError::stub("测试未注入图片"))
     }
 }
 
@@ -327,7 +328,7 @@ struct FakeImages {
 }
 
 impl ImageLoader for FakeImages {
-    fn load(&mut self, path: &Path) -> Result<ImageData, String> {
+    fn load(&mut self, path: &Path) -> Result<ImageData, UiError> {
         self.calls.borrow_mut().push(path.to_path_buf());
         match self.files.borrow().get(path) {
             Some(&(w, h)) => Ok(ImageData {
@@ -335,7 +336,7 @@ impl ImageLoader for FakeImages {
                 width: w,
                 height: h,
             }),
-            None => Err("文件不存在".into()),
+            None => Err(UiError::stub("文件不存在")),
         }
     }
 }
@@ -343,8 +344,8 @@ impl ImageLoader for FakeImages {
 /// 不落盘任何图片（既有测试的默认注入）：图片粘贴走 Err，文档不变。
 struct NoAssets;
 impl AssetStore for NoAssets {
-    fn save_pasted_image(&mut self, _doc: &Path, _image: &ImageData) -> Result<String, String> {
-        Err("测试未注入资产存储".into())
+    fn save_pasted_image(&mut self, _doc: &Path, _image: &ImageData) -> Result<String, UiError> {
+        Err(UiError::stub("测试未注入资产存储"))
     }
 }
 
@@ -366,7 +367,7 @@ impl FileDialog for NoDialogs {
 /// 不监听文件（既有测试的默认注入）：poll 恒空，watch 恒成功。
 struct NoWatcher;
 impl FileWatcher for NoWatcher {
-    fn watch(&mut self, _path: &Path) -> Result<(), String> {
+    fn watch(&mut self, _path: &Path) -> Result<(), UiError> {
         Ok(())
     }
     fn unwatch(&mut self) {}
@@ -384,12 +385,12 @@ struct FakeWatch {
 }
 
 impl FileWatcher for FakeWatch {
-    fn watch(&mut self, path: &Path) -> Result<(), String> {
+    fn watch(&mut self, path: &Path) -> Result<(), UiError> {
         self.calls
             .borrow_mut()
             .push(format!("watch:{}", path.display()));
         if self.fail {
-            Err("模拟监听失败".into())
+            Err(UiError::stub("模拟监听失败"))
         } else {
             Ok(())
         }
@@ -434,12 +435,12 @@ impl FileDialog for FakeDialogs {
 
 /// 粘贴图片资产 mock：记录调用与图片尺寸，返回固定相对路径（或注入失败）。
 struct FakeAssets {
-    result: Result<String, String>,
+    result: Result<String, UiError>,
     calls: Rc<RefCell<Vec<(PathBuf, u32, u32)>>>,
 }
 
 impl AssetStore for FakeAssets {
-    fn save_pasted_image(&mut self, doc: &Path, image: &ImageData) -> Result<String, String> {
+    fn save_pasted_image(&mut self, doc: &Path, image: &ImageData) -> Result<String, UiError> {
         self.calls
             .borrow_mut()
             .push((doc.to_path_buf(), image.width, image.height));
@@ -457,8 +458,8 @@ struct FakeMigrateAssets {
 }
 
 impl AssetStore for FakeMigrateAssets {
-    fn save_pasted_image(&mut self, _doc: &Path, _image: &ImageData) -> Result<String, String> {
-        Err("测试未注入粘贴资产".into())
+    fn save_pasted_image(&mut self, _doc: &Path, _image: &ImageData) -> Result<String, UiError> {
+        Err(UiError::stub("测试未注入粘贴资产"))
     }
     fn migrate_relative_assets(
         &mut self,
@@ -596,10 +597,10 @@ impl MathRenderer for FakeMath {
         display: bool,
         _scale: f32,
         _color: [u8; 3],
-    ) -> Result<MathImage, String> {
+    ) -> Result<MathImage, UiError> {
         self.calls.borrow_mut().push((tex.to_string(), display));
         if self.fail {
-            return Err("模拟渲染失败".into());
+            return Err(UiError::stub("模拟渲染失败"));
         }
         if display {
             Ok(MathImage {
@@ -624,7 +625,7 @@ impl MathRenderer for FakeMath {
 struct NoopMermaid;
 impl MermaidRenderer for NoopMermaid {
     fn request(&mut self, _label: String, _source: String, _dark: bool) {}
-    fn poll(&mut self) -> Vec<(String, Result<MermaidImage, String>)> {
+    fn poll(&mut self) -> Vec<(String, Result<MermaidImage, UiError>)> {
         Vec::new()
     }
     fn set_dpi_scale(&mut self, _scale: f32) {}
@@ -635,9 +636,9 @@ impl MermaidRenderer for NoopMermaid {
 ///
 /// 所有内部状态都用 Rc/Cell 包起来，derive Clone 后与 Box<dyn MermaidRenderer> 共享
 /// poll() 结果队列（key + 位图/错误）。
-type MermaidPollQueue = Rc<RefCell<Vec<(String, Result<MermaidImage, String>)>>>;
+type MermaidPollQueue = Rc<RefCell<Vec<(String, Result<MermaidImage, UiError>)>>>;
 /// render_blocking() 预设结果槽。
-type MermaidBlockingSlot = Rc<RefCell<Option<Result<MermaidImage, String>>>>;
+type MermaidBlockingSlot = Rc<RefCell<Option<Result<MermaidImage, UiError>>>>;
 /// request() 收到的 Mermaid 源码日志。
 type MermaidSourceLog = Rc<RefCell<Vec<String>>>;
 
@@ -669,7 +670,7 @@ impl RecordingMermaid {
     fn push_err(&self, url: String, msg: &str) {
         self.poll_queue
             .borrow_mut()
-            .push((url, Err(msg.to_string())));
+            .push((url, Err(UiError::mermaid(MermaidStage::Source, msg))));
     }
     fn request_count(&self) -> usize {
         self.requests.borrow().len()
@@ -695,7 +696,7 @@ impl MermaidRenderer for RecordingMermaid {
         self.requests.borrow_mut().push(label);
         self.sources.borrow_mut().push(source);
     }
-    fn poll(&mut self) -> Vec<(String, Result<MermaidImage, String>)> {
+    fn poll(&mut self) -> Vec<(String, Result<MermaidImage, UiError>)> {
         std::mem::take(&mut *self.poll_queue.borrow_mut())
     }
     fn set_dpi_scale(&mut self, _scale: f32) {}
@@ -704,12 +705,14 @@ impl MermaidRenderer for RecordingMermaid {
         _label: String,
         _source: String,
         _dark: bool,
-    ) -> Result<MermaidImage, String> {
+    ) -> Result<MermaidImage, UiError> {
         self.blocking_calls.set(self.blocking_calls.get() + 1);
-        self.blocking_result
-            .borrow()
-            .clone()
-            .unwrap_or_else(|| Err("blocking render unsupported".into()))
+        self.blocking_result.borrow().clone().unwrap_or_else(|| {
+            Err(UiError::mermaid(
+                MermaidStage::Unsupported,
+                "blocking render unsupported",
+            ))
+        })
     }
 }
 
@@ -760,8 +763,8 @@ impl Exporter for NoExport {
         _p: Option<&Path>,
         _t: Option<&Path>,
         _mermaids: Option<&std::collections::HashMap<veil_core::BlockId, MermaidImage>>,
-    ) -> Result<PathBuf, String> {
-        Err("未注入导出器".into())
+    ) -> Result<PathBuf, UiError> {
+        Err(UiError::stub("未注入导出器"))
     }
 }
 
@@ -912,7 +915,7 @@ fn app_paste_image(
     plain: Option<&str>,
     html: Option<&str>,
     image: Option<ImageData>,
-    result: Result<String, String>,
+    result: Result<String, UiError>,
 ) -> PasteFixture {
     let calls = Rc::new(RefCell::new(Vec::new()));
     let doc = Doc {
@@ -957,7 +960,7 @@ fn app_paste_image(
 }
 
 /// 远程图片 mock 的结果队列句柄：(url, 加载结果)。
-type RemoteResults = Rc<RefCell<Vec<(String, Result<ImageData, String>)>>>;
+type RemoteResults = Rc<RefCell<Vec<(String, Result<ImageData, UiError>)>>>;
 
 /// 远程图片 mock：记录请求 URL，`poll_remote` 返回测试预置的结果队列。
 #[derive(Clone, Default)]
@@ -967,13 +970,13 @@ struct RemoteImages {
 }
 
 impl ImageLoader for RemoteImages {
-    fn load(&mut self, _path: &Path) -> Result<ImageData, String> {
-        Err("测试未注入本地图片".into())
+    fn load(&mut self, _path: &Path) -> Result<ImageData, UiError> {
+        Err(UiError::stub("测试未注入本地图片"))
     }
     fn request_remote(&mut self, url: &str) {
         self.requests.borrow_mut().push(url.to_string());
     }
-    fn poll_remote(&mut self) -> Vec<(String, Result<ImageData, String>)> {
+    fn poll_remote(&mut self) -> Vec<(String, Result<ImageData, UiError>)> {
         std::mem::take(&mut *self.results.borrow_mut())
     }
 }
@@ -1028,7 +1031,7 @@ fn app_drop(
     text: &str,
     path: Option<&str>,
     files: &[(&str, u32, u32)],
-    assets: Result<String, String>,
+    assets: Result<String, UiError>,
 ) -> DropFixture {
     let images = Rc::new(RefCell::new(Vec::new()));
     let asset_calls = Rc::new(RefCell::new(Vec::new()));
@@ -1155,25 +1158,25 @@ pub(crate) struct MemStore {
 }
 
 impl FileStore for MemStore {
-    fn load(&mut self, path: &Path) -> Result<Vec<u8>, String> {
+    fn load(&mut self, path: &Path) -> Result<Vec<u8>, UiError> {
         self.files
             .borrow()
             .get(path)
             .cloned()
-            .ok_or_else(|| "文件不存在".to_string())
+            .ok_or_else(|| UiError::stub("文件不存在"))
     }
-    fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), String> {
+    fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), UiError> {
         if self.fail_save || self.fail_paths.borrow().contains(&path.to_path_buf()) {
-            return Err("模拟写失败".to_string());
+            return Err(UiError::stub("模拟写失败"));
         }
         self.files
             .borrow_mut()
             .insert(path.to_path_buf(), data.to_vec());
         Ok(())
     }
-    fn list_files(&mut self, dir: &Path) -> Result<Vec<PathBuf>, String> {
+    fn list_files(&mut self, dir: &Path) -> Result<Vec<PathBuf>, UiError> {
         if self.fail_list {
-            return Err("模拟目录读取失败".to_string());
+            return Err(UiError::stub("模拟目录读取失败"));
         }
         // 内存实现：目录内容即已登记文件的父目录匹配（打开时必然可 load）
         Ok(self
@@ -1405,7 +1408,7 @@ impl Exporter for FakeExport {
         source_path: Option<&Path>,
         target: Option<&Path>,
         _mermaids: Option<&std::collections::HashMap<veil_core::BlockId, MermaidImage>>,
-    ) -> Result<PathBuf, String> {
+    ) -> Result<PathBuf, UiError> {
         self.calls.borrow_mut().push((
             session.serialize(),
             source_path.map(Path::to_path_buf),
@@ -1413,7 +1416,7 @@ impl Exporter for FakeExport {
             target.map(Path::to_path_buf),
         ));
         if self.fail {
-            Err("模拟导出失败".into())
+            Err(UiError::stub("模拟导出失败"))
         } else {
             Ok(target
                 .map(Path::to_path_buf)
@@ -1726,13 +1729,13 @@ struct MemConfig {
 }
 
 impl ConfigStore for MemConfig {
-    fn load(&mut self) -> Result<String, String> {
+    fn load(&mut self) -> Result<String, UiError> {
         self.text
             .borrow()
             .clone()
-            .ok_or_else(|| "无配置文件".into())
+            .ok_or_else(|| UiError::stub("无配置文件"))
     }
-    fn save(&mut self, text: &str) -> Result<(), String> {
+    fn save(&mut self, text: &str) -> Result<(), UiError> {
         *self.text.borrow_mut() = Some(text.to_string());
         self.saves.borrow_mut().push(text.to_string());
         Ok(())
@@ -1742,11 +1745,11 @@ impl ConfigStore for MemConfig {
 /// 保存恒失败的配置。
 struct FailSaveConfig;
 impl ConfigStore for FailSaveConfig {
-    fn load(&mut self) -> Result<String, String> {
-        Err("无配置文件".into())
+    fn load(&mut self) -> Result<String, UiError> {
+        Err(UiError::stub("无配置文件"))
     }
-    fn save(&mut self, _text: &str) -> Result<(), String> {
-        Err("磁盘只读".into())
+    fn save(&mut self, _text: &str) -> Result<(), UiError> {
+        Err(UiError::stub("磁盘只读"))
     }
 }
 
@@ -2197,7 +2200,7 @@ fn link_point(a: &mut App) -> (f32, f32) {
     )
 }
 
-fn link_app(text: &str, calls: &Rc<RefCell<Vec<String>>>, result: Result<(), String>) -> App {
+fn link_app(text: &str, calls: &Rc<RefCell<Vec<String>>>, result: Result<(), UiError>) -> App {
     app_with(
         text,
         None,
@@ -2438,7 +2441,7 @@ impl MathRenderer for TallMath {
         _display: bool,
         _scale: f32,
         _color: [u8; 3],
-    ) -> Result<MathImage, String> {
+    ) -> Result<MathImage, UiError> {
         Ok(MathImage {
             pixels: [255, 0, 0, 255].repeat(100 * 2000),
             width: 100,

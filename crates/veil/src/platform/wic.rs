@@ -12,8 +12,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
 
-use veil_ui::i18n::{t, tf, Key};
 use veil_ui::ImageData;
+
+use crate::error::{ImageError, WicOp};
 
 /// COM GUID（16 字节，repr(C) 与 Windows ABI 一致）。
 #[repr(C)]
@@ -104,11 +105,11 @@ unsafe fn method<T: Copy>(obj: *mut c_void, index: usize) -> T {
     std::mem::transmute_copy(&*vt.add(index))
 }
 
-fn hresult(hr: i32, what: &str) -> Result<(), String> {
+fn hresult(hr: i32, op: WicOp) -> Result<(), ImageError> {
     if hr >= 0 {
         Ok(())
     } else {
-        Err(tf(Key::ErrHresult, &[what, &format!("{:08X}", hr as u32)]))
+        Err(ImageError::hresult(op, hr))
     }
 }
 
@@ -126,17 +127,14 @@ impl Drop for ComGuard {
 }
 
 /// 按路径解码任意 WIC 支持的图片格式为 RGBA8。
-pub fn decode_image(path: &Path) -> Result<ImageData, String> {
+pub fn decode_image(path: &Path) -> Result<ImageData, ImageError> {
     unsafe { decode_impl(path) }
 }
 
-unsafe fn decode_impl(path: &Path) -> Result<ImageData, String> {
+unsafe fn decode_impl(path: &Path) -> Result<ImageData, ImageError> {
     let hr = CoInitializeEx(ptr::null_mut(), COINIT_APARTMENTTHREADED);
     if hr < 0 && hr != RPC_E_CHANGED_MODE {
-        return Err(tf(
-            Key::ErrHresult,
-            &[t(Key::WicComInit), &format!("{:08X}", hr as u32)],
-        ));
+        return Err(ImageError::hresult(WicOp::ComInit, hr));
     }
     // S_OK/S_FALSE 都需配对 CoUninitialize；RPC_E_CHANGED_MODE 说明线程已在
     // 其它套间（winit 的 OLE 拖放），本次未初始化、不得反初始化
@@ -153,10 +151,10 @@ unsafe fn decode_impl(path: &Path) -> Result<ImageData, String> {
             &IID_IWIC_IMAGING_FACTORY,
             factory.out(),
         ),
-        t(Key::WicCreateFactory),
+        WicOp::CreateFactory,
     )?;
     if factory.0.is_null() {
-        return Err(t(Key::WicFactoryNull).into());
+        return Err(ImageError::FactoryNull);
     }
 
     // IWICImagingFactory::CreateDecoderFromFilename（vtable 3）
@@ -184,10 +182,10 @@ unsafe fn decode_impl(path: &Path) -> Result<ImageData, String> {
             WIC_DECODE_METADATA_CACHE_ON_DEMAND,
             decoder.out(),
         ),
-        t(Key::WicOpenDecoder),
+        WicOp::OpenDecoder,
     )?;
     if decoder.0.is_null() {
-        return Err(t(Key::WicDecoderNull).into());
+        return Err(ImageError::DecoderNull);
     }
 
     // IWICBitmapDecoder::GetFrame（vtable 13：QueryCapability/Initialize/GetContainerFormat/
@@ -196,9 +194,9 @@ unsafe fn decode_impl(path: &Path) -> Result<ImageData, String> {
     let mut frame = Com::empty();
     type GetFrameFn = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32;
     let get_frame: GetFrameFn = method(decoder.0, 13);
-    hresult(get_frame(decoder.0, 0, frame.out()), t(Key::WicReadFrame))?;
+    hresult(get_frame(decoder.0, 0, frame.out()), WicOp::ReadFrame)?;
     if frame.0.is_null() {
-        return Err(t(Key::WicFrameNull).into());
+        return Err(ImageError::FrameNull);
     }
 
     // IWICImagingFactory::CreateFormatConverter（vtable 10）
@@ -207,10 +205,10 @@ unsafe fn decode_impl(path: &Path) -> Result<ImageData, String> {
     let create_conv: CreateConverterFn = method(factory.0, 10);
     hresult(
         create_conv(factory.0, converter.out()),
-        t(Key::WicCreateConverter),
+        WicOp::CreateConverter,
     )?;
     if converter.0.is_null() {
-        return Err(t(Key::WicConverterNull).into());
+        return Err(ImageError::ConverterNull);
     }
 
     // IWICFormatConverter::Initialize（vtable 8：IWICBitmapSource 5 项之后）
@@ -234,23 +232,26 @@ unsafe fn decode_impl(path: &Path) -> Result<ImageData, String> {
             0.0,
             WIC_PALETTE_CUSTOM,
         ),
-        t(Key::WicConvertPixels),
+        WicOp::ConvertPixels,
     )?;
 
     // IWICBitmapSource::GetSize（vtable 3）
     let (mut w, mut h) = (0u32, 0u32);
     type GetSizeFn = unsafe extern "system" fn(*mut c_void, *mut u32, *mut u32) -> i32;
     let get_size: GetSizeFn = method(converter.0, 3);
-    hresult(get_size(converter.0, &mut w, &mut h), t(Key::WicReadSize))?;
+    hresult(get_size(converter.0, &mut w, &mut h), WicOp::ReadSize)?;
     let pixels = w as u64 * h as u64;
     if w == 0 || h == 0 {
-        return Err(tf(
-            Key::ErrImageSizeInvalid,
-            &[&w.to_string(), &h.to_string()],
-        ));
+        return Err(ImageError::SizeInvalid {
+            width: w,
+            height: h,
+        });
     }
     if pixels > MAX_PIXELS {
-        return Err(tf(Key::ErrImageTooLarge, &[&w.to_string(), &h.to_string()]));
+        return Err(ImageError::TooLarge {
+            width: w,
+            height: h,
+        });
     }
 
     // IWICBitmapSource::CopyPixels（vtable 7）：null 矩形 = 整张图
@@ -266,7 +267,7 @@ unsafe fn decode_impl(path: &Path) -> Result<ImageData, String> {
             buf.len() as u32,
             buf.as_mut_ptr(),
         ),
-        t(Key::WicReadPixels),
+        WicOp::ReadPixels,
     )?;
 
     Ok(ImageData {
@@ -310,8 +311,11 @@ mod tests {
         let Err(err) = decode_image(&path) else {
             panic!("垃圾字节必须解码失败");
         };
-        assert!(err.contains("打开图片解码器"), "错误须归因到解码器: {err}");
-        assert!(err.contains("HRESULT"), "须保留系统诊断: {err}");
+        assert!(
+            err.to_string().contains("打开图片解码器"),
+            "错误须归因到解码器: {err}"
+        );
+        assert!(err.to_string().contains("HRESULT"), "须保留系统诊断: {err}");
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -322,8 +326,11 @@ mod tests {
         let Err(err) = decode_image(&path) else {
             panic!("空文件必须解码失败");
         };
-        assert!(err.contains("打开图片解码器"), "错误须归因到解码器: {err}");
-        assert!(err.contains("HRESULT"), "须保留系统诊断: {err}");
+        assert!(
+            err.to_string().contains("打开图片解码器"),
+            "错误须归因到解码器: {err}"
+        );
+        assert!(err.to_string().contains("HRESULT"), "须保留系统诊断: {err}");
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -342,8 +349,11 @@ mod tests {
         let Err(err) = decode_image(&path) else {
             panic!("不存在的路径必须失败");
         };
-        assert!(err.contains("打开图片解码器"), "错误须归因到解码器: {err}");
-        assert!(err.contains("HRESULT"), "须保留系统诊断: {err}");
+        assert!(
+            err.to_string().contains("打开图片解码器"),
+            "错误须归因到解码器: {err}"
+        );
+        assert!(err.to_string().contains("HRESULT"), "须保留系统诊断: {err}");
     }
 
     // —— 成功路径：合法 BMP 必须真的解出像素（此前 3 个用例全为失败路径） ——

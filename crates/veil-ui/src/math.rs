@@ -2,6 +2,8 @@
 //! 与 Clipboard/FileStore 同模式——本层只见 trait，fake 注入即 headless 可测。
 //! 渲染调度策略（何时渲染、光标在内显源码、失败降级）全在 shell；本文件只有类型。
 
+use crate::error::UiError;
+
 /// 渲染产物：RGBA8 位图（frame.blit 的直接输入）。黑字透明底下 straight/预乘等价
 /// （颜色通道恒为 0），latex-rust 的 tiny-skia 输出可直接消费。
 pub struct MathImage {
@@ -23,5 +25,5 @@ pub trait MathRenderer {
         display: bool,
         scale: f32,
         color: [u8; 3],
-    ) -> Result<MathImage, String>;
+    ) -> Result<MathImage, UiError>;
 }

@@ -25,7 +25,10 @@ release profile 为 `panic="abort"`：任何未捕获 panic 都是进程级终�
 | 机制层 | `veil-ui`、`veil-mermaid-offline`、`veil/src/platform` | 一切外部输入/IO/解析失败**必须返回 `Result` 并降级**，不得 panic；诊断经 `diag`/`eprintln` 归因 | 直接面对文件/网络/系统 API，失败是常态而非异常 |
 | 编排层 | `veil` 顶层（`lib.rs`/`cli`/`export`） | 把机制层错误转为用户可见反馈；启动期致命错误弹框退出；运行期错误保证主循环不中断 | 唯一能与用户交互的层，负责"信任显性化" |
 
-**层间错误流向**：策略层 `EditError` → 机制层包装为 `Result<_, String>`（i18n）→ 编排层转用户可见（模态/通知/弹框）。跨层不抛异常，只传 `Result`。
+**层间错误流向**：策略层 `EditError` → 机制层返回本层错误枚举（`veil-ui::UiError`、
+`veil-mermaid-offline::MermaidError`、`veil::platform` 各子模块枚举）→ 编排层经
+`From`/显式 `match` 转用户可见反馈（模态/通知/弹框）。跨层不抛异常，只传 `Result`；
+原始原因经 `source()` 或结构字段保留，不得压扁为字符串。
 
 ## 3. 恢复行为矩阵
 
@@ -66,14 +69,24 @@ release profile 为 `panic="abort"`：任何未捕获 panic 都是进程级终�
 
 ## 5. 错误类型层级决策
 
-**结论：保持极简 `Result<_, String>` + i18n 模型，不引入跨模块 `From` 桥接，不引入 thiserror/anyhow。**
+**结论（2026-11-29 修订，取代原"保持 `Result<_, String>`"的裁决）：每层返回本层错误枚举，
+跨层只用 `From`/显式 `match`；不引入 thiserror/anyhow，`Display` 手写并复用既有 i18n 词条。**
 
 | 方案 | 收益 | 代价 | 裁决 |
 |---|---|---|---|
-| 保持 `Result<_, String>` + 3 个错误类型实现 `Display`+`Error` | 模型唯一、认知负担低、错误文本天然含 i18n 归因与下一步；可被 `format!`/`Box<dyn Error>` 消费 | 无法 `?` 自动跨模块转换；不能结构化 match 错误类型做差异化恢复 | **采纳** |
-| 引入 `From` 桥接 + 结构化错误层级 | `?` 传播更简洁；可按类型差异化恢复 | 与现有 String 模型并存 = 第二套错误模型；需逐个模块迁移；差异化恢复在当前"统一降级+通知"策略下用不上 | 否决 |
+| 每层一个/一组错误枚举，结构化字段 + `Display` + `Error::source` | 失败原因可穷尽 match、可归因；字符串不再充当类型；门禁可机械验证 | 需逐模块迁移；`Display` 需保持文案逐字一致 | **采纳** |
+| `Result<_, String>` + i18n | 认知负担低、文案天然完整 | 无法穷尽处理、无法按层约束、文案与机器判定原因混为一谈；189 处字符串错误不可门禁 | 取代 |
+| 引入 thiserror/anyhow | 少写样板 | 新增依赖与发行体积；两套派生模型并存；与"手写、可审计"风格不符 | 否决 |
 
-理由：Veil 的恢复策略是"按失败点统一定义降级动作"（见矩阵），不依赖"按错误类型分支"。结构化层级的核心收益（类型驱动恢复）在该策略下无实际用途，引入只会制造两套并行的错误表示。3 个错误类型（`EditError`/`StartupError`/`OpenFailure`）实现 `Display`+`Error` 已满足"可被上层统一打印/盒装"的全部需求。
+理由：恢复策略仍是"按失败点统一定义降级动作"（§3 矩阵），但错误载体必须是类型而非文本：
+编排层要知道"是 URL 非法、私网地址被拒、还是 WinHTTP 错误码"，才能在不改变降级动作的前提
+下保留可归因诊断；字符串错误让这类判断只能靠子串匹配。手写枚举避免新依赖，`Display` 复用
+既有 i18n key，因此用户可见文案与迁移前逐字一致。
+
+门禁（`crates/veil-ui/tests/boundary_guard.rs`）：
+- 产品源码（排除测试模块与测试目录）`Result<_, String>` 计数为 0；
+- 产品路径无 `pulldown_cmark`（渲染只能经 `veil_core::html`）；
+- 四个产品 crate 的清单不含 `thiserror`/`anyhow`。
 
 ## 6. 已知约束与合理设计（不改代码，记录在案）
 

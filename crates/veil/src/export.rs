@@ -13,7 +13,7 @@ use veil_core::html::{render_body, Assets, Options as HtmlOptions};
 use veil_core::{percent_decode_path, BlockKind, HtmlTag, InlineKind, InlineNode, Session};
 use veil_ui::i18n::{tf, Key};
 use veil_ui::type_scale;
-use veil_ui::{ExportStyle, Exporter, FileStore};
+use veil_ui::{ExportStyle, Exporter, FileStore, UiError};
 
 /// 文档外壳：最小自包含模板（无外部资源）。样式由当前主题快照生成，
 /// 使导出产物与编辑器屏幕配色一致（深色主题导出深色页面）。
@@ -847,13 +847,11 @@ impl Exporter for HtmlExporter {
         source_path: Option<&Path>,
         target: Option<&Path>,
         mermaids: Option<&std::collections::HashMap<veil_core::BlockId, veil_ui::MermaidImage>>,
-    ) -> Result<PathBuf, String> {
+    ) -> Result<PathBuf, UiError> {
         let out = match target {
             Some(t) => t.to_path_buf(),
             None => source_path
-                .ok_or_else(|| {
-                    veil_ui::i18n::t(veil_ui::i18n::Key::ErrExportDraftNoPath).to_string()
-                })?
+                .ok_or_else(UiError::export_draft_no_path)?
                 .with_extension("html"),
         };
         // DEF-T09-004：重名导出递增命名，绝不替换既有文件。
@@ -2187,14 +2185,14 @@ mod tests {
         files: Rc<RefCell<HashMap<PathBuf, Vec<u8>>>>,
     }
     impl FileStore for MemStore {
-        fn load(&mut self, path: &Path) -> Result<Vec<u8>, String> {
+        fn load(&mut self, path: &Path) -> Result<Vec<u8>, UiError> {
             self.files
                 .borrow()
                 .get(path)
                 .cloned()
-                .ok_or_else(|| "文件不存在".to_string())
+                .ok_or_else(|| UiError::stub("文件不存在"))
         }
-        fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), String> {
+        fn save(&mut self, path: &Path, data: &[u8]) -> Result<(), UiError> {
             self.files
                 .borrow_mut()
                 .insert(path.to_path_buf(), data.to_vec());

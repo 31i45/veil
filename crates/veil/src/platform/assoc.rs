@@ -13,7 +13,7 @@
 // 非 Windows 构建下注册表常量与格式化函数只被单元测试使用
 #![cfg_attr(not(windows), allow(dead_code))]
 
-use veil_ui::i18n::{t, tf, Key as I18nKey};
+use crate::error::AssocError;
 
 /// 命令行动作：仅这两个开关进入关联分支，其余参数仍按「文档路径」处理。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,12 +79,9 @@ fn value_owned_by_us(current: Option<&str>, recorded: Option<&str>) -> bool {
 
 /// 执行关联动作；成功返回给用户看的结果说明，失败返回可读原因。
 #[cfg(windows)]
-pub fn run(cmd: AssocCommand) -> Result<String, String> {
-    let exe =
-        std::env::current_exe().map_err(|e| tf(I18nKey::AssocLocateExe, &[&e.to_string()]))?;
-    let exe = exe
-        .to_str()
-        .ok_or_else(|| t(I18nKey::AssocExeNotUtf8).to_owned())?;
+pub fn run(cmd: AssocCommand) -> Result<String, AssocError> {
+    let exe = std::env::current_exe().map_err(|source| AssocError::LocateExe { source })?;
+    let exe = exe.to_str().ok_or(AssocError::ExeNotUtf8)?;
     match cmd {
         AssocCommand::Register => register(exe),
         AssocCommand::Unregister => unregister(exe),
@@ -93,8 +90,8 @@ pub fn run(cmd: AssocCommand) -> Result<String, String> {
 
 /// 非 Windows 兜底：本仓库只发布 Windows 构建，其余平台明确拒绝而不是假装成功。
 #[cfg(not(windows))]
-pub fn run(_cmd: AssocCommand) -> Result<String, String> {
-    Err(t(I18nKey::AssocUnsupported).into())
+pub fn run(_cmd: AssocCommand) -> Result<String, AssocError> {
+    Err(AssocError::Unsupported)
 }
 
 #[cfg(windows)]
@@ -108,6 +105,7 @@ mod win {
         icon_ref, open_command, value_owned_by_us, value_vacant, APP_ICON_KEY,
         MD_EXPLORER_OPEN_WITH_KEY, MD_KEY, MD_OPEN_WITH_KEY, PROG_ID, PROG_ID_KEY, STATE_KEY,
     };
+    use crate::error::{AssocError, AssocOp};
     use crate::platform::wide;
     use veil_ui::i18n::{t, tf, Key as I18nKey};
 
@@ -185,15 +183,8 @@ mod win {
         }
     }
 
-    fn err(ctx: &str, code: i32) -> String {
-        tf(
-            I18nKey::AssocErrWithCode,
-            &[
-                ctx,
-                &std::io::Error::from_raw_os_error(code).to_string(),
-                &code.to_string(),
-            ],
-        )
+    fn err(op: AssocOp, code: i32) -> AssocError {
+        AssocError::registry(op, code)
     }
 
     fn name_ptr(name: Option<&str>) -> Vec<u16> {
@@ -201,7 +192,7 @@ mod win {
         name.map(wide).unwrap_or_default()
     }
 
-    fn open_key(sub: &str) -> Result<Option<Key>, String> {
+    fn open_key(sub: &str) -> Result<Option<Key>, AssocError> {
         let sub = wide(sub);
         let mut h: isize = 0;
         // SAFETY: sub 为 NUL 结尾 UTF-16；h 在返回后归 Key 所有
@@ -210,11 +201,11 @@ mod win {
         match rc {
             ERROR_SUCCESS => Ok(Some(Key(h))),
             ERROR_FILE_NOT_FOUND => Ok(None),
-            _ => Err(err(t(I18nKey::AssocOpenKeyFailed), rc)),
+            _ => Err(err(AssocOp::OpenKey, rc)),
         }
     }
 
-    fn create_key(sub: &str) -> Result<(Key, bool), String> {
+    fn create_key(sub: &str) -> Result<(Key, bool), AssocError> {
         let sub = wide(sub);
         let mut h: isize = 0;
         let mut disp = 0u32;
@@ -233,12 +224,12 @@ mod win {
             )
         };
         if rc != ERROR_SUCCESS {
-            return Err(err(t(I18nKey::AssocCreateKeyFailed), rc));
+            return Err(err(AssocOp::CreateKey, rc));
         }
         Ok((Key(h), disp == REG_CREATED_NEW_KEY))
     }
 
-    fn set_sz(key: &Key, name: Option<&str>, value: &str) -> Result<(), String> {
+    fn set_sz(key: &Key, name: Option<&str>, value: &str) -> Result<(), AssocError> {
         let name = name_ptr(name);
         let data = wide(value);
         // SAFETY: 两个缓冲在调用期间存活且 NUL 结尾；cb 按字节计（含终止符）
@@ -257,25 +248,25 @@ mod win {
             )
         };
         if rc != ERROR_SUCCESS {
-            return Err(err(t(I18nKey::AssocWriteValueFailed), rc));
+            return Err(err(AssocOp::WriteValue, rc));
         }
         Ok(())
     }
 
     /// 写零长度 `REG_NONE` 值：`OpenWithProgids` 只以「值存在」为标记。
-    fn set_empty(key: &Key, name: &str) -> Result<(), String> {
+    fn set_empty(key: &Key, name: &str) -> Result<(), AssocError> {
         let name = wide(name);
         let empty: [u8; 0] = [];
         // SAFETY: name 为 NUL 结尾 UTF-16；cb = 0 时 data 不被解引用
         let rc = unsafe { RegSetValueExW(key.0, name.as_ptr(), 0, REG_NONE, empty.as_ptr(), 0) };
         if rc != ERROR_SUCCESS {
-            return Err(err(t(I18nKey::AssocWriteValueFailed), rc));
+            return Err(err(AssocOp::WriteValue, rc));
         }
         Ok(())
     }
 
     /// 读原始字节 + 类型；值不存在返回 `None`（键不存在同）。
-    fn read_raw(sub: &str, name: Option<&str>) -> Result<Option<(u32, Vec<u8>)>, String> {
+    fn read_raw(sub: &str, name: Option<&str>) -> Result<Option<(u32, Vec<u8>)>, AssocError> {
         let Some(key) = open_key(sub)? else {
             return Ok(None);
         };
@@ -294,7 +285,7 @@ mod win {
             return Ok(None);
         }
         if rc != ERROR_SUCCESS {
-            return Err(err(t(I18nKey::AssocReadValueFailed), rc));
+            return Err(err(AssocOp::ReadValue, rc));
         }
         let mut buf = vec![0u8; cb as usize];
         // SAFETY: buf 容量恰为 cb，由系统写入不超过该长度
@@ -309,7 +300,7 @@ mod win {
             )
         };
         if rc != ERROR_SUCCESS {
-            return Err(err(t(I18nKey::AssocReadValueFailed), rc));
+            return Err(err(AssocOp::ReadValue, rc));
         }
         buf.truncate(cb as usize);
         Ok(Some((ty, buf)))
@@ -329,12 +320,12 @@ mod win {
         Some(String::from_utf16_lossy(&units))
     }
 
-    fn read_sz(sub: &str, name: Option<&str>) -> Result<Option<String>, String> {
+    fn read_sz(sub: &str, name: Option<&str>) -> Result<Option<String>, AssocError> {
         Ok(decode_sz(&read_raw(sub, name)?))
     }
 
     /// 值是否空缺（不存在、零长度或纯空白）。非字符串类型视为已占用，不覆盖。
-    fn is_vacant(sub: &str, name: Option<&str>) -> Result<bool, String> {
+    fn is_vacant(sub: &str, name: Option<&str>) -> Result<bool, AssocError> {
         let Some((ty, data)) = read_raw(sub, name)? else {
             return Ok(true);
         };
@@ -344,7 +335,7 @@ mod win {
         Ok(value_vacant(decode_sz(&Some((ty, data))).as_deref()))
     }
 
-    fn delete_value(sub: &str, name: Option<&str>) -> Result<(), String> {
+    fn delete_value(sub: &str, name: Option<&str>) -> Result<(), AssocError> {
         let Some(key) = open_key(sub)? else {
             return Ok(());
         };
@@ -363,18 +354,18 @@ mod win {
         if rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND {
             Ok(())
         } else {
-            Err(err(t(I18nKey::AssocDeleteValueFailed), rc))
+            Err(err(AssocOp::DeleteValue, rc))
         }
     }
 
-    fn delete_tree(sub: &str) -> Result<(), String> {
+    fn delete_tree(sub: &str) -> Result<(), AssocError> {
         let sub = wide(sub);
         // SAFETY: sub 为 NUL 结尾 UTF-16，键不存在视为已完成
         let rc = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, sub.as_ptr()) };
         if rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND {
             Ok(())
         } else {
-            Err(err(t(I18nKey::AssocDeleteKeyFailed), rc))
+            Err(err(AssocOp::DeleteKey, rc))
         }
     }
 
@@ -388,7 +379,7 @@ mod win {
         }
     }
 
-    fn set_state(name: &str, value: &str) -> Result<(), String> {
+    fn set_state(name: &str, value: &str) -> Result<(), AssocError> {
         let (key, _) = create_key(STATE_KEY)?;
         set_sz(&key, Some(name), value)
     }
@@ -400,7 +391,7 @@ mod win {
         }
     }
 
-    pub fn register(exe: &str) -> Result<String, String> {
+    pub fn register(exe: &str) -> Result<String, AssocError> {
         let icon = icon_ref(exe);
         let command = open_command(exe);
         let description = t(I18nKey::AssocMarkdownDescription).to_owned();
@@ -487,7 +478,7 @@ mod win {
         Ok(text)
     }
 
-    pub fn unregister(_exe: &str) -> Result<String, String> {
+    pub fn unregister(_exe: &str) -> Result<String, AssocError> {
         let mut kept: Vec<&str> = Vec::new();
 
         // 1) 已关联到 veil.exe 的图标：只删本程序记录过、且当前值未被改写的项

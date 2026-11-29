@@ -2,7 +2,12 @@
 
 Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的 commit log。
 
-## v3.1.2 — 2026-11-29
+## v3.1.3 — 2026-11-29
+
+> `v3.1.2` tag 因 `THIRD-PARTY-LICENSES.md` 未随依赖清单同步，发布门禁在“第三方许可清单新鲜度”一步失败，未生成 Release。本版为同一代码基线的修订发布：重新生成许可清单后按原计划交付。
+
+### Build
+- 重新生成 `THIRD-PARTY-LICENSES.md`（362 个 Rust 包），修复 v3.1.2 tag 的许可清单新鲜度门禁失败
 
 ### Changed
 - Markdown 渲染收敛为单一来源：`veil-core::html` 直接消费 AST 生成 HTML，产品导出与 PDF 脚注共用同一条路径；`pulldown-cmark` 退出产品依赖，仅保留为一致性门禁的测试参照

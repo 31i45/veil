@@ -27,6 +27,12 @@
 渲染器（`mod/block/inline/list/table/sanitize/footnote/text`，`entities.rs` 为 vendored
 实体数据表）。语法模块不得依赖 `html`，方向固定为「语法 → IR → 表面」。
 
+机制层 UI 编排按职责拆分：`app/`（状态/端口/帧）、`editor/`（意图/光标/IME/行操作）、
+`interaction/`（键鼠/滚轮/面板/剪贴板）、`interaction_menu/`（调度/可用性/上下文）、
+`view/layout/`、`paint/`、`view/table_strategy/`、`view/settings/`、`theme/`、`i18n/`、
+`document/doc_state/`；平台侧 `veil/src/platform/pdf/`，Mermaid 侧
+`lib/engine/worker/render/protocol`。公开路径保持不变，拆分只改文件归属。
+
 > 现行硬门禁见 `crates/veil-ui/tests/boundary_guard.rs`：
 > - `veil_core_dependencies_stay_minimal` — 白名单语义，出现未登记依赖即失败
 > - `allowed_core_dependencies_exclude_gui_and_async_crates` — 白名单自身不得收录 GUI/async crate
@@ -79,7 +85,7 @@
 
 ## 5. 与既有架构守卫的关系
 
-- `crates/veil-ui/tests/boundary_guard.rs` 为唯一编译期门禁，共 11 个测试：
+- `crates/veil-ui/tests/boundary_guard.rs` 为唯一编译期门禁，共 13 个测试：
   1. `veil_core_dependencies_stay_minimal` — 策略层依赖白名单
   2. `allowed_core_dependencies_exclude_gui_and_async_crates` — 白名单自检
   3. `veil_core_manifest_mentions_no_gui_or_async_crate` — 策略层 GUI/async 黑名单
@@ -87,10 +93,12 @@
   5. `veil_mermaid_offline_does_not_depend_on_veil_crate` — 同上（QuickJS crate）
   6. `veil_mermaid_offline_does_not_depend_on_veil_ui` — 机制层横向不得反向依赖
   7. `orchestration_layer_does_not_rasterize_svg_directly` — 编排层不得绕过 `MermaidRenderer` 直连光栅化
-  8. `product_sources_have_no_string_error_results` — 产品代码不得返回 `Result<_, String>`
+  8. `product_sources_have_no_untyped_error_results` — 产品代码不得返回 `Result<_, String|&str|&'static str>`
   9. `product_sources_do_not_reparse_with_pulldown` — 产品路径不得重新引入 `pulldown_cmark`
   10. `product_manifests_exclude_untyped_error_crates` — 不得引入 `thiserror`/`anyhow`
-  11. `split_modules_stay_under_line_budget` — 拆分模块单文件 ≤1500 行（vendored 数据表除外）
+  11. `split_modules_stay_under_line_budget` — 全部产品逻辑模块单文件 ≤1500 行（仅 vendored `html/entities.rs` 数据表豁免）
+  12. `product_sources_do_not_use_generic_opaque_diagnostics` — 禁止泛化 `Opaque` 诊断，第三方必须具名
+  13. `syntax_layer_does_not_depend_on_html_renderer` — 语法层不得依赖 IR→HTML 渲染器（允许语法自带的 `super::html` 扫描原语）
 - `veil-core` 顶部注释已声明"零 GUI、零异步运行时依赖"，与 `boundary_guard.rs` 互为表里。
 - 各 crate 顶部新增层级注释，使 `cargo doc` 与 `cargo metadata` 即可看出层级归属。
 - 未来新增 crate 必须先在本文档登记层级，再提交 `Cargo.toml`，避免边界从一开始就被破坏。
@@ -99,9 +107,9 @@
 
 | Crate | 层级 | src 文件数 | src 行数 |
 |---|---|---|---|
-| veil-core | 策略 | 39 | 18,117 |
-| veil-ui | 机制 | 83 | 78,256 |
-| veil | 编排 + platform | 45 | 18,564 |
-| veil-mermaid-offline | 机制 | 2 | 2,541 |
+| veil-core | 策略 | 43 | 18,182 |
+| veil-ui | 机制 | 138 | 79,261 |
+| veil | 编排 + platform | 49 | 18,617 |
+| veil-mermaid-offline | 机制 | 11 | 2,583 |
 
 > 行数含各文件内联测试模块。该基线仅用于判断"代码量增长是否发生在正确层级"，不作为门禁。

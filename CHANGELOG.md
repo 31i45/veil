@@ -10,8 +10,11 @@ Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的
 - 产品源码中的 `Result<_, String>` 全部迁移为分层错误枚举（`UiError`、`MermaidError`、platform/编排层错误），`Display` 文案与迁移前逐字一致
 - `syntax/block`、`syntax/inline`、`html`、`export`、`platform/pdf_layout` 按语义边界拆分为目录模块，单个逻辑模块 ≤1500 行
 
+- UI 与平台编排模块按职责拆分：`app`、`editor`、`interaction`、`interaction_menu`、`view/layout`、`paint`、`view/table_strategy`、`view/settings`、`theme`、`i18n`、`document/doc_state`、`platform/pdf`、Mermaid 引擎；公开路径与行为不变
+- 残余风险收口：打印任务返回 `PrintError`、多段落脚注以单空格连接、第三方诊断改为穷尽 `ThirdPartySource`、错误矩阵改为「文件 + 符号」定位
+
 ### Added
-- 边界守卫新增四条门禁：产品代码不得返回 `Result<_, String>`、产品路径不得重新引入 `pulldown_cmark`、不得引入 `thiserror`/`anyhow`、拆分模块行数预算
+- 边界守卫新增 6 条门禁（共 13 条）：未类型化错误（`String`/`&str`/`&'static str`）、`pulldown_cmark`、`thiserror`/`anyhow`、全局 1500 行预算、泛化 `Opaque`、语法层不得依赖 HTML 渲染器
 - 阶段评估：`docs/review/evaluation/evaluation-render-ir-errors-2026-11-29.md`
 
 ## v3.1.1 — 2026-11-28

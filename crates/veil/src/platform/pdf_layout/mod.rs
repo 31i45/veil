@@ -399,6 +399,9 @@ struct Ctx<'a> {
     metrics: &'a dyn TextMetrics,
     geom: PageGeom,
     pages: Vec<Vec<DrawOp>>,
+    /// 与 `pages` 一一对应：该页内容已推进到的最低 y（自页顶，pt）。
+    /// 供跨页块（引用/提示）按页裁剪装饰，避免用整块高度越过页边界。
+    page_last_y: Vec<f32>,
     images: Vec<ImageData>,
     heads: Vec<Head>,
     page: usize,
@@ -436,6 +439,7 @@ impl<'a> Ctx<'a> {
             metrics,
             geom,
             pages: Vec::new(),
+            page_last_y: Vec::new(),
             images: Vec::new(),
             heads: Vec::new(),
             page: 0,
@@ -454,6 +458,7 @@ impl<'a> Ctx<'a> {
 
     fn new_page(&mut self) {
         self.pages.push(Vec::new());
+        self.page_last_y.push(self.geom.top());
         self.page = self.pages.len() - 1;
         self.y = self.geom.top();
     }
@@ -601,6 +606,7 @@ impl<'a> Ctx<'a> {
             self.push_link(idx, sx, x, line_top, h);
         }
         self.y += h;
+        self.page_last_y[self.page] = self.y;
     }
 
     /// 记录一个链接标记下标（`LItem::LinkOpen` 引用它）。
@@ -630,6 +636,7 @@ impl<'a> Ctx<'a> {
     fn blank(&mut self, size: f32) {
         self.ensure(self.metrics.line_height(size));
         self.y += self.metrics.line_height(size) * 0.55;
+        self.page_last_y[self.page] = self.y;
     }
 }
 

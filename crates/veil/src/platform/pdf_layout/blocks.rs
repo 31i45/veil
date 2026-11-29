@@ -125,23 +125,50 @@ impl<'a> Ctx<'a> {
         }
 
         for wrapped in body_lines {
-            let n = wrapped.len() as f32;
-            self.ensure(line_h * n + pad * 2.0);
-            let top = self.y;
-            self.pages[self.page].push(DrawOp::Rect {
-                x: self.geom.margin_x + 3.0,
-                y: top,
-                w: bg_w,
-                h: line_h * n + pad * 2.0,
-                color: COL_CODE_BG,
-            });
-            self.y += pad;
-            for line in wrapped {
-                self.emit_line(line, 3.0 + pad, CODE_SIZE, CellAlign::None, bg_w);
+            // 单个源码行换行后仍不超过一页：整组在页底放不下就移到下一页。
+            // 超过一页（压缩后的超长单行）：按视觉行继续拆分，绝不把底色/文本
+            // 画到正文区之外（越界部分在 PDF 中不可见，等同于静默丢内容）。
+            if line_h * wrapped.len() as f32 + pad * 2.0 <= self.geom.content_h() {
+                self.ensure(line_h * wrapped.len() as f32 + pad * 2.0);
+                self.draw_code_group(wrapped, bg_w, line_h, pad);
+                continue;
             }
-            self.y += pad;
+            let mut rest = wrapped;
+            while !rest.is_empty() {
+                let avail = (self.geom.bottom() - self.y - pad * 2.0).max(0.0);
+                let fit = ((avail / line_h).floor() as usize).max(1).min(rest.len());
+                if fit == 1
+                    && self.y + line_h + pad * 2.0 > self.geom.bottom()
+                    && self.y > self.geom.top() + 1.0
+                {
+                    self.new_page();
+                    continue;
+                }
+                let chunk: Vec<Vec<LItem>> = rest.drain(..fit).collect();
+                self.draw_code_group(chunk, bg_w, line_h, pad);
+                if !rest.is_empty() {
+                    self.new_page();
+                }
+            }
         }
         self.y += 6.0;
+    }
+
+    /// 画一段代码底色 + 其中若干视觉行（调用方保证本段能放进当前页）。
+    fn draw_code_group(&mut self, lines: Vec<Vec<LItem>>, bg_w: f32, line_h: f32, pad: f32) {
+        let top = self.y;
+        self.pages[self.page].push(DrawOp::Rect {
+            x: self.geom.margin_x + 3.0,
+            y: top,
+            w: bg_w,
+            h: line_h * lines.len() as f32 + pad * 2.0,
+            color: COL_CODE_BG,
+        });
+        self.y += pad;
+        for line in lines {
+            self.emit_line(line, 3.0 + pad, CODE_SIZE, CellAlign::None, bg_w);
+        }
+        self.y += pad;
     }
 
     /// 引用/提示块。`callout` 为 `(标签, 图标, 强调色)`；None = 普通引用块。
@@ -239,27 +266,41 @@ impl<'a> Ctx<'a> {
                 );
             }
         }
-        let h = self.y - start_y;
-        if h > 2.0 {
-            // 背景先于文字绘制：把整块浅底色插到本块第一个绘制指令之前。
-            if callout.is_some() && self.page == page {
+        // 装饰按页裁剪：跨页引用/提示块在每页各画一段竖条（及浅底），段底取该页
+        // 最后一行正文的 y（末页取当前 y），不再用整块高度越过页边界。
+        let end_page = self.page;
+        for p in page..=end_page {
+            let seg_top = if p == page { start_y } else { self.geom.top() };
+            let seg_bottom = if p == end_page {
+                self.y
+            } else {
+                self.page_last_y[p]
+            };
+            let seg_h = seg_bottom - seg_top;
+            if seg_h <= 2.0 {
+                continue;
+            }
+            // 背景先于文字绘制：首页插到本块第一个绘制指令之前；
+            // 跨页后的续页由本块开页，本块指令即该页首批内容，插到 0。
+            if callout.is_some() {
+                let idx = if p == page { bg_at } else { 0 };
                 let bg_w = self.max_w() + 4.0;
-                self.pages[page].insert(
-                    bg_at,
+                self.pages[p].insert(
+                    idx,
                     DrawOp::Rect {
                         x: self.geom.margin_x,
-                        y: start_y,
+                        y: seg_top,
                         w: bg_w,
-                        h: h - 2.0,
+                        h: seg_h - 2.0,
                         color: tint_on_white(rail_color, 0.10),
                     },
                 );
             }
-            self.pages[self.page].push(DrawOp::Rect {
+            self.pages[p].push(DrawOp::Rect {
                 x: self.geom.margin_x + 1.0,
-                y: start_y + 2.0,
+                y: seg_top + 2.0,
                 w: veil_ui::type_scale::rail,
-                h: h - 4.0,
+                h: seg_h - 4.0,
                 color: rail_color,
             });
         }

@@ -260,6 +260,9 @@ fn degrades_without_media() {
 
 /// 证据生成（手动）：用真实字体 + 媒体管线把样例渲染为 `target/wave4-sample.pdf`。
 /// 运行：`cargo test -p veil generate_wave4_sample_pdf -- --ignored --nocapture`
+///
+/// 样例 Markdown 是随仓库提交的版本化夹具（`crates/veil/tests/fixtures/wave4-sample.md`），
+/// 用 `include_str!` 在编译期内嵌，干净检出下不依赖任何被 `.gitignore` 排除的路径。
 #[cfg(windows)]
 #[test]
 #[ignore = "证据生成：需要真实 CJK 字体，非 CI 门禁"]
@@ -267,17 +270,19 @@ fn generate_wave4_sample_pdf() {
     use crate::platform::pdf::{find_cjk_font, render_pages, FontMetrics};
     use crate::platform::pdf_media::PdfMedia;
 
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest_dir
         .parent()
         .and_then(|p| p.parent())
         .expect("workspace root")
         .to_path_buf();
-    let evidence = root.join(".trae/specs/wave4-pdf-fidelity/evidence");
-    let md = std::fs::read_to_string(evidence.join("sample.md")).expect("样例 Markdown");
+    let md = include_str!("../../../../tests/fixtures/wave4-sample.md");
+    // 媒体基准目录同样指向版本化夹具目录（`red.jpg` 随之提交）。
+    let fixtures = manifest_dir.join("tests/fixtures");
     let font_path = find_cjk_font().expect("系统 CJK 字体");
     let metrics = FontMetrics::load(std::path::Path::new(font_path), md.chars()).expect("字体度量");
-    let session = Session::open(&md);
-    let mut media = PdfMedia::new(Some(evidence.clone()), Some(crate::math_renderer()));
+    let session = Session::open(md);
+    let mut media = PdfMedia::new(Some(fixtures), Some(crate::math_renderer()));
     let mermaids = std::collections::HashMap::new();
     let doc = layout_document(
         &session,
@@ -526,5 +531,106 @@ fn non_code_blocks_keep_pagination_semantics() {
             "第 {} 页为空页（仅页脚）",
             pi + 1
         );
+    }
+}
+
+/// 单个源码行超长（如压缩后的 JSON/JS）时，换行出的视觉行必须继续按页拆分：
+/// 任何文本基线/代码底色都不得落到正文区外（否则 PDF 里该段不可见 = 静默丢失）。
+#[test]
+fn overlong_single_code_line_paginates_inside_content_area() {
+    let line = "x".repeat(9000);
+    let md = format!("```\n{line}\n```\n");
+    let doc = lay(&md, false);
+    let geom = PageGeom::a4(20.0);
+    let (top, bottom) = (geom.top(), geom.bottom());
+    let mut chars = 0usize;
+    for (pi, page) in doc.pages.iter().enumerate() {
+        for op in page {
+            match op {
+                DrawOp::Text(t) if t.text.contains(" / ") => continue, // 页脚
+                DrawOp::Text(t) => {
+                    chars += t.text.matches('x').count();
+                    assert!(
+                        t.y <= bottom + 0.01 && t.y - FakeMetrics.ascent(t.size) >= top - 0.01,
+                        "第 {} 页文本基线越出正文区：y={}（{top}..{bottom}）",
+                        pi + 1,
+                        t.y
+                    );
+                }
+                DrawOp::Rect { y, h, .. } => {
+                    assert!(
+                        *y >= top - 0.6 && y + h <= bottom + 0.6,
+                        "第 {} 页代码底色越出正文区：y={y} h={h}",
+                        pi + 1
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(chars, 9000, "超长单行内容必须逐字保留");
+    assert!(doc.pages.len() >= 2, "超长单行应跨页");
+}
+
+/// 跨页引用/提示块：装饰必须按页裁剪——每页各画一段本页范围内的竖条
+/// （提示块还要有浅底），不得把「整块高度」的装饰画到末页或越出内容区。
+#[test]
+fn spanning_quote_and_callout_decorations_are_page_clipped() {
+    let geom = PageGeom::a4(20.0);
+    let (top, bottom) = (geom.margin_y, geom.height - geom.margin_y);
+    let rail_w = veil_ui::type_scale::rail;
+    for (label, first_line, is_callout) in [
+        ("quote", "> 引用第 0 行。", false),
+        ("callout", "> [!NOTE]\n> 引用第 0 行。", true),
+    ] {
+        let mut md = String::new();
+        // 先垫一段正文，让引用块从页中开始（覆盖 start_y 非页顶的情形）。
+        for i in 0..30 {
+            md.push_str(&format!("前言 {i}。\n\n"));
+        }
+        md.push_str(first_line);
+        md.push('\n');
+        for i in 1..300 {
+            md.push_str(&format!("> 引用第 {i} 行。\n"));
+        }
+        let doc = lay(&md, false);
+        let quote_pages: Vec<usize> = doc
+            .pages
+            .iter()
+            .enumerate()
+            .filter(|(_, page)| page_text(page).contains("引用第"))
+            .map(|(i, _)| i)
+            .collect();
+        assert!(
+            quote_pages.len() >= 2,
+            "{label}：回归前提应跨页，实际 {} 页",
+            quote_pages.len()
+        );
+        for &pi in &quote_pages {
+            let page = &doc.pages[pi];
+            let mut has_rail = false;
+            let mut has_band = false;
+            for op in page {
+                let DrawOp::Rect { y, w, h, .. } = op else {
+                    continue;
+                };
+                let (y, w, h) = (*y, *w, *h);
+                assert!(
+                    y >= top - 0.6 && y + h <= bottom + 0.6,
+                    "{label}：第 {} 页矩形越出内容区（y={y} h={h}）",
+                    pi + 1
+                );
+                if (w - rail_w).abs() < 0.01 {
+                    has_rail = true;
+                }
+                if w > geom.content_w() {
+                    has_band = true;
+                }
+            }
+            assert!(has_rail, "{label}：第 {} 页缺少本页范围内的竖条", pi + 1);
+            if is_callout {
+                assert!(has_band, "{label}：第 {} 页缺少提示浅底", pi + 1);
+            }
+        }
     }
 }

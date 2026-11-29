@@ -479,6 +479,8 @@ mod tests {
         }
 
         fn window_text(window: Hwnd) -> String {
+            // SAFETY: `window` 由 EnumWindows/EnumChildWindows 回调在枚举期间传入且保持有效；
+            // 先取长度再按 len+1 分配，`GetWindowTextW` 最多写入 len 个 UTF-16 单元。
             unsafe {
                 let len = GetWindowTextLengthW(window);
                 if len <= 0 {
@@ -528,6 +530,8 @@ mod tests {
                 expected_title,
                 found: None,
             };
+            // SAFETY: `EnumWindows` 在返回前同步调用回调；`&mut search` 在调用期间保持独占且有效，
+            // 回调只把同一个 `data` 指针还原为 `&mut DialogSearch`，不跨线程保存。
             unsafe {
                 EnumWindows(
                     Some(find_product_dialog),
@@ -538,6 +542,8 @@ mod tests {
         }
 
         fn close_dialog(window: Hwnd) {
+            // SAFETY: `window` 来自本测试枚举到的同进程对话框句柄；`GetDlgItem` 失败返回空指针
+            // 已判空，`PostMessageW` 只投递点击/关闭消息，不访问额外内存。
             unsafe {
                 let ok = GetDlgItem(window, 1);
                 if !ok.is_null() {

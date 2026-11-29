@@ -203,6 +203,18 @@
 5. **QuickJS OOM 复用（G3-08）**：deadline 中断后复用已验证，OOM 后复用未构造出稳定用例。
 6. **分页与解析边缘（R-C-01/G1-06/G1-07）**：首块近整页高代码块可能产生空白首页（无内容丢失）；`>` 后 tab 缩进口径与 pulldown 不同；行内 `data:` 位图与块级净化口径不同；样式重映射可倒置（可达性未证实）。
 
-### 5.3 结论
+### 5.3 全量风险站点分类（收口补强）
+
+对产品源码做了脚本全量枚举 + 逐条分类（明细 `target/audit/g4-classification.md`、站点表 `target/audit/sites.txt`）：
+
+| 类别 | 产品代码 | 测试代码（`#[cfg(test)]`） | 结论 |
+|---|---:|---:|---|
+| `unwrap()` | 11 | 490 | 产品 11 条均为内部不变量（同函数构造 / 刚插入 / 上游已判） |
+| `expect(` | 31 | 164 | 产品 31 条均为内部不变量或平台契约（加载捆绑资源、窗口创建） |
+| 字符串字节切片 | 503 | 39 | 索引均来自 `find/rfind`、ASCII 定界符、`char_indices`、显式 `is_char_boundary` 或 ASCII 长度算术 |
+
+唯一「需防御」站点为 `crates/veil-ui/src/theme/tokens.rs:125-127` 的 `&hex[0..2]/[2..4]/[4..6]`：非 ASCII 输入会 panic，但该函数仅由 3 处 `include_bytes!` 的内置 tmTheme 调用、资产已核验为纯 ASCII，即 G5-04/G4-05（ACCEPTED，不可达）。**无「外部输入可达-缺陷」、无「需修复」残留、无未分类站点。**
+
+### 5.4 结论
 
 五组专家并行审计 + 三轮轮转交叉复核，共登记 41 条、`OPEN` 清零：1 条 P0（深嵌套渲染栈溢出）、9 条 P1（引用定义跨行、CRLF 粘贴、高亮/图片/Mermaid 缓存失效、字体重扫、换文档串档、剪贴板栈溢出、probe-gate 不可运行、超长代码行丢内容）均已根因修复并带回归；其余为有明确重开判据的接受项。全仓 `cargo test --workspace --release`（veil 297/1、core 377/1 + g1 12 + g4 4、ui 1499/14、mermaid 29/1、boundary 13、docs_policy 6）与 `probe-gate`（18 条探针）通过，版本保持 3.1.1，未 push、未发布。

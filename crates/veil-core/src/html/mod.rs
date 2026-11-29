@@ -41,6 +41,11 @@ use text::{escape_attr, escape_text_plain, plain_region};
 
 pub use sanitize::sanitize_block_html;
 
+/// 嵌入子文档 / 列表嵌套的最大递归深度（防御恶意深嵌套导致栈溢出）。
+///
+/// 超过上限不再递归解析，而是把剩余源码转义进 `<pre>` 输出，保证内容可见且不丢数据。
+pub(super) const MAX_NESTING_DEPTH: usize = 64;
+
 /// 渲染档位。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
@@ -198,6 +203,8 @@ struct Renderer<'a> {
     literal_link_defs: bool,
     /// 列表项含懒续行：其中的 Setext 下划线按字面段落输出。
     literal_setext: bool,
+    /// 嵌入子文档递归深度（根文档 0，每层 `render_sub_with` +1）。
+    depth: usize,
 }
 
 impl<'a> Renderer<'a> {
@@ -221,6 +228,7 @@ impl<'a> Renderer<'a> {
             nested: false,
             literal_link_defs: false,
             literal_setext: false,
+            depth: 0,
         }
     }
 
@@ -359,7 +367,8 @@ impl<'a> Renderer<'a> {
                     self.write(&html);
                 }
                 BlockKind::Admonition(_) | BlockKind::Callout(_) => {
-                    if self.suppress_callouts {
+                    // 一致性档没有 Callout 扩展：按引用块输出（保留 `[!TYPE]` 原文）。
+                    if self.suppress_callouts || !self.enrich() {
                         self.render_quote(range);
                     } else {
                         let html = self.render_callout(&kind, range);
@@ -591,11 +600,16 @@ impl<'a> Renderer<'a> {
     ) -> String {
         // 外层链接定义前置：子 Session 看不到父文档定义，旧导出用 with_defs 拼接，
         // 这里保持同一口径（定义行结尾 + 一个空行）。
+        if self.depth >= MAX_NESTING_DEPTH {
+            // 深嵌套上限：不再递归解析（防栈溢出），降级为转义原文，内容不丢失。
+            return format!("<pre>{}</pre>\n", self.code_escape(md));
+        }
         let mut source = String::with_capacity(self.inherited_defs.len() + md.len());
         source.push_str(&self.inherited_defs);
         source.push_str(md);
         let session = Session::open(&source);
         let mut r = Renderer::new(&session, self.opts, self.assets);
+        r.depth = self.depth + 1;
         r.tight = tight;
         r.append_footnotes = false;
         r.end_newline = start_end_newline;

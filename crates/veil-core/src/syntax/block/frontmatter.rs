@@ -1,7 +1,9 @@
 /// Front Matter 围栏开标记：`---` 或 `+++`（≥3 字符，无 info string、无缩进）。
 /// 返回分隔符字节和长度。只在文档首行命中（调用方约束）。
 pub(super) fn frontmatter_open(line: &str) -> Option<(u8, usize)> {
-    let t = line.trim_start();
+    // 围栏必须在行首（不允许缩进）：缩进的 `---` 在 CommonMark 里是分隔线/缩进代码，
+    // 不能吞掉整篇文档。
+    let t = line;
     let b = t.as_bytes();
     let ch = *b.first()?;
     if ch != b'-' && ch != b'+' {

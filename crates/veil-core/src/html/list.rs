@@ -4,6 +4,7 @@ use crate::syntax::BlockKind;
 use crate::{BlockId, Range, Session};
 
 use super::block::strip_columns;
+use super::MAX_NESTING_DEPTH;
 
 struct ListMarker {
     /// 首行缩进列数。
@@ -356,7 +357,11 @@ fn build_list_tree(infos: &[ItemInfo]) -> Vec<ListNode> {
         if info.loose_internal || (!is_first && info.separated) {
             lists[list_id].loose = true;
         }
-        stack.push((info.marker.content_col, item_id, list_id));
+        // 深嵌套上限：超过后不再加深树，后续更深项作为最深层兄弟项输出
+        // （内容不丢失，同时保证 build/render_list 递归有界，防栈溢出）。
+        if stack.len() < MAX_NESTING_DEPTH {
+            stack.push((info.marker.content_col, item_id, list_id));
+        }
     }
 
     fn build(lid: usize, lists: &[ArenaList], items: &[ArenaItem], infos: &[ItemInfo]) -> ListNode {

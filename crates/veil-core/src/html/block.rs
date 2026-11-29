@@ -109,7 +109,8 @@ impl super::Renderer<'_> {
         };
         // Callout 正文内的嵌套引用：保留 `[!TIP]` 原文（旧导出口径），仅普通引用
         // 才消隐未知 callout 标记。
-        let blanked = if self.suppress_callouts {
+        // 一致性档不消隐 `[!TYPE]`：CommonMark 语义下它就是引用块正文。
+        let blanked = if self.suppress_callouts || !self.enrich() {
             std::borrow::Cow::Borrowed(text.as_str())
         } else {
             blank_callout_marker(&text)

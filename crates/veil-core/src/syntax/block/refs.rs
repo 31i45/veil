@@ -133,7 +133,14 @@ pub(crate) fn parse_link_ref_def(text: &str, base: usize) -> Option<RefDefAst> {
             let mut depth = 0i32;
             loop {
                 match b.get(k) {
-                    Some(b'\\') => k += 2,
+                    // 行尾孤立反斜杠按字面处理：不能越过 `text` 末尾，否则 dest 区间
+                    // 会落在文档之外，破坏行内 IR 不变量（引用式链接 url 失效）。
+                    Some(b'\\') => {
+                        k += 1;
+                        if k < b.len() {
+                            k += 1;
+                        }
+                    }
                     Some(b'(') => {
                         depth += 1;
                         k += 1;

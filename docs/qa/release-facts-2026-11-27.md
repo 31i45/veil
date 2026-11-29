@@ -2,6 +2,19 @@
 
 > 本页为人工维护的交付事实。`report-2026-11-27.md` 由语法矩阵测试生成，运行测试会覆写，请勿手工追加。
 
+## v3.1.3 发布轮（2026-11-29）
+
+> 补丁版：对抗审计残余风险收口 + 仓库清理 + 发布文档纠偏。`v3.1.2` tag 未产出 Release。
+
+- workspace 版本：**3.1.3**；tag commit `8990b67`。
+- `v3.1.2` tag（run `46240737462`）在 `cargo test`、clippy 之后止于「第三方许可清单新鲜度」：`THIRD-PARTY-LICENSES.md` 仍写 364 个包，而 `Cargo.lock` 已是 362 个。未创建 Release；改以 v3.1.3 重新生成许可清单后发布。
+- 本机门禁（2026-11-29）：`cargo test --workspace --release -- --test-threads=1` **2342 行合计 passed / 0 failed / 19 ignored**（23 个测试二进制）；clippy 0；fmt 通过；`third_party_notices.ps1 -Check` OK；`tools/verify/probe-gate.ps1` PASS（平衡电源计划下运行）；tier-0 smoke PASS。
+- 发布资产与 SHA-256：Release <https://github.com/31i45/veil/releases/tag/v3.1.3>，4 件（`veil.exe`、`veil.exe.sha256`、`veil-setup-3.1.3.exe`、`veil-setup-3.1.3.exe.sha256`）。
+  - `veil.exe` **14,259,712 B**，SHA-256 `c903298920d3013bb911e625882273e3ff215d8b3abdfae27d0c5a743993a753`，ProductVersion `3.1.3`
+  - `veil-setup-3.1.3.exe` **6,857,225 B**，SHA-256 `49b4856e3941ba2b09aa2fd7b3948ef530819fe357fd5e6955a3e784e0e34cec`，ProductVersion `3.1.3`
+- 签名状态：两个产物均为 **NotSigned**（未配置签名 secrets）；生产签名仍为 NOT RUN。
+- GitHub Actions run **46242745123**：`core-linux` 与 `release` 均 **success**；下载两件产物复核 SHA-256 与 sidecar 一致。
+
 ## v3.1.1 发布轮（2026-11-28）
 
 > 补丁版：图标光学居中、编辑菜单补「复制代码块」、Issue #11 表格溢出修复。

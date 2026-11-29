@@ -21,6 +21,8 @@
 | probe-gate | **FAIL**：`platform::pdf_layout::tests::layout::generate_wave4_sample_pdf` 读取 `.trae/specs/wave4-pdf-fidelity/evidence/sample.md` 失败（`Os { code: 3, kind: NotFound }`），cargo 退出 101；其余 17 条 ignored 探针因 cargo 中止未执行。归档：`docs/qa/probe-gate-2026-11-29.md`。**未改写为 PASS**。 |
 
 > **基线后复跑（2026-11-29 08:25，G5-01 修复后）**：`generate_wave4_sample_pdf` 已通过（`pages=4 outline=8 images=3 bytes=327498`），被阻塞的 17 条 ignored 探针恢复执行并通过；probe-gate 仍 exit 101，唯一失败为性能探针 `app_tests::render::perf_huge_block`（2MB 首键 p95 85.4ms > 80ms，发生于并行审计构建负载下），移交 G3 在空闲环境复跑与处置。归档：`docs/qa/probe-gate-2026-11-29.md`、`target/audit/g5.md`。
+>
+> **G3 空闲环境复跑（2026-11-29，G4 提交后）**：`perf_huge_block` 与完整 probe-gate 均通过——1MB edit_p95 46.7ms / 2MB 56.1ms（预算 80ms）/ 10MB 162.1ms（预算 200ms），probe-gate **PASS**（exit 0，18 条 ignored 探针全过）。确认 wave-1 的失败为并行构建负载抖动，非产品缺陷（G3-09/G3-10 判 REJECTED）。
 
 ### 0.1 风险站点库存（产品源码；排除 `tests/`、`app_tests/`、`tests.rs`、`*_tests.rs`）
 
@@ -106,10 +108,20 @@
 | G4-07 | G4 | P3 | G3 独占文件的 unsafe 注释/不变量缺口（未发现契约违约） | `platform/http.rs` 17 块仅 3 条 SAFETY、`wic.rs` 3 块 0 条、`perf.rs` 1 块 0 条；`paint_table.rs:456`、`view/layout/block.rs:570` | 实际：未发现违约，但存在文档缺口；期望：每块 unsafe 有 SAFETY 说明 | 并行分工约束（G3 独占） | 未改；**移交 G3 复核并补注释** | ACCEPTED（移交） |
 | G4-08 | G4 | P3 | 配置文件/恢复文件无大小上限 | 放入超大 `config.toml` / recovery 文件 | 实际：整文件读入内存，可能高内存；期望：无 panic、无越界 | 上层按文件整体读取 | 未改（需产品内存预算决策）；重开判据：出现 OOM 报告或引入流式读取 | ACCEPTED |
 | G4-09 | G4 | P3 | 打印位图缓冲长度依赖 `Frame` 内部不变量 | `draw_image` 使用 `w*h*4` 的 `bits` | 实际：契约成立（`Frame` 由渲染器生成）；期望：不越界 | 内部不变量 | 未改；`print.rs` SAFETY 注释已说明 | ACCEPTED |
+| G3-01 | G3 | P1 | 长代码块后台高亮回填后布局永久命中旧颜色 | 220 行 rust 围栏块，等后台回填后比较 `layouts[id].highlight_epoch` 与 `engine.highlight_epoch` | 实际：0 ≠ 1，旧布局永久命中；期望：回填后按新代次重排 | `BaseKey` 未纳入 `highlight_epoch` | `BaseKey.highlight_epoch` 纳入键；测试 `background_highlight_backfill_invalidates_code_layout` | CLOSED |
+| G3-02 | G3 | P1 | 单张超缓存上限图片被自身逐出；表格单元格取值 `unwrap` 直接 panic | 缓存限 1 MiB，表格单元格图 700×600（1.68 MiB），`ensure_tables()` | 实际：`paint_table.rs:457 Option::unwrap on None`，UI 线程 panic；期望：保留本次插入项并降级 alt | 逐出策略把刚插入条目也纳入；插入后按 key 取值未防缺省 | `evict_images_if_needed(keep)` 保留本次插入项；`paint_table.rs`/`paint/text.rs` 改用 `Cache::image()` 缺省降级；测试 `oversized_single_image_is_retained_after_insert`、`oversized_table_cell_image_is_cached_and_not_redecoded` | CLOSED |
+| G3-03 | G3 | P1 | 每次 Mermaid 光栅化都重扫系统字体（≈135 ms/次，UI 线程） | 连续 30 次 `svg_to_bitmap` | 实际：4070 ms/30 次；期望：字体库进程内只扫描一次 | `svg_to_bitmap` 每次 `load_system_fonts()` | `OnceLock<Arc<fontdb::Database>>` 共享，30 次 202.9 ms；测试 `repeated_svg_rasterization_does_not_rescan_system_fonts`（上限 2000 ms） | CLOSED |
+| G3-04 | G3 | P1 | 切换文档后 Mermaid 位图按 `BlockId` 串档：B 文档显示 A 的图且不再请求 | A/B 各一个 mermaid 块，A 出图后打开 B（`stale_hit=true requested_new=false id=BlockId(1)`） | 实际：命中旧位图并跳过请求；期望：按会话隔离 | `mermaid_imgs` 键只有 `BlockId`；`open_path_now`/`new_draft_now`/外部重载/历史预览未清 Mermaid 会话态 | 新增 `App::clear_mermaid_session()`（位图/失败记忆/去重/在途），在打开/新建/外部重载/历史预览进出时调用；测试 `switching_documents_drops_mermaid_bitmaps_and_requests_new_image` | CLOSED |
+| G3-05 | G3 | P2 | Mermaid 自动预览对全文档（含离屏）投递请求，位图缓存无聚合字节上限 | 200 个 mermaid 块 → 199 次 request | 实际：全量投递；单张位图有 4096×4096 钳制，但总量无上限 | `trigger_mermaid_auto` 遍历全部块；`mermaid_imgs` 无 LRU/字节预算 | 未改（改动涉及视口驱动与 LRU 策略，超出 P2 根因范围）；重开判据：出现「多 Mermaid 大文档」内存增长报告或 OOM | ACCEPTED |
+| G3-06 | G3 | P2 | 远程图片慢速滴流无总时限 | 每 9 s 返回 1 字节的理论服务器 | 实际：每阶段 10 s 超时、累计 ≤20 MiB、后台线程不阻塞 UI；期望：可选总时限 | 仅按操作设超时 | 不改（内存有界、UI 不阻塞）；重开判据：抓图迁到 UI 线程或观察到内存累积 | ACCEPTED |
+| G3-07 | G3 | P2 | 屏幕图片单图解码上界 100 MP（400 MB RGBA）偏大 | 构造接近 100 MP 的压缩图 | 实际：分配前校验，超限拒绝，但有界上界偏大 | 历史 `MAX_PIXELS` 取值 | 不改；重开判据：内存预算收紧或出现 OOM 报告 | ACCEPTED |
+| G3-08 | G3 | P2 | QuickJS OOM 后运行时复用性未验证 | 需构造 JS 巨量分配（Mermaid 源码无法稳定表达） | 未测；deadline 中断后复用已验证（`loop`/`microtask` 后仍可渲染） | 无对应探针 | 登记；重开判据：OOM 后下一次渲染失败/panic | ACCEPTED |
+| G3-09 | G3 | P3 | `perf_20k_blocks` 首轮 3.500 ms 恰等预算被判失败 | 冷启动首跑 | 实际：复跑 2.833/3.173/2.849 ms，probe-gate 2.849 ms | 冷页/构建抖动 | 非缺陷，不改预算 | REJECTED（环境抖动） |
+| G3-10 | G3 | P3 | `actual_loopback_peer_fails_closed` 全量首轮单次失败（WinHTTP 12152） | 全量首轮 | 实际：复跑 2/2 通过（2.06 s、2.09 s）；该用例仅验证本机回环对端校验 | 本地测试服务器时序抖动 | 非缺陷，不改测试/阈值 | REJECTED（环境抖动） |
 
 > 说明：G1-01 曾实现「核心层省略危险 src」并新增回归测试，但导致既有导出金样 `CASE-IMG-006`/`CASE-SEC-004` 失配；按「不得修改既有金样/基线」铁律回退并改判 REJECTED。`syntax_matrix` 复跑 5/5 通过。
 >
-> 各组明细（审计面执行记录、先失败输出、验证计数）见 `target/audit/g1.md`、`g2.md`、`g4.md`、`g5.md`；Task 8 收口时并入本台账附录。
+> 各组明细（审计面执行记录、先失败输出、验证计数）见 `target/audit/g1.md`、`g2.md`、`g3.md`、`g4.md`、`g5.md`；Task 8 收口时并入本台账附录。
 
 ## 4. 对抗复核记录
 

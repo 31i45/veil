@@ -751,6 +751,46 @@ fn app_with_mermaid(text: &str, mermaid: RecordingMermaid) -> App {
     )
 }
 
+/// 换文档场景装配：自定义 store（预置其它文件）+ 记录型 Mermaid。
+fn app_with_mermaid_store(
+    text: &str,
+    path: Option<&str>,
+    store: &MemStore,
+    mermaid: RecordingMermaid,
+) -> App {
+    let doc = Doc {
+        text: text.into(),
+        path: path.map(PathBuf::from),
+        bom: false,
+        resume: false,
+        open_error: None,
+    };
+    let m = FakeMath {
+        fail: false,
+        calls: Rc::new(RefCell::new(Vec::new())),
+    };
+    App::new(
+        doc,
+        Ports {
+            ime_anchor: Box::new(NoopImeAnchor),
+            clipboard: Box::new(NoClip),
+            store: Box::new(store.clone()),
+            math: Box::new(m),
+            mermaid: Box::new(mermaid),
+            images: Box::new(NoImages),
+            assets: Box::new(NoAssets),
+            exporter: Box::new(NoExport),
+            dialogs: Box::new(NoDialogs),
+            watcher: Box::new(NoWatcher),
+            theme_env: theme::test_support::env(),
+            persist_env: persist_env(),
+            print: Box::new(NoPrint),
+            url_opener: no_url(),
+            clock: fixed_clock(),
+        },
+    )
+}
+
 // ---- Mermaid 本地渲染测试（不联网 / 失败计数 / 超限 notice） ----
 
 /// 默认导出器：不记录、恒失败（不关心导出的既有测试用）。

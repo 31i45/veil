@@ -28,6 +28,21 @@ pub struct MermaidBitmap {
     pub px_to_pt: f32,
 }
 
+use std::sync::{Arc, OnceLock};
+
+/// 系统字体库只扫描一次：resvg 解析 SVG 文本需要真实字形度量，而
+/// `load_system_fonts()` 会枚举全部系统字体目录（本机实测每次约 135 ms）。
+/// 每次渲染都重扫会让每个 Mermaid 结果在 UI 线程上付出百毫秒级代价
+/// （一帧内回包多个块时叠加成秒级卡顿）。字体库在解析期只读，用 `Arc` 共享。
+fn system_fontdb() -> &'static Arc<resvg::usvg::fontdb::Database> {
+    static FONTS: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut db = resvg::usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        Arc::new(db)
+    })
+}
+
 /// 把 SVG 文本光栅化为 RGBA 位图。
 ///
 /// resvg 0.50 API：`resvg::render(&usvg::Tree, Transform, &mut PixmapMut)`
@@ -36,8 +51,10 @@ pub fn svg_to_bitmap(svg_text: &str, dpi_scale: f32) -> Result<MermaidBitmap, ve
 
     let scale = dpi_scale.clamp(2.0, 4.0);
 
-    let mut opt = resvg::usvg::Options::default();
-    opt.fontdb_mut().load_system_fonts();
+    let opt = resvg::usvg::Options {
+        fontdb: system_fontdb().clone(),
+        ..resvg::usvg::Options::default()
+    };
 
     let tree = resvg::usvg::Tree::from_str(svg_text, &opt).map_err(|e| {
         veil_ui::UiError::mermaid(MermaidStage::SvgParse, format!("SVG parse failed: {e}"))
@@ -127,5 +144,24 @@ mod tests {
     fn svg_to_bitmap_rejects_empty_input() {
         let result = svg_to_bitmap("", 2.0);
         assert!(result.is_err(), "空字符串必须 Err");
+    }
+
+    #[test]
+    fn repeated_svg_rasterization_does_not_rescan_system_fonts() {
+        // 回归锁：系统字体库必须进程内只扫描一次。修复前每次渲染都重扫
+        // （本机 30 次 ≈ 4070 ms，约 135 ms/次），一帧内多个 Mermaid 回包会冻结 UI；
+        // 修复后只做 Arc 克隆 + SVG 解析/光栅化。上限取修复后实测上方一个数量级，
+        // 只拦「又回到每次重扫」级别的回归。
+        let n = 30;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            let _ = svg_to_bitmap(VALID_SVG, 2.0).expect("svg");
+        }
+        let total_ms = t.elapsed().as_secs_f64() * 1e3;
+        println!("PROBE name=svg_font_cache metric=total_ms value={total_ms:.1} unit=ms");
+        assert!(
+            total_ms <= 2_000.0,
+            "{n} 次 SVG 光栅化耗时 {total_ms:.1}ms，疑似每次都重扫系统字体"
+        );
     }
 }

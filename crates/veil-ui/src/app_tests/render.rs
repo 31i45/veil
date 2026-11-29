@@ -933,6 +933,152 @@ fn memo_hit_equals_forced_relayout() {
     assert_eq!(before, snapshot(&a), "命中值与重算值须逐块等价");
 }
 
+/// G3-4.1：切换文档「先 A 后 B 再 A」时，派生布局缓存不得串味。
+/// BaseKey.session 随打开文档递增，理论上旧条目全部失配；这里用同一 App
+/// 的真实打开路径（非手工清缓存）验证不可变产物逐块一致。
+#[test]
+fn document_switch_a_b_a_keeps_layout_cache_in_sync() {
+    let store = MemStore::default();
+    let a_text = "# 甲\n\n甲文档段落 **粗** 与 `code`\n\n- 甲一\n- 甲二\n";
+    let b_text = "# 乙\n\n乙文档段落\n\n> 乙引用\n\n```rust\nfn b() {}\n```\n";
+    store
+        .files
+        .borrow_mut()
+        .insert(PathBuf::from("a.md"), a_text.as_bytes().to_vec());
+    store
+        .files
+        .borrow_mut()
+        .insert(PathBuf::from("b.md"), b_text.as_bytes().to_vec());
+    let mut a = app(a_text, Some("a.md"), false, &store);
+    a.ensure_layouts_all();
+    let first = snapshot_layouts(&a);
+
+    a.open_path(PathBuf::from("b.md"));
+    a.ensure_layouts_all();
+    let second = snapshot_layouts(&a);
+    assert_ne!(first, second, "切到 B 后不得复用 A 的布局值");
+
+    a.open_path(PathBuf::from("a.md"));
+    a.ensure_layouts_all();
+    let again = snapshot_layouts(&a);
+    assert_eq!(first, again, "先 A 后 B 再 A：布局缓存不得串味");
+}
+
+/// G3-4.1：高对比主题与非整数 DPI 切换后，布局（含光栅）必须按新基础键重算，
+/// 且「命中路径」与「清缓存强制重算」结果逐块一致。
+#[test]
+fn high_contrast_and_fractional_dpi_refresh_derived_caches() {
+    let store = MemStore::default();
+    let doc = "# 标题\n\n段落 **粗** 与 `code`\n\n```rust\nfn f() -> u32 { 42 }\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+    let mut a = app(doc, None, false, &store);
+    let light_base = a.base_key();
+    let light_pixels = a.render().pixels.clone();
+
+    a.input_state.theme = theme::Theme::high_contrast();
+    a.input_state.high_contrast = true;
+    a.refresh_theme_visuals();
+    a.ensure_layouts_all();
+    let hc_base = a.base_key();
+    assert_ne!(hc_base, light_base, "高对比主题必须改变基础键");
+    assert_ne!(
+        light_pixels,
+        a.render().pixels.clone(),
+        "高对比主题必须改变绘制像素（旧光栅不得命中）"
+    );
+    let hc_hit = snapshot_layouts(&a);
+    a.cache.layouts.clear();
+    a.cache.rasters.clear();
+    a.cache.raster_windows.clear();
+    a.ensure_layouts_all();
+    assert_eq!(
+        hc_hit,
+        snapshot_layouts(&a),
+        "高对比下命中值须等于强制重算值"
+    );
+
+    a.input_state.set_dpi(1.25);
+    a.ensure_layouts_all();
+    let frac_base = a.base_key();
+    assert_ne!(frac_base, hc_base, "非整数 DPI 必须改变基础键");
+    let frac_hit = snapshot_layouts(&a);
+    a.cache.layouts.clear();
+    a.cache.rasters.clear();
+    a.cache.raster_windows.clear();
+    a.ensure_layouts_all();
+    assert_eq!(
+        frac_hit,
+        snapshot_layouts(&a),
+        "非整数 DPI 下命中值须等于强制重算值"
+    );
+}
+
+/// G3-01：长代码块的后台高亮回填会递增 highlight_epoch；旧布局的颜色样式已过时，
+/// 必须按新代次重排。回归锁：回填后缓存布局的 epoch 必须追上引擎代次。
+#[test]
+fn background_highlight_backfill_invalidates_code_layout() {
+    let mut body = String::new();
+    for i in 0..220 {
+        body.push_str(&format!("fn f{i}(x: i32) -> i32 {{ let y = {i}; y }}\n"));
+    }
+    let doc = format!("```rust\n{body}```\n");
+    let store = MemStore::default();
+    let mut a = app(&doc, None, false, &store);
+    a.paint();
+    let epoch0 = a.engine.highlight_epoch;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while a.engine.highlight_epoch == epoch0 {
+        assert!(
+            Instant::now() < deadline,
+            "后台高亮 20s 内未回填（长代码块检测/后台线程失效）"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        a.paint();
+    }
+    let id = a
+        .index
+        .blocks
+        .iter()
+        .find(|g| matches!(g.kind, BlockKind::FencedCode(_)))
+        .expect("文档含围栏代码块")
+        .id;
+    let m = a.cache.layouts.get(&id).expect("代码块必须有布局");
+    assert_eq!(
+        m.key.highlight_epoch, a.engine.highlight_epoch,
+        "后台高亮回填后布局缓存必须按新 epoch 重排，不得复用旧颜色"
+    );
+}
+
+/// G3-02：表格单元格图片的像素字节数可能超过图片缓存上限（单张 400MB 级）；
+/// 刚插入的条目不得被自身逐出，否则插入后立即取值会 panic（修复前）或每帧重解码。
+#[test]
+fn oversized_table_cell_image_is_cached_and_not_redecoded() {
+    let doc = "| 图 |\n| --- |\n| ![截图](big.png) |\n\n尾段\n";
+    let files = [("doc/big.png", 700u32, 600u32)]; // 700*600*4 = 1.68 MiB
+    let (mut a, calls, _files) = app_with_images(doc, Some("doc/note.md"), &files);
+    a.cache.set_image_limit_mb(1);
+    // caret 移到表外段落：表格按网格排版（活动格=无），单元格图片才会加载。
+    a.editor.apply(Intent::MoveDocEnd).unwrap_or_default();
+    a.ensure_layouts_all();
+    a.ensure_tables();
+    assert_eq!(
+        a.cache.inline_images.len(),
+        1,
+        "超大图片仍须保留在缓存中（否则每帧重新解码）"
+    );
+    assert!(
+        a.cache.inline_images.keys().any(|k| k.ends_with("big.png")),
+        "缓存的键应是该图片路径"
+    );
+    let loads = calls.borrow().len();
+    assert_eq!(loads, 1, "首次排版应只解码一次");
+    a.ensure_tables();
+    assert_eq!(
+        calls.borrow().len(),
+        loads,
+        "后续排版必须命中缓存，不得重复解码"
+    );
+}
+
 #[test]
 fn render_is_idempotent_consecutive_frames_equal() {
     // ADR-009 决策五幂等不变量：同一输入连续两次 render 产出逐像素相同的帧缓冲

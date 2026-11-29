@@ -147,6 +147,8 @@ impl App {
         self.input_state.revs.image_base += 1;
         // 整篇替换：远程图片位图/失败记忆/pending 属文档会话，全部清空避免串档。
         self.cache.clear_remote();
+        // 整篇替换后 BlockId 复用：Mermaid 位图/在途/去重一并清理（G3-04）。
+        self.clear_mermaid_session();
         self.ui_state.hover_link = None;
         // 表格列宽覆盖按块 id 生效：整篇替换即整体失效（纯视图态，无副作用）
         self.ui_state.tables.widths.clear();

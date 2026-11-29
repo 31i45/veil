@@ -643,6 +643,8 @@ fn fetch_once(url: &HttpUrl) -> Result<Hop, HttpError> {
     let connect = open_connect(&session, url)?;
     let request = open_request(&connect, url)?;
 
+    // SAFETY: `request` 是 adopt 成功、仍在 RAII 生命周期内的 WinHTTP 请求句柄；
+    // 其余参数为 WinHTTP 文档允许的 NULL/0（无额外头、无请求体、默认上下文）。
     let ok = unsafe {
         sys::WinHttpSendRequest(
             request.raw(),
@@ -657,6 +659,7 @@ fn fetch_once(url: &HttpUrl) -> Result<Hop, HttpError> {
     if ok == 0 {
         return Err(winhttp_error(HttpOp::SendRequest));
     }
+    // SAFETY: 同上的有效请求句柄；第二个参数为可选的上下文指针，NULL 合法。
     let ok = unsafe { sys::WinHttpReceiveResponse(request.raw(), std::ptr::null_mut()) };
     if ok == 0 {
         return Err(winhttp_error(HttpOp::ReceiveResponse));
@@ -688,6 +691,8 @@ fn fetch_once(url: &HttpUrl) -> Result<Hop, HttpError> {
 #[cfg(windows)]
 fn open_session() -> Result<Internet, HttpError> {
     let agent = super::wide(&format!("Veil/{}", env!("CARGO_PKG_VERSION")));
+    // SAFETY: `agent` 是以 NUL 结尾的 UTF-16 缓冲且在本调用期间存活；
+    // 代理/接入串传 NULL 表示「无代理、按默认接入类型」，WinHTTP 文档允许。
     let raw = unsafe {
         sys::WinHttpOpen(
             agent.as_ptr(),
@@ -698,6 +703,7 @@ fn open_session() -> Result<Internet, HttpError> {
         )
     };
     let session = Internet::adopt(raw, HttpOp::OpenSession)?;
+    // SAFETY: `session` 是 open 成功且仍存活的会话句柄；四个超时均为非负毫秒数。
     let ok = unsafe {
         sys::WinHttpSetTimeouts(
             session.raw(),
@@ -716,6 +722,8 @@ fn open_session() -> Result<Internet, HttpError> {
 #[cfg(windows)]
 fn open_connect(session: &Internet, url: &HttpUrl) -> Result<Internet, HttpError> {
     let host = super::wide(&url.host);
+    // SAFETY: `host` 是 NUL 结尾的 UTF-16 主机名且存活到调用结束；
+    // `session` 是仍存活的会话句柄；`url.port` 已由解析器保证在 u16 范围内。
     let raw = unsafe { sys::WinHttpConnect(session.raw(), host.as_ptr(), url.port, 0) };
     Internet::adopt(raw, HttpOp::Connect)
 }
@@ -725,6 +733,8 @@ fn open_request(connect: &Internet, url: &HttpUrl) -> Result<Internet, HttpError
     let verb = super::wide("GET");
     let target = super::wide(&url.target);
     let flags = if url.secure { WINHTTP_FLAG_SECURE } else { 0 };
+    // SAFETY: `connect` 是仍存活的连接句柄；`verb`/`target` 均为 NUL 结尾的
+    // UTF-16 且存活到调用结束；版本/引用/接受类型传 NULL 为文档允许的默认值。
     let raw = unsafe {
         sys::WinHttpOpenRequest(
             connect.raw(),
@@ -742,6 +752,8 @@ fn open_request(connect: &Internet, url: &HttpUrl) -> Result<Internet, HttpError
     // ERROR_WINHTTP_ACCESS_TYPE_DENIED(12018)，导致请求根本发不出去。
     let disable =
         WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_REDIRECTS;
+    // SAFETY: `request` 是仍存活的请求句柄；`disable` 是栈上 u32，长度与指针
+    // 一致且只在本调用内被读取。
     let ok = unsafe {
         sys::WinHttpSetOption(
             request.raw(),
@@ -758,9 +770,14 @@ fn open_request(connect: &Internet, url: &HttpUrl) -> Result<Internet, HttpError
 
 #[cfg(windows)]
 fn verify_connected_peer(request: &Internet, url: &HttpUrl) -> Result<(), HttpError> {
+    // SAFETY: `ConnectionInfo` 全为整数/定长字节数组（无引用、无 niche），
+    // 全零是合法位模式；紧接着 `size` 被覆盖为真实结构大小。
     let mut info: ConnectionInfo = unsafe { std::mem::zeroed() };
     info.size = std::mem::size_of::<ConnectionInfo>() as u32;
     let mut len = info.size;
+    // SAFETY: `request` 为仍存活的请求句柄；`&mut info` 指向按
+    // WINHTTP_CONNECTION_INFO 布局（含 SOCKADDR_STORAGE 的 8 字节对齐）分配的
+    // 栈空间，`len` 声明其字节数，WinHTTP 只会写入不超过该长度的内容。
     let ok = unsafe {
         sys::WinHttpQueryOption(
             request.raw(),
@@ -813,6 +830,8 @@ fn socket_addr(storage: &SockAddrStorage) -> Option<std::net::SocketAddr> {
 fn query_status(request: &Internet) -> Result<u32, HttpError> {
     let mut value: u32 = 0;
     let mut len = std::mem::size_of::<u32>() as u32;
+    // SAFETY: `request` 存活；按 FLAG_NUMBER 查询时 WinHTTP 写入一个 DWORD，
+    // `&mut value`（4 字节）与 `len=4` 匹配，索引/名称参数为 NULL 合法。
     let ok = unsafe {
         sys::WinHttpQueryHeaders(
             request.raw(),
@@ -833,6 +852,8 @@ fn query_status(request: &Internet) -> Result<u32, HttpError> {
 #[cfg(windows)]
 fn query_header_string(request: &Internet, query: u32) -> Result<Option<String>, HttpError> {
     let mut len = 0u32;
+    // SAFETY: 第一次调用只查询所需字节数：缓冲指针为 NULL、`len=0` 是
+    // WinHttpQueryHeaders 文档规定的「查询长度」用法，不会写入任何内存。
     unsafe {
         sys::WinHttpQueryHeaders(
             request.raw(),
@@ -848,6 +869,8 @@ fn query_header_string(request: &Internet, query: u32) -> Result<Option<String>,
     }
     let mut buf = vec![0u16; len as usize + 1];
     let mut cap = buf.len() as u32;
+    // SAFETY: `buf` 按上一步返回的字节数 +1 个 u16 分配（多留 NUL 位），
+    // `cap` 声明其容量；`request` 存活。WinHTTP 只写入 ≤ cap 字节。
     let ok = unsafe {
         sys::WinHttpQueryHeaders(
             request.raw(),
@@ -870,6 +893,8 @@ fn query_header_string(request: &Internet, query: u32) -> Result<Option<String>,
 fn check_content_length(request: &Internet) -> Result<(), HttpError> {
     let mut value: u32 = 0;
     let mut len = std::mem::size_of::<u32>() as u32;
+    // SAFETY: `request` 存活；按 FLAG_NUMBER 查询 Content-Length 写入一个
+    // DWORD，`&mut value` 与 `len=4` 匹配；失败（无该头/溢出）由 `ok != 0` 分支忽略。
     let ok = unsafe {
         sys::WinHttpQueryHeaders(
             request.raw(),
@@ -892,6 +917,9 @@ fn read_body(request: &Internet) -> Result<Vec<u8>, HttpError> {
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         let mut read = 0u32;
+        // SAFETY: `chunk` 是 64 KiB 的独占可写缓冲，`read` 指向一个 u32；
+        // WinHTTP 只写入 ≤ chunk.len() 字节并把实际字节数写回 `read`；
+        // 循环内先校验 `read <= chunk.len()` 再切片。
         let ok = unsafe {
             sys::WinHttpReadData(
                 request.raw(),

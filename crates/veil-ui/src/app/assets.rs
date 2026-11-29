@@ -1,6 +1,20 @@
 use super::*;
 
 impl App {
+    /// 文档整体替换（打开/新建/外部重载/历史预览切换）后清理 Mermaid 会话态。
+    ///
+    /// Mermaid 位图按 `BlockId` 寻址，而 `BlockId` 只在单次文档块结构内唯一：
+    /// 换文档后同一 id 可能对应另一块，若保留旧位图会「显示上一份文档的图」；
+    /// 更隐蔽的是 `mermaid_imgs.contains_key` 会让新块被当成已渲染而永不请求，
+    /// 旧文档的在途请求回包后也会按旧 id 写进新文档。因此换文档与换主题一样，
+    /// 必须清空位图、失败记忆、去重集合与在途队列。
+    pub(crate) fn clear_mermaid_session(&mut self) {
+        self.cache.mermaid_imgs.clear();
+        self.cache.mermaid_failed.clear();
+        self.mermaid_auto_requested.clear();
+        self.pending_mermaid_auto.clear();
+    }
+
     /// 该 Mermaid 块是否处于「已排队 / 渲染中」：请求已投递、尚未回包且还没有位图。
     /// 绘制层据此显示轻量加载提示；回包（成功/失败）后自然返回 false。
     pub(crate) fn mermaid_block_loading(&self, id: BlockId) -> bool {

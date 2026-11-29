@@ -91,6 +91,10 @@ impl Drop for Com {
             return;
         }
         type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+        // SAFETY: `self.0` 非空且一定是本模块通过 `Com::adopt` 取得的、
+        // QueryInterface 之后仍存活的 COM 接口指针；vtable 由 COM 对象保证
+        // 至少 3 项且与 wincodec.h 的 IUnknown 布局一致；Release 只调用一次
+        // （Drop 只执行一次），之后指针不再被使用。
         unsafe {
             let vt = *(self.0 as *const *const usize);
             let release: ReleaseFn = std::mem::transmute(*vt.add(2));
@@ -100,6 +104,11 @@ impl Drop for Com {
 }
 
 /// 取 vtable 第 `index` 个方法的函数指针（调用方按 wincodec.h 声明顺序给类型）。
+///
+/// # Safety
+///
+/// `obj` 必须是非空、仍存活的 COM 接口指针；`index` 必须在该接口 vtable 的
+/// 有效范围内，且 `T` 必须与 wincodec.h 中该槽位的函数签名完全一致。
 unsafe fn method<T: Copy>(obj: *mut c_void, index: usize) -> T {
     let vt = *(obj as *const *const usize);
     std::mem::transmute_copy(&*vt.add(index))
@@ -121,6 +130,8 @@ struct ComGuard {
 impl Drop for ComGuard {
     fn drop(&mut self) {
         if self.initialized {
+            // SAFETY: 仅当本守卫观察到 CoInitializeEx 返回 S_OK/S_FALSE 时置位，
+            // 与初始化严格配对且 Drop 只执行一次。
             unsafe { CoUninitialize() };
         }
     }
@@ -128,9 +139,16 @@ impl Drop for ComGuard {
 
 /// 按路径解码任意 WIC 支持的图片格式为 RGBA8。
 pub fn decode_image(path: &Path) -> Result<ImageData, ImageError> {
+    // SAFETY: decode_impl 的不变量全部由本函数内部建立：COM 在进入时初始化并
+    // 由 ComGuard 配对释放；每个接口指针都经 HRESULT 校验且由 Com RAII 管理，
+    // 所有 vtable 槽位与 wincodec.h 的声明顺序一致（各处注释标明索引）。
     unsafe { decode_impl(path) }
 }
 
+/// # Safety
+///
+/// 调用方必须已保证线程 COM 套间状态由本函数自行初始化/配对释放；本函数内部
+/// 不依赖任何调用方持有的裸指针。当前唯一调用点是 [`decode_image`]。
 unsafe fn decode_impl(path: &Path) -> Result<ImageData, ImageError> {
     let hr = CoInitializeEx(ptr::null_mut(), COINIT_APARTMENTTHREADED);
     if hr < 0 && hr != RPC_E_CHANGED_MODE {
@@ -331,6 +349,43 @@ mod tests {
             "错误须归因到解码器: {err}"
         );
         assert!(err.to_string().contains("HRESULT"), "须保留系统诊断: {err}");
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// 对抗：BMP 头声明 20000×20000（≈1.6 GB RGBA），实际文件只有 54 字节头。
+    /// 解码必须在尺寸门禁/解码阶段快速失败：不按声明尺寸分配巨量内存、不挂起、不 panic。
+    #[test]
+    fn declared_huge_dimensions_fail_fast_without_huge_allocation() {
+        let width = 20_000i32;
+        let height = 20_000i32;
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"BM");
+        bytes.extend_from_slice(&54u32.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&54u32.to_le_bytes());
+        bytes.extend_from_slice(&40u32.to_le_bytes()); // BITMAPINFOHEADER
+        bytes.extend_from_slice(&width.to_le_bytes());
+        bytes.extend_from_slice(&height.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&24u16.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&(20_000u32 * 20_000 * 3).to_le_bytes());
+        for _ in 0..4 {
+            bytes.extend_from_slice(&0i32.to_le_bytes());
+        }
+        let path = temp_input("declared_huge", &bytes);
+        let started = std::time::Instant::now();
+        let err = match decode_image(&path) {
+            Ok(_) => panic!("声明超大尺寸的截断 BMP 必须失败"),
+            Err(err) => err,
+        };
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(10),
+            "不得按声明尺寸慢速解码/分配: {elapsed:?}"
+        );
+        assert!(!err.to_string().is_empty(), "错误须可读");
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 

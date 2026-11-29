@@ -453,11 +453,15 @@ impl App {
                             }
                         }
                     }
-                    let nat = self.cache.inline_images.get(&key).unwrap();
+                    let Some(nat) = self.cache.image(&key, image_base) else {
+                        // 图片刚加载却发现不在缓存（仅当单张超过缓存上限的极端尺寸、
+                        // 且缓存策略不允许保留时才会发生）：降级为 alt 文本，不 panic。
+                        continue;
+                    };
                     items.push(CellImgAsset {
-                        w: nat.value.width,
-                        h: nat.value.height,
-                        pixels: nat.value.pixels.clone(),
+                        w: nat.width,
+                        h: nat.height,
+                        pixels: nat.pixels.clone(),
                         alt,
                     });
                 } else if is_remote_image_url(&url) {

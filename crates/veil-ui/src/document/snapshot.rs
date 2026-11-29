@@ -180,6 +180,9 @@ impl App {
         self.window_state.goal_y = 0.0;
         self.window_state.goal_x = None;
         self.input_state.revs.session += 1;
+        // 预览把编辑器整体换成历史版本：BlockId 与实时文档重叠，Mermaid 位图/在途/去重
+        // 必须清空，否则预览会显示实时文档的图且不再请求（G3-04）。
+        self.clear_mermaid_session();
         self.refresh_index();
     }
 
@@ -193,6 +196,8 @@ impl App {
         self.window_state.goal_y = self.ui_state.history.saved_goal;
         self.window_state.goal_x = None;
         self.input_state.revs.session += 1;
+        // 预览结束换回实时编辑器：同样整体替换块结构，清理预览期间的 Mermaid 会话态（G3-04）。
+        self.clear_mermaid_session();
         self.refresh_index();
     }
 

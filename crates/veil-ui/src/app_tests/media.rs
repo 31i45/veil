@@ -236,6 +236,58 @@ fn export_ensure_renders_mermaid_locally_when_remote_images_off() {
     assert_eq!(a.cache.mermaid_imgs.len(), 1, "本地渲染结果应写入缓存");
 }
 
+/// G3-04：换文档后 Mermaid 位图必须按会话失效——旧实现键只有 `BlockId`，
+/// 换文档后 id 复用会导致新块「显示上一份文档的图」且因 `contains_key` 命中而
+/// 永不重新请求；在途结果也会按旧 id 写进新文档。
+#[test]
+fn switching_documents_drops_mermaid_bitmaps_and_requests_new_image() {
+    let mermaid = RecordingMermaid::new();
+    let store = MemStore::default();
+    store.files.borrow_mut().insert(
+        PathBuf::from("b.md"),
+        "前言 B\n\n```mermaid\ngraph TD\nX-->Y\n```\n"
+            .as_bytes()
+            .to_vec(),
+    );
+    let a_text = "前言 A\n\n```mermaid\ngraph TD\nA-->B\n```\n";
+    let mut a = app_with_mermaid_store(a_text, Some("a.md"), &store, mermaid.clone());
+
+    // A：投递 → 回包 → 位图进入缓存
+    a.trigger_mermaid_auto();
+    let url = mermaid.last_request_url().expect("A 应投递请求");
+    mermaid
+        .poll_queue
+        .borrow_mut()
+        .push((url, Ok(test_mermaid_image(48, 32))));
+    a.poll_remote_images();
+    assert!(!a.cache.mermaid_imgs.is_empty(), "A 的位图应已缓存");
+
+    // 换到 B：旧位图必须清空，不能按复用的 BlockId 串到 B
+    a.open_path(PathBuf::from("b.md"));
+    assert!(
+        a.cache.mermaid_imgs.is_empty(),
+        "换文档后旧位图必须清空，否则 B 会显示 A 的图"
+    );
+    assert!(
+        a.pending_mermaid_auto.is_empty(),
+        "换文档后旧文档的在途请求必须作废"
+    );
+
+    // B 的块必须重新请求，且源码来自 B
+    let before = mermaid.request_count();
+    a.trigger_mermaid_auto();
+    assert_eq!(
+        mermaid.request_count(),
+        before + 1,
+        "换文档后新块必须重新发起渲染请求"
+    );
+    assert_eq!(
+        mermaid.last_request_source().as_deref(),
+        Some("graph TD\nX-->Y"),
+        "请求源码必须来自新文档"
+    );
+}
+
 #[test]
 fn math_block_renders_image_when_caret_outside() {
     // 「a\n\n$$\nx\n$$\n」：数学块 bytes [3,11)，初始 caret=0 在块外

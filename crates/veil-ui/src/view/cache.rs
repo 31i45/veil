@@ -97,6 +97,7 @@ impl Revs {
             doc_margin_q: 0,
             fold_epoch: 0,
             list_epoch: 0,
+            highlight_epoch: 0,
         }
     }
 }
@@ -137,6 +138,10 @@ pub(crate) struct BaseKey {
     /// 有序列表编号代次：编号是全文派生量，文首增删列表项会改变后续块的显示编号，
     /// 而块文本与 BlockId 均可不变（增量重解析只平移），不带此代次会命中陈旧编号。
     list_epoch: u64,
+    /// 长代码块后台异步高亮回填代次：回填后语法颜色变化，排版结果（样式 span）
+    /// 已不同；不纳入基础键会让旧布局/光栅一直命中，颜色永不刷新。
+    /// 任何一个超限 FencedCode 的后台 parse 完成并回填 Highlighter 后递增。
+    highlight_epoch: u64,
 }
 
 /// 表格网格键 = 基础键 + 活动单元格 flat 索引（`u32::MAX` = 无活动格）
@@ -330,7 +335,13 @@ impl Cache {
 
     /// 图片插入后调用：按 LRU 逐出最久未使用条目直到总字节 ≤ 上限。
     /// 只在真的有逐出时才改变 HashMap，稳态零开销。
-    fn evict_images_if_needed(&mut self) {
+    ///
+    /// `keep` 是本次刚插入的 key，永不逐出：单张图片自身的字节数就可能超过
+    /// 整个上限（例如 100 MP 的 RGBA = 400 MB > 200 MiB）。若把刚插入的条目
+    /// 也逐出，缓存会「永远不命中」——每帧重新解码并分配数百 MB，且插入后
+    /// 立即按 key 取值的路径会落空。超大条目保留到下一次插入时再按 LRU 竞争，
+    /// 是缓存「至少容纳当前使用项」的通用不变量，不是对某个尺寸的特例。
+    fn evict_images_if_needed(&mut self, keep: Option<&str>) {
         if self.image_limit_bytes == 0 {
             return;
         }
@@ -353,6 +364,9 @@ impl Cache {
             if current <= target {
                 break;
             }
+            if keep == Some(key.as_str()) {
+                continue; // 刚插入的条目必须留在缓存中
+            }
             // 尝试从 inline 或 remote 移除
             if let Some(memo) = self.inline_images.remove(&key) {
                 current -= Self::estimate_image_bytes(&memo.value);
@@ -370,16 +384,16 @@ impl Cache {
     pub(crate) fn insert_inline_image(&mut self, key: String, memo: Memo<u32, ImageData>) {
         let now = self.now_ns();
         self.image_last_used.insert(key.clone(), Cell::new(now));
-        self.inline_images.insert(key, memo);
-        self.evict_images_if_needed();
+        self.inline_images.insert(key.clone(), memo);
+        self.evict_images_if_needed(Some(&key));
     }
 
     /// 统一的 remote 图片插入入口：记录最近使用时间 + 逐出检查。
     pub(crate) fn insert_remote_image(&mut self, url: String, img: ImageData) {
         let now = self.now_ns();
         self.image_last_used.insert(url.clone(), Cell::new(now));
-        self.remote_images.insert(url, img);
-        self.evict_images_if_needed();
+        self.remote_images.insert(url.clone(), img);
+        self.evict_images_if_needed(Some(&url));
     }
 }
 
@@ -604,6 +618,9 @@ impl App {
         key.doc_margin_q = quantize(self.engine.doc_margin_px(), 100.0);
         key.fold_epoch = self.inline_details_epoch();
         key.list_epoch = self.index.list_epoch;
+        // 后台高亮回填会改变代码块的样式 span：颜色是布局/光栅的不可变产物，
+        // 代次变化必须让全部派生布局失配重排（Highlighter 已缓存颜色，重排即时命中）。
+        key.highlight_epoch = self.engine.highlight_epoch;
         key
     }
 
@@ -712,6 +729,48 @@ mod tests {
         assert!(
             !c.image_last_used.contains_key("a.png"),
             "追踪表须同步清理被逐出条目"
+        );
+    }
+
+    /// 单张图片自身超过上限时必须保留刚插入的条目：否则缓存永不命中，
+    /// 每帧重复解码/分配，且「插入后立即按 key 取值」的调用方会落空。
+    #[test]
+    fn oversized_single_image_is_retained_after_insert() {
+        let mut c = Cache::default();
+        c.set_image_limit_mb(1); // 1 MiB 上限
+        c.insert_inline_image(
+            "huge.png".into(),
+            Memo {
+                key: 1,
+                value: crate::ImageData {
+                    pixels: vec![0u8; 2 * 1024 * 1024], // 2 MiB > 上限
+                    width: 1024,
+                    height: 512,
+                },
+            },
+        );
+        assert!(
+            c.inline_images.contains_key("huge.png"),
+            "刚插入的超大图片不得被自身逐出"
+        );
+        assert!(c.image("huge.png", 1).is_some(), "键命中路径须可取回");
+        // 再插入一张正常图片：超大条目按 LRU 最旧被逐出，新条目保留。
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        c.insert_inline_image(
+            "small.png".into(),
+            Memo {
+                key: 1,
+                value: crate::ImageData {
+                    pixels: vec![0u8; 16 * 1024],
+                    width: 64,
+                    height: 64,
+                },
+            },
+        );
+        assert!(c.inline_images.contains_key("small.png"));
+        assert!(
+            !c.inline_images.contains_key("huge.png"),
+            "下一轮插入时超大条目仍按 LRU 竞争被逐出"
         );
     }
 

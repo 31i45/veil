@@ -54,10 +54,7 @@ impl App {
         self.ui_state.chrome.clear_label_cache();
         // Mermaid 位图随主题重渲：dark 参数进渲染请求，主题切换必须清空位图/失败记忆/去重集合，
         // 下一帧 trigger_mermaid_auto 会按新 theme 重新投递本地渲染请求
-        self.cache.mermaid_imgs.clear();
-        self.cache.mermaid_failed.clear();
-        self.mermaid_auto_requested.clear();
-        self.pending_mermaid_auto.clear();
+        self.clear_mermaid_session();
         // 代次递增后按新调色板重排/重渲：只重做可见块，几何按新高度重算
         self.refresh_index();
         self.ensure_layouts_visible();

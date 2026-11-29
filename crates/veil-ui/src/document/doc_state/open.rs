@@ -247,6 +247,9 @@ impl App {
         self.input_state.revs.image_base += 1;
         // 换文档：远程图片状态属文档会话，清空以免旧请求/结果串到新文档。
         self.cache.clear_remote();
+        // Mermaid 位图按 BlockId 寻址：换文档后 id 会复用，必须清理位图/在途/去重，
+        // 否则新文档可能显示旧图且不再发起请求（G3-04）。
+        self.clear_mermaid_session();
         // 链接提示属旧文档的命中：换文档立即清除，避免悬停浮层残留旧 URL。
         self.ui_state.hover_link = None;
         self.window_state.scroll_y = 0.0;
@@ -302,6 +305,8 @@ impl App {
         self.input_state.revs.image_base += 1;
         // 新建草稿：远程图片状态属旧文档会话，清空。
         self.cache.clear_remote();
+        // 新建草稿同样整体替换块结构：Mermaid 会话态一并清理（G3-04）。
+        self.clear_mermaid_session();
         self.ui_state.hover_link = None;
         self.window_state.scroll_y = 0.0;
         self.window_state.goal_y = 0.0;

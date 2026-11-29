@@ -139,4 +139,20 @@ mod tests {
         assert!((f64::from(nw) / f64::from(nh) - 1.5).abs() < 0.01);
         assert_eq!(out.len(), (nw as usize) * (nh as usize) * 4);
     }
+
+    /// 对抗：声明尺寸与像素缓冲不一致（截断/短读）时不得越界 panic；
+    /// 缺失像素补不透明黑，输出长度严格等于钳制后的 nw*nh*4。
+    #[test]
+    fn megapixel_clamp_tolerates_truncated_pixel_buffer() {
+        let (w, h) = (6000u32, 4000u32);
+        let px = vec![7u8; 16]; // 远短于 w*h*4
+        let (nw, nh, out) = clamp_megapixels(w, h, &px);
+        assert!(nw > 0 && nh > 0);
+        assert_eq!(out.len(), (nw as usize) * (nh as usize) * 4);
+        assert_eq!(
+            &out[out.len() - 4..],
+            &[0, 0, 0, 255],
+            "越界像素（缓冲截断处之后）须补不透明黑"
+        );
+    }
 }

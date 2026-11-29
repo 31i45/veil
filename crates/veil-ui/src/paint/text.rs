@@ -630,7 +630,11 @@ impl App {
                 } else {
                     continue; // 内联 data URL 或草稿相对路径：降级 alt 文本
                 };
-                let nat = &self.cache.inline_images[&key].value;
+                let Some(nat) = self.cache.image(&key, image_base) else {
+                    // 加载成功后仍取不到（超大图片被缓存策略淘汰的极端路径）：
+                    // 与加载失败同义，降级为 alt 文本，不用会 panic 的索引。
+                    continue;
+                };
                 let (dw, dh) = crate::view::image_display_size(
                     nat.width, nat.height, explicit, img_max_w, max_h,
                 );

@@ -21,7 +21,7 @@ if ($actual -ne $expected) { throw "SHA-256 不匹配：预期 $expected，实�
 "SHA-256 核验通过：$actual"
 ```
 
-不要拿其他 Release 的侧车文件核验当前产物。当前便携 `veil.exe` 与 `veil-setup-<version>.exe` 使用自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`，NotAfter `2031-11-23T05:06:11Z`）签名并加 RFC3161 时间戳，仅用于验证签名流水线；显式信任仅限本开发机当前用户，**不是跨机或生产信任锚**，其他机器不会继承此信任。可信生产签名与真实 SmartScreen 验证仍为 **NOT RUN**。SHA-256 一致只证明字节完整，不代表发布者信誉。
+不要拿其他 Release 的侧车文件核验当前产物。当前发布产物为 **UNSIGNED（未签名）**：发布流水线未配置生产证书，workflow 日志会明确记录 `UNSIGNED`。历史自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`，NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用，**不是跨机或生产信任锚**。可信生产签名与真实 SmartScreen 验证仍为 **NOT RUN**。SHA-256 一致只证明字节完整，不代表发布者信誉。
 
 ## 便携升级与移除
 

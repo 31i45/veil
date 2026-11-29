@@ -18,11 +18,11 @@ MIT 是最宽松、最广泛被理解的开源许可证。Veil 从一款个人�
 
 ### 源码在哪里？
 
-[github.com/31i45/veil](https://github.com/31i45/veil)。当前便携 `veil.exe` 与 per-user 安装包 `veil-setup-<version>.exe` 使用开发证书 `CN=Veil Development (Long-term)` 签名（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`）。
+[github.com/31i45/veil](https://github.com/31i45/veil)。当前便携 `veil.exe` 与 per-user 安装包 `veil-setup-<version>.exe` 为**未签名**：发布流水线未配置签名证书。
 
 ### 签名 / 信任状态？
 
-当前便携 exe 与安装包使用**自签名开发证书**，该证书仅在当前开发机上被信任。其他机器会显示未知发布者警告。可信生产签名与真实 SmartScreen 验证仍为 **NOT RUN**。候选生产签名路径（SignPath Foundation — 符合条件的开源项目免费 OV，Azure Artifact Signing — 每月 US$9.99，商业 OV/EV — 每年 US$129 起）见仓库的「信任与验证状态」章节。
+当前便携 exe 与安装包为**未签名**。自签名开发证书 `CN=Veil Development (Long-term)` 只在 2026-11-23 的本机流水线验证中使用，不是发布信任锚。其他机器会显示未知发布者警告。可信生产签名与真实 SmartScreen 验证仍为 **NOT RUN**。候选生产签名路径（SignPath Foundation — 符合条件的开源项目免费 OV，Azure Artifact Signing — 每月 US$9.99，商业 OV/EV — 每年 US$129 起）记录在 `docs/review/external-matters.md`。
 
 ### Veil 会回连服务器吗？
 
@@ -30,7 +30,7 @@ Veil 不包含遥测或分析，也没有后台更新检查，但不能据此表
 
 ### Windows SmartScreen 警告？
 
-因为 Veil 当前使用自签名证书，SmartScreen 可能警告或拦截下载。受信任的生产证书不保证 SmartScreen 不再警告：其信誉系统需要随时间积累，且真实 Mark-of-the-Web 下载验证仍为 **NOT RUN**。
+因为当前构建未签名，SmartScreen 可能警告或拦截下载。受信任的生产证书不保证 SmartScreen 不再警告：其信誉系统需要随时间积累，且真实 Mark-of-the-Web 下载验证仍为 **NOT RUN**。
 
 ### 谁在维护 Veil？
 

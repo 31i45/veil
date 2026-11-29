@@ -1,7 +1,7 @@
 # 外部事项清单
 
 > 维护人：Veil 项目主维护者
-> 最后更新：2026-11-28（v3.1.0 发布轮：首次真实推送与 tag 触发）
+> 最后更新：2026-11-29（v3.1.2 发布轮：核实发布产物未签名，收敛签名计划与文档口径）
 
 本清单记录超出代码仓边界、需由真人/外部系统完成的 release 阻塞项，以及证书等长期维护计划。每项标注责任人、前置条件与当前状态。
 
@@ -9,10 +9,10 @@
 
 | # | 事项 | 责任人 | 前置条件 | 当前状态 |
 |---|---|---|---|---|
-| 1 | **生产可信签名** — SignPath Foundation / Azure Artifact Signing / 商业 OV/EV 三选一 | 主维护者（身份验证 + 付费） | 身份验证完成；证书私钥以 Repository Secrets 形式注入 `VEIL_SIGNING_CERTIFICATE_BASE64` + `VEIL_SIGNING_CERTIFICATE_PASSWORD`；时间戳 URL 配置 `VEIL_SIGNING_TIMESTAMP_URL` | **NOT RUN** — 三条路径候选评估见本地 `evidence/renewal/production-signing-options.md` |
+| 1 | **生产可信签名** — SignPath Foundation / Azure Artifact Signing / 商业 OV/EV 三选一 | 主维护者（身份验证 + 付费） | 身份验证完成；证书私钥以 Repository Secrets 形式注入 `VEIL_SIGNING_CERTIFICATE_BASE64` + `VEIL_SIGNING_CERTIFICATE_PASSWORD`；时间戳 URL 配置 `VEIL_SIGNING_TIMESTAMP_URL` | **NOT RUN** — 当前发布为 **UNSIGNED**。2026-11-29 实测 v3.1.1 Release 的 `veil.exe` 为 `NotSigned`，确认 secrets 未配置；三条候选路径见 §签名与证书维护计划 |
 | 2 | **真实 SmartScreen / MotW 下载** — 从 Release 下载带 Mark-of-the-Web 的产物，验证 SmartScreen 信誉/警告/拦截行为 | 主维护者 + 全新 Windows VM | #1 完成（可信生产签名存在） | **NOT RUN** |
 | 3 | **跨机信任与吊销演练** — 从非开发机下载签名产物，验证发布者身份、证书链、吊销检查 | 主维护者 + 至少一台全新 Windows 设备 | #1 完成（生产签名含 CRL/AIA）；或先在可信生产环境测试 | **NOT RUN** — 自签名证书无公共同名吊销机制 |
-| 4 | **远端 GitHub Actions 真实触发** — 推送 `v*` tag 后验证 CI 全链路（含 Linux core job + Windows release job + dry_run 默认值不发布） | 主维护者 | `v*` tag push | **PASS（2026-11-28, v3.1.1）** — run `46159504267`：`core-linux` 与 `release` 全部成功，Release 发布 4 件资产；历史 v3.1.0 run `46089558590` 同样 PASS |
+| 4 | **远端 GitHub Actions 真实触发** — 推送 `v*` tag 后验证 CI 全链路（含 Linux core job + Windows release job + dry_run 默认值不发布） | 主维护者 | `v*` tag push | **PASS（2026-11-28, v3.1.1）** — run `46159504267`：`core-linux` 与 `release` 全部成功，Release 发布 4 件资产；历史 v3.1.0 run `46089558590` 同样 PASS。v3.1.2 以该 tag 的 run 为准 |
 | 5 | **外部安全审计** — 独立第三方对远程图片抓取、Mermaid 渲染 QuickJS 沙箱、资源上限边界做代码级审计 + 恶意构造测试 | 外部安全团队 | 生产签名 + 发布就绪（确保审计对象即发布对象） | **NOT RUN** — 历史自签名回环/QuickJS 中断边界已自证，但无独立第三方背书 |
 | 6 | ~~**NVDA / 其他 AT 用户测试**~~ — 功能已移除 | — | — | **不适用** — 2026-11-25 产品决定移除 AccessKit 无障碍支持（最终移除提交 `3a6d72d`）：真实 Narrator 只能朗读窗口/文档标题，无法进入菜单与正文。原前置条件（AccessKit handlers、中文语音包）一并关闭，详见 `.trae/specs/remediate-product-trust-and-accessibility/review.md` Review 3 |
 | 7 | **多设备 / 物理打印** — 至少两台物理打印驱动 + 一台虚拟化驱动，验证分页、中文字体、页边距、纸张尺寸 | 主维护者 + 物理/虚拟化打印机环境 | 打印机可用；`platform::print` + `pdf_layout` 已交付 | **NOT RUN** — GDI 打印路径代码已存在，但本轮无物理设备验证 |
@@ -27,11 +27,21 @@
 
 | 项 | 现状 | 触发条件 | 到期前动作 |
 |---|---|---|---|
-| 自签名开发证书 | `CN=Veil Development (Long-term)`，SHA-1 `86C8793A44EF01EE1633BCF769244894326B4526`，NotAfter **2031-11-23T05:06:11Z**；仅本机当前用户根存储信任 | 每次 `v*` tag 发布（secrets 已配置时自动签名 + RFC3161 验签；未配置则明确记录 UNSIGNED） | 在 **2031-08-24** 前二选一：续期自签名（仅限本机/内测）或切换到生产签名 |
-| 生产签名（SignPath / Azure / 商业 OV/EV） | NOT RUN；三方案评估见本地 `evidence/renewal/production-signing-options.md` | SmartScreen/SAC 成为主要投诉，或需要对外分发 | 提前完成身份验证与付费；把 PFX Base64 与密码写入 Repository Secrets，时间戳 URL 写入 Variables |
-| 证书轮换记录 | 指纹同时出现在 README 中英、PRIVACY.md | 任何一次证书更换 | 证书轮换必须单独 commit，并同步更新双 README、PRIVACY 与 `docs/commercial/`，再跑一次签名冒烟 |
+| 自签名开发证书 | `CN=Veil Development (Long-term)`，SHA-1 `86C8793A44EF01EE1633BCF769244894326B4526`，NotAfter **2031-11-23T05:06:11Z**；仅本机当前用户根存储信任。从未进入 Release 流水线 | 仅本地流水线验证 | 在 **2031-08-24** 前决定：废弃，或续期仅用于本机/内测（不能作为发布信任锚） |
+| 生产签名（SignPath / Azure / 商业 OV/EV） | **NOT RUN**；当前 GitHub secrets 未配置，v3.1.1 与 v3.1.2 Release 均为 UNSIGNED | SmartScreen/SAC 成为主要投诉，或需要对外分发 | 提前完成身份验证与付费；把 PFX Base64 与密码写入 Repository Secrets，时间戳 URL 写入 Variables |
+| 证书轮换记录 | 指纹只应出现在已签名的发布记录中；当前文档已不再宣称发布产物已签名 | 任何一次证书更换 | 证书轮换必须单独 commit，并同步更新双 README、PRIVACY、`docs/commercial/` 与本清单，再跑一次签名冒烟 |
 
-> 过期证书不得继续用于发布：`release.yml` 的签名步骤会因验签失败而中止发布，而不是静默产出过期签名的产物。
+### 生产签名候选与决策
+
+| 路径 | 适用条件 | 成本 / 前置 | 建议 |
+|---|---|---|---|
+| SignPath Foundation | 合格开源项目（公开仓库、OSI 许可） | 免费；需身份验证与项目审核 | **首选**：与当前 MIT 开源发布形态最匹配 |
+| Azure Artifact Signing | 需要稳定公共信任、非开源资格或更高可控性 | US$9.99/月；美/加身份验证 | 备选：审核未通过或需要托管签名时 |
+| 商业 OV / EV 证书 | 需要企业发布者身份或更快 SmartScreen 信誉 | US$129+/年；企业身份验证 | 仅在有商业分发需求时 |
+
+决策规则：先申请 SignPath；被拒或周期不可接受时转 Azure；只有需要 EV 级发布者身份时才购买商业证书。证书与私钥不得进入仓库，也不得交给任何 agent。
+
+> 过期证书不得继续用于发布：`release.yml` 的签名步骤会因验签失败而中止发布，而不是静默产出过期签名的产物。未配置 secrets 时 workflow 明确记录 `UNSIGNED` 并继续发布，不会伪造签名。
 
 ## 待办分层（P1 / P2 / P3）
 

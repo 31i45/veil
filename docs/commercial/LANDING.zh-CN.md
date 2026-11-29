@@ -25,7 +25,7 @@ Veil 为作家、思考者、研究者和工程师而生——希望减少干扰
 
 [github.com/31i45/veil/releases](https://github.com/31i45/veil/releases)
 
-SHA-256 验证脚本见根目录 README。当前使用自签名开发证书 `CN=Veil Development (Long-term)` 签名（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`）。受信任的生产签名已规划——见仓库的「信任与验证状态」章节。
+SHA-256 验证脚本见根目录 README。当前发布产物为**未签名**：发布流水线未配置生产证书。受信任的生产签名已规划，状态与路线记录在 `docs/review/external-matters.md`——见仓库的「信任与验证状态」章节。
 
 ## 隐私
 

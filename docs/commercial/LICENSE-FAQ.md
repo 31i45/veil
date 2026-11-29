@@ -18,11 +18,11 @@ Yes. MIT permits commercial use without restrictions. You can ship Veil as part 
 
 ### Where is the source code?
 
-[github.com/31i45/veil](https://github.com/31i45/veil). The current portable `veil.exe` and per-user installer `veil-setup-<version>.exe` are signed with the development certificate `CN=Veil Development (Long-term)` (SHA-1 thumbprint `86C8793A44EF01EE1633BCF769244894326B4526`).
+[github.com/31i45/veil](https://github.com/31i45/veil). The current portable `veil.exe` and per-user installer `veil-setup-<version>.exe` are **unsigned**; no signing certificate is configured in the release pipeline.
 
 ### Signed / Trust status?
 
-The current portable exe and installer use a **self-signed development certificate** trusted only on the current development machine. Other machines will show an unknown-publisher warning. Trusted production signing and real SmartScreen validation remain **NOT RUN**. Candidate production signing paths (SignPath Foundation — free OV for qualifying open-source, Azure Artifact Signing — US$9.99/month, commercial OV/EV — US$129+/year) are documented in the repository's Trust & Verification Status section.
+The current portable exe and installer are **unsigned**. The self-signed development certificate `CN=Veil Development (Long-term)` was used only in a local 2026-11-23 pipeline check and is not a release trust anchor. Other machines will show an unknown-publisher warning. Trusted production signing and real SmartScreen validation remain **NOT RUN**. Candidate production signing paths (SignPath Foundation — free OV for qualifying open-source, Azure Artifact Signing — US$9.99/month, commercial OV/EV — US$129+/year) are recorded in `docs/review/external-matters.md`.
 
 ### Does Veil phone home?
 
@@ -30,7 +30,7 @@ Veil contains no telemetry or analytics and has no background update checks, but
 
 ### Windows SmartScreen warning?
 
-Because Veil currently uses a self-signed certificate, SmartScreen may warn or block downloads. A trusted production certificate does not guarantee that SmartScreen will stop warning: its reputation system accumulates over time, and real Mark-of-the-Web download validation remains **NOT RUN**.
+Because the current build is unsigned, SmartScreen may warn or block downloads. A trusted production certificate does not guarantee that SmartScreen will stop warning: its reputation system accumulates over time, and real Mark-of-the-Web download validation remains **NOT RUN**.
 
 ### Who maintains Veil?
 

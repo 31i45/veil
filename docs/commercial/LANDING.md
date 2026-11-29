@@ -25,7 +25,7 @@ Veil is for writers, thinkers, researchers, and engineers who want distraction-f
 
 [github.com/31i45/veil/releases](https://github.com/31i45/veil/releases)
 
-SHA-256 verification script is in the root README. Currently signed with a self-signed development certificate `CN=Veil Development (Long-term)` (SHA-1 thumbprint `86C8793A44EF01EE1633BCF769244894326B4526`). Trusted production signing is planned — see the repository's Trust & Verification Status section.
+SHA-256 verification script is in the root README. The current release is **unsigned**; no production certificate is configured in the release pipeline. Trusted production signing is planned and tracked in `docs/review/external-matters.md` — see the repository's Trust & Verification Status section.
 
 ## Privacy
 

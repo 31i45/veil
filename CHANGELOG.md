@@ -2,7 +2,7 @@
 
 Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的 commit log。
 
-## Unreleased
+## v3.1.2 — 2026-11-29
 
 ### Changed
 - Markdown 渲染收敛为单一来源：`veil-core::html` 直接消费 AST 生成 HTML，产品导出与 PDF 脚注共用同一条路径；`pulldown-cmark` 退出产品依赖，仅保留为一致性门禁的测试参照
@@ -18,11 +18,14 @@ Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的
 - 阶段评估：`docs/review/evaluation/evaluation-render-ir-errors-2026-11-29.md`
 
 ### Fixed
+- 对抗审计残余风险收口：Mermaid 自动预览改为视口驱动 + 64 MiB 聚合位图预算（LRU，视口内 pin，导出后回压）；远程图片增加 60 s 总时限；QuickJS OOM 后自愈（清挂起异常 + GC，子进程探针验证）；首块近整页高代码块不再产生空白首页；10 MB 性能探针采样 9→21 使 p95 不再恒等最大值（预算未改）
 - 对抗审计 P0/P1：2000 层引用/列表渲染栈溢出、剪贴板 HTML 深嵌套栈溢出、引用定义行尾反斜杠跨行吞正文、CRLF 文档行尾粘贴图片多出空行、长代码块后台高亮回填后布局不更新、超大单图被自身逐出、Mermaid 字体库每次重扫、换文档 Mermaid 位图串档、导出图片预算 TOCTOU 下溢、PDF 超长代码行越出版心、probe-gate 依赖被忽略的 `.trae` 夹具
 - 导出本地图片拒绝带根/UNC 路径（含无源路径的草稿导出），避免打开导出件时隐式访问本地或 SMB 资源
 
 ### Docs
 - 新增对抗审计台账 `docs/review/adversarial-audit-2026-11-29.md` 与阶段评估 `docs/review/evaluation/evaluation-adversarial-audit-2026-11-29.md`
+- 发布文档纠偏：v3.1.1 实际发布产物为 **UNSIGNED**（未配置签名 secrets），双 README、商业落地页、PRIVACY 与外部事项清单统一为真实状态；生产签名的三条候选路径、触发条件与轮换责任写入 `docs/review/external-matters.md`
+- 仓库清理：删除 `target/`、`bench/results/`、空的 `.screenshots/` 与本地产物，移除已被现行报告取代的生成型 QA 报告；仓库只保留当前实现、可复现脚本与仍被引用的证据
 
 ## v3.1.1 — 2026-11-28
 

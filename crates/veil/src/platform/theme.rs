@@ -85,6 +85,8 @@ impl SystemTheme for WinSystemTheme {
         let name = wide("AppsUseLightTheme");
         let mut value: u32 = 1;
         let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: key/name 指向本函数内存活的 NUL 结尾宽字符缓冲；value/size 均指向栈上有效可写变量，
+        // RRF_RT_REG_DWORD 下系统最多写入 4 字节，与声明一致。
         let rc = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -105,6 +107,7 @@ impl SystemTheme for WinSystemTheme {
     /// 系统「显示动画」关闭时整个界面动效停用（可访问性设置，失败按开启处理）。
     fn animations_enabled(&mut self) -> bool {
         let mut enabled: i32 = 1;
+        // SAFETY: 输出指针指向栈上有效可写 i32，SPI_GETCLIENTAREAANIMATION 只写入该值。
         let rc = unsafe {
             SystemParametersInfoW(
                 SPI_GETCLIENTAREAANIMATION,
@@ -131,6 +134,8 @@ impl SystemTheme for WinSystemTheme {
             dw_flags: 0,
             lpsz_default_scheme: std::ptr::null(),
         };
+        // SAFETY: hc 的 cbSize/uiParam 已设为该 ABI 结构实际大小；指针指向栈上有效可写结构，
+        // SPI_GETHIGHCONTRAST 只填充该结构，不保留指针。
         let rc = unsafe {
             SystemParametersInfoW(
                 SPI_GETHIGHCONTRAST,
@@ -190,6 +195,7 @@ impl WindowEffects for WinEffects {
         let brush = match self.brushes.get(&colorref).copied() {
             Some(brush) => brush,
             None => {
+                // SAFETY: 纯值参数（COLORREF）；返回句柄在判空后缓存，进程生命周期内不释放（见字段注释）。
                 let handle = unsafe { CreateSolidBrush(colorref) };
                 if handle.is_null() {
                     return;
@@ -200,6 +206,8 @@ impl WindowEffects for WinEffects {
             }
         };
         // 失败（窗口类已销毁等）静默：内容区仍绘制完整背景，只是失去擦除兜底
+        // SAFETY: hwnd 调用前已判非空；brush 来自上面的缓存/CreateSolidBrush 且进程内不释放，
+        // 窗口类会长期持有该句柄。
         unsafe {
             SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush);
         }
@@ -207,6 +215,7 @@ impl WindowEffects for WinEffects {
 }
 
 fn set_dwm_attr(hwnd: *mut c_void, attribute: u32, value: u32) -> i32 {
+    // SAFETY: hwnd 由调用方判非空；value 是栈上 u32，指针与声明的 4 字节长度一致，调用期存活。
     unsafe {
         DwmSetWindowAttribute(
             hwnd,

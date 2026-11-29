@@ -269,11 +269,13 @@ fn run_print_job(
         lpsz_datatype: std::ptr::null(),
         fw_type: 0,
     };
+    // SAFETY: hdc 是 PrintDlgW 成功返回的有效设备上下文；DOCINFOW 内字符串指针指向本函数内存活到调用结束的宽字符缓冲。
     if unsafe { StartDocW(hdc, &di) } <= 0 {
         return Err(PrintError::StartJob);
     }
     let mut done = 0;
     for i in (from - 1)..to {
+        // SAFETY: hdc 是本次打印作业内有效的设备上下文。
         let page_ok = unsafe { StartPage(hdc) } > 0
             && {
                 let frame = session.render_page(i);
@@ -291,6 +293,7 @@ fn run_print_job(
                     bi_clr_important: 0,
                 };
                 let (w, h) = (frame.width, frame.height);
+                // SAFETY: hdc 有效；bmi 位于栈上且 biSize 与结构一致；bits 指向 frame 的连续像素缓冲，长度恰为 w*h*4，调用期间存活。
                 let lines = unsafe {
                     SetDIBitsToDevice(
                         hdc,
@@ -309,13 +312,16 @@ fn run_print_job(
                 };
                 lines == h as i32
             }
+            // SAFETY: hdc 是本次打印作业内有效的设备上下文。
             && unsafe { EndPage(hdc) } > 0;
         if !page_ok {
+            // SAFETY: hdc 有效且作业尚未完成；AbortDoc 负责回收驱动侧未完成页面。
             unsafe { AbortDoc(hdc) };
             return Err(PrintError::InterruptedPartial);
         }
         done += 1;
     }
+    // SAFETY: hdc 有效且所有页面已 EndPage；调用后不再用该 hdc 作画。
     unsafe { EndDoc(hdc) };
     Ok(done)
 }
@@ -414,6 +420,7 @@ fn run_layout_job(
         lpsz_datatype: std::ptr::null(),
         fw_type: 0,
     };
+    // SAFETY: hdc 是 PrintDlgW 成功返回的有效设备上下文；DOCINFOW 内字符串指针指向本函数内存活到调用结束的宽字符缓冲。
     if unsafe { StartDocW(hdc, &di) } <= 0 {
         return Err(PrintError::StartJob);
     }
@@ -429,7 +436,9 @@ fn run_layout_job(
         let Some(ops) = pl.layout.pages.get(i) else {
             break;
         };
+        // SAFETY: hdc 是本次打印作业内有效的设备上下文。
         if unsafe { StartPage(hdc) } <= 0 {
+            // SAFETY: hdc 有效且作业尚未完成；AbortDoc 负责回收驱动侧未完成页面。
             unsafe { AbortDoc(hdc) };
             return Err(PrintError::InterruptedNewPage);
         }
@@ -445,12 +454,15 @@ fn run_layout_job(
                 off_y,
             );
         }
+        // SAFETY: hdc 是本次打印作业内有效的设备上下文。
         if unsafe { EndPage(hdc) } <= 0 {
+            // SAFETY: hdc 有效且作业尚未完成；AbortDoc 负责回收驱动侧未完成页面。
             unsafe { AbortDoc(hdc) };
             return Err(PrintError::InterruptedPartial);
         }
         done += 1;
     }
+    // SAFETY: hdc 有效且所有页面已 EndPage；调用后不再用该 hdc 作画。
     if unsafe { EndDoc(hdc) } <= 0 {
         return Err(PrintError::InterruptedEnd);
     }
@@ -472,8 +484,10 @@ fn draw_op(
     match op {
         DrawOp::Text(run) => draw_text_run(hdc, run, metrics, font_path, s, off_x, off_y),
         DrawOp::Rect { x, y, w, h, color } => {
+            // SAFETY: 参数为纯值；返回画刷句柄在本作用域内成对 DeleteObject。
             let brush = unsafe { CreateSolidBrush(rgb(*color)) };
             let rect = rect_i32(*x, *y, *w, *h, s, off_x, off_y);
+            // SAFETY: hdc/brush 均为有效句柄；rect 为栈上 RECT，画笔随后立即 DeleteObject。
             unsafe {
                 FillRect(hdc, &rect, brush);
                 DeleteObject(brush);
@@ -489,8 +503,11 @@ fn draw_op(
             ..
         } => {
             let pen =
+                // SAFETY: 参数为纯值；返回画笔句柄在本作用域内成对 DeleteObject。
                 unsafe { CreatePen(PS_SOLID, (*width * s).round().max(1.0) as i32, rgb(*color)) };
+            // SAFETY: hdc 有效，坐标为纯值；自建画笔与旧对象在下述代码中成对恢复/释放。
             let old = unsafe { SelectObject(hdc, pen) };
+            // SAFETY: hdc 有效，坐标为纯值；自建画笔与旧对象在下述代码中成对恢复/释放。
             unsafe {
                 MoveToEx(
                     hdc,
@@ -540,6 +557,7 @@ fn draw_text_run(
     }
     let height = -((run.size * s).round() as i32).max(1);
     let face = font_face_for(font_path);
+    // SAFETY: face 指向本函数内存活的 Vec<u16>，调用期间不被移动或释放；其余为纯值参数。
     let font = unsafe {
         CreateFontW(
             height,
@@ -558,7 +576,9 @@ fn draw_text_run(
             face.as_ptr(),
         )
     };
+    // SAFETY: hdc 与对象句柄有效；取回的旧对象会在作用域结束前恢复，避免 GDI 泄漏。
     let old = unsafe { SelectObject(hdc, font) };
+    // SAFETY: hdc 有效；模式/对齐/颜色均为纯值参数，不持有指针。
     unsafe {
         SetBkMode(hdc, TRANSPARENT);
         SetTextAlign(hdc, TA_LEFT | TA_BASELINE);
@@ -568,6 +588,7 @@ fn draw_text_run(
     let y = off_y + run.y * s;
     let tw = metrics.text_width(&run.text, run.size) * s;
     if let Some(bg) = run.highlight {
+        // SAFETY: 参数为纯值；返回画刷句柄在本作用域内成对 DeleteObject。
         let brush = unsafe { CreateSolidBrush(rgb(bg)) };
         let rect = RectI32 {
             left: x.round() as i32,
@@ -575,12 +596,14 @@ fn draw_text_run(
             right: (x + tw).round() as i32,
             bottom: (y + (run.size - metrics.ascent(run.size)) * s).round() as i32,
         };
+        // SAFETY: hdc/brush 均为有效句柄；rect 为栈上 RECT，画笔随后立即 DeleteObject。
         unsafe {
             FillRect(hdc, &rect, brush);
             DeleteObject(brush);
         }
     }
     let units: Vec<u16> = run.text.encode_utf16().collect();
+    // SAFETY: hdc 有效；units 是本作用域内存活的 UTF-16 缓冲，指针长度与实际一致。
     unsafe {
         TextOutW(
             hdc,
@@ -598,6 +621,7 @@ fn draw_text_run(
         if !on {
             continue;
         }
+        // SAFETY: 参数为纯值；返回画笔句柄在本作用域内成对 DeleteObject。
         let pen = unsafe {
             CreatePen(
                 PS_SOLID,
@@ -605,8 +629,10 @@ fn draw_text_run(
                 rgb(run.color),
             )
         };
+        // SAFETY: hdc 有效，坐标为纯值；自建画笔与旧对象在下述代码中成对恢复/释放。
         let prev = unsafe { SelectObject(hdc, pen) };
         let ly = (y + dy * s).round() as i32;
+        // SAFETY: hdc 有效，坐标为纯值；自建画笔与旧对象在下述代码中成对恢复/释放。
         unsafe {
             MoveToEx(hdc, x.round() as i32, ly, std::ptr::null_mut());
             LineTo(hdc, (x + tw).round() as i32, ly);
@@ -614,6 +640,7 @@ fn draw_text_run(
             DeleteObject(pen);
         }
     }
+    // SAFETY: hdc 与对象句柄有效；取回的旧对象会在作用域结束前恢复，避免 GDI 泄漏。
     unsafe {
         SelectObject(hdc, old);
         DeleteObject(font);
@@ -671,6 +698,7 @@ fn draw_image(
         bi_clr_important: 0,
     };
     let dest = rect_i32(x, y, w, h, s, off_x, off_y);
+    // SAFETY: hdc 有效；bmi 描述 bits 缓冲（w*h*4 字节），二者在调用期间均存活。
     unsafe {
         StretchDIBits(
             hdc,
@@ -698,6 +726,7 @@ impl Print for WinPrint {
         let owner = session
             .window_handle()
             .map(|w| w.hwnd as Hwnd)
+            // SAFETY: pd 是栈上已按 ABI 正确初始化（lStructSize）的结构，调用期间独占。
             .unwrap_or_else(|| unsafe { GetActiveWindow() });
         let mut pd = PrintDlgW {
             l_struct_size: std::mem::size_of::<PrintDlgW>() as u32,
@@ -720,9 +749,11 @@ impl Print for WinPrint {
             h_print_template: std::ptr::null_mut(),
             h_setup_template: std::ptr::null_mut(),
         };
+        // SAFETY: pd 是栈上已按 ABI 正确初始化（lStructSize）的结构，调用期间独占。
         if unsafe { PrintDlgW(&mut pd) } == 0 {
             // PrintDlgW 返回 0 既可能是用户取消也可能是 API 失败：CommDlgExtendedError
             // 为 0 表示用户取消（静默，不打断工作流）；非 0 为错误码，记录诊断。
+            // SAFETY: 无参数，仅读取线程局部错误码。
             let err = unsafe { CommDlgExtendedError() };
             if err != 0 {
                 eprintln!("打印对话框失败 (CommDlgExtendedError=0x{err:04x})");
@@ -735,6 +766,7 @@ impl Print for WinPrint {
         let hdc = pd.h_dc;
         if copies > 1 && !pd.h_dev_mode.is_null() {
             let dm = pd.h_dev_mode as *mut DevModeW;
+            // SAFETY: pd.hDevMode 已判非空；按 DevModeW 布局访问 PrintDlgW 分配的全局内存。
             unsafe {
                 (*dm).dm_fields |= DM_COPIES | DM_COLLATE;
                 (*dm).dm_copies = copies.min(i16::MAX as u16) as i16;
@@ -746,9 +778,11 @@ impl Print for WinPrint {
         }
         // 对话框分配的全局内存句柄按约释放（PD_RETURNDC 下 hDC 由我们 DeleteDC）
         if !pd.h_dev_mode.is_null() {
+            // SAFETY: 句柄来自 PrintDlgW 且调用前已判非空；每个句柄只释放一次。
             unsafe { GlobalFree(pd.h_dev_mode) };
         }
         if !pd.h_dev_names.is_null() {
+            // SAFETY: 句柄来自 PrintDlgW 且调用前已判非空；每个句柄只释放一次。
             unsafe { GlobalFree(pd.h_dev_names) };
         }
         if hdc.is_null() {
@@ -760,8 +794,11 @@ impl Print for WinPrint {
         session.prepare_mermaid();
         // 页帧 = 打印机可打印区（不再额外扣 1 英寸：A4 版面自带配置页边距）；
         // 版面与 PDF 导出共用 pdf_layout，打印只负责把同一页画到设备上。
+        // SAFETY: hdc 有效；查询参数为纯值。
         let dpi = unsafe { GetDeviceCaps(hdc, LOGPIXELSX) }.max(1);
+        // SAFETY: hdc 有效；查询参数为纯值。
         let page_w = unsafe { GetDeviceCaps(hdc, HORZRES) }.max(1);
+        // SAFETY: hdc 有效；查询参数为纯值。
         let page_h = unsafe { GetDeviceCaps(hdc, VERTRES) }.max(1);
         // 统一管线：先按 A4 版面排一次（与导出同源），再等比缩放到可打印区。
         match build_print_layout(session) {
@@ -774,6 +811,7 @@ impl Print for WinPrint {
                     (1, pages)
                 };
                 let result = run_layout_job(hdc, &pl, page_w, page_h, from, to);
+                // SAFETY: hdc 来自 PrintDlgW 且由调用方负责销毁，仅销毁一次。
                 unsafe { DeleteDC(hdc) };
                 match result {
                     Ok(n) => session.notice(&tf(Key::PrintSentPagesUnified, &[&n.to_string()])),
@@ -794,6 +832,7 @@ impl Print for WinPrint {
                     (1, pages)
                 };
                 let result = run_print_job(hdc, session, from, to, dpi);
+                // SAFETY: hdc 来自 PrintDlgW 且由调用方负责销毁，仅销毁一次。
                 unsafe { DeleteDC(hdc) };
                 session.end();
                 match result {

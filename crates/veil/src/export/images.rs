@@ -211,6 +211,19 @@ pub(super) fn localize_images(html: &str, base_dir: Option<&Path>) -> (String, b
     (out, blocked_remote)
 }
 
+/// 本地图片只接受相对路径：UNC / 盘符 / 根相对路径一律拒绝。
+///
+/// 直接 `base_dir.join(value)` 时，带前缀的绝对路径会整段替换 `base_dir`，
+/// UNC 路径甚至会在 `fs::metadata` 阶段发起 SMB 网络请求——与「导出件不得隐式联网」冲突。
+/// `..` 仍放行：产品支持 `../assets/a.png` 这类相对资产（见 `docs/qa/syntax-matrix.md`）。
+fn relative_asset_path(value: &str) -> Option<String> {
+    let rel = percent_decode_path(strip_query_fragment(value));
+    if Path::new(&rel).has_root() {
+        return None;
+    }
+    Some(rel)
+}
+
 /// 判定单个图片 src 的处置方式（`budget` 为剩余可内嵌字节数）。
 fn decide_image_src(src: Option<&str>, base_dir: Option<&Path>, budget: &mut u64) -> ImageSrc {
     let Some(raw) = src else {
@@ -237,7 +250,10 @@ fn decide_image_src(src: Option<&str>, base_dir: Option<&Path>, budget: &mut u64
             let Some(dir) = base_dir else {
                 return ImageSrc::Keep;
             };
-            let path = dir.join(percent_decode_path(strip_query_fragment(value)));
+            let Some(rel) = relative_asset_path(value) else {
+                return ImageSrc::Unavailable;
+            };
+            let path = dir.join(rel);
             let Ok(meta) = std::fs::metadata(&path) else {
                 return ImageSrc::Unavailable;
             };
@@ -434,6 +450,32 @@ mod tests {
     use super::*;
     use crate::export::{html_of, html_of_doc};
     use veil_ui::ExportStyle;
+
+    /// G4：本地图片路径不得带根/前缀，避免导出期读取 `base_dir` 之外或触发 UNC 网络 I/O；
+    /// 相对路径（含 `..`）保持产品既有语义。
+    #[test]
+    fn g4_relative_asset_path_rejects_rooted_and_unc() {
+        assert_eq!(
+            relative_asset_path("assets/a.png").as_deref(),
+            Some("assets/a.png")
+        );
+        assert_eq!(
+            relative_asset_path("../assets/a.png").as_deref(),
+            Some("../assets/a.png")
+        );
+        for bad in [
+            r"\\server\share\a.png",
+            r"C:\Windows\a.png",
+            "/etc/a.png",
+            r"\server\a.png",
+            "%5C%5Cserver%5Cshare%5Ca.png",
+        ] {
+            assert!(
+                relative_asset_path(bad).is_none(),
+                "根/前缀路径必须拒绝：{bad}"
+            );
+        }
+    }
     #[test]
     fn base64_encode_matches_rfc4648_vectors() {
         assert_eq!(base64_encode(b""), "");

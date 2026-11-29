@@ -21,7 +21,8 @@ pub(super) fn write_outline(
     page_refs: &[Ref],
     next_ref: &mut i32,
 ) -> Option<Ref> {
-    if outline.is_empty() {
+    // 无页面则没有可挂载的书签目标：直接不写大纲（避免下方 `len() - 1` 下溢）。
+    if outline.is_empty() || page_refs.is_empty() {
         return None;
     }
 

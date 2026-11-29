@@ -68,6 +68,8 @@ impl ImeAnchor for WinImeAnchor {
             right: x + w,
             bottom: y + h,
         };
+        // SAFETY: hwnd 调用前已判非 0；himc 由 ImmGetContext 返回并在判空后使用，
+        // composition/candidate 是栈上有效结构，调用期间存活；所有路径都在结束前 ImmReleaseContext。
         unsafe {
             let himc = ImmGetContext(hwnd);
             if himc == 0 {

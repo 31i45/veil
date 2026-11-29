@@ -212,6 +212,7 @@ fn open_dialog(title: &str, filter: Vec<u16>, def_ext: &str) -> Option<PathBuf> 
     let mut buf = [0u16; MAX_PATH_U16];
     let mut ofn = OpenFileNameW {
         l_struct_size: std::mem::size_of::<OpenFileNameW>() as u32,
+        // SAFETY: 无参数；返回当前线程活动窗口，可能为空句柄，OPENFILENAMEW 允许空 owner。
         hwnd_owner: unsafe { GetActiveWindow() },
         h_instance: std::ptr::null_mut(),
         lpstr_filter: filter.as_ptr(),
@@ -239,6 +240,8 @@ fn open_dialog(title: &str, filter: Vec<u16>, def_ext: &str) -> Option<PathBuf> 
         dw_reserved: 0,
         flags_ex: 0,
     };
+    // SAFETY: ofn 是栈上按 ABI 初始化（lStructSize/缓冲区指针/容量）的结构；
+    // 文件缓冲与过滤器缓冲在本函数内存活到调用结束，系统只在其中写入。
     if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
         return None;
     }
@@ -268,7 +271,10 @@ fn com_release(obj: *mut c_void) {
     if obj.is_null() {
         return;
     }
+    // SAFETY: 调用方保证 obj 是有效的 COM 接口指针（判空后传入）；vtable 槽由 com_slot 读取，
+    // 索引与接口 ABI 对应；Release 是 AddRef/Release 配对中的释放调用。
     let release: ReleaseFn = unsafe { com_slot(obj, 2) };
+    // SAFETY: release 是上面从有效 vtable 取得的 Release 函数指针，obj 非空且仍持有一次引用。
     unsafe { release(obj) };
 }
 
@@ -299,11 +305,15 @@ fn com_save(
     def_ext: &str,
 ) -> Option<PathBuf> {
     // S_OK = 本次初始化由我们收尾；S_FALSE = 本线程已是 STA（无需收尾）。
+    // SAFETY: 必须在已初始化的线程上调用；null 表示默认进程堆，COINIT_APARTMENTTHREADED 是单线程单元。
     let hr = unsafe { CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED) };
     let owns_com = hr == 0;
     let out =
+        // SAFETY: COM 已在本函数内初始化（或本就处于 STA）；参数均为借用 &str，生命周期覆盖整次调用。
         unsafe { com_save_inner(title, file_name, dir, filter_label, filter_pattern, def_ext) };
     if owns_com {
+        // SAFETY: 仅当上面 CoInitializeEx 返回 S_OK（本次由我们初始化）时配对调用，
+        // 与 CoInitializeEx 在同一线程上严格成对。
         unsafe { CoUninitialize() };
     }
     out

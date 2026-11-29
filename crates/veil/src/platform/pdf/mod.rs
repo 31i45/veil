@@ -537,6 +537,23 @@ mod tests {
         assert!(s.contains("/Dest"));
     }
 
+    /// G4：书签非空但页面为空时不得因 `page_refs.len() - 1` 下溢 panic，应直接不写大纲。
+    #[test]
+    fn g4_outline_without_pages_returns_none_without_panic() {
+        let mut pdf = Pdf::new();
+        let items = vec![OutlineItem {
+            title: "中文标题".into(),
+            level: 1,
+            page_idx: 0,
+            top_y: 64.0,
+        }];
+        let mut next_ref = 1;
+        assert!(
+            super::outline::write_outline(&mut pdf, &items, &[], &mut next_ref).is_none(),
+            "无页面时必须安全返回 None"
+        );
+    }
+
     /// B7：H1/H2/H3 中文书签的 PDF 目录对象必须形成正确层级树，
     /// 标题文本按 UTF-16BE 写入（不丢中文），页数/书签数与输入一致。
     #[cfg(windows)]

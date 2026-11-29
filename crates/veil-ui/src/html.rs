@@ -224,12 +224,23 @@ struct Frame {
     children: Vec<Node>,
 }
 
+/// 外部剪贴板 HTML 的最大元素嵌套深度。
+///
+/// 语法树由 `render_blocks`/`render_inline` 递归消费，`Node` 的析构本身也是递归的；
+/// 不设上限时，恶意或异常剪贴板（如数十万层 `<div>`）会在渲染或析构阶段栈溢出，
+/// 导致进程直接终止（G4：剪贴板外部输入可达，不可 catch）。
+/// 超限的起始标签直接丢弃（其文本内容仍被外层帧保留），保证「有界且不丢文本」。
+const MAX_NESTING: usize = 512;
+
 fn parse(toks: &[Tok]) -> Vec<Node> {
     let mut stack = vec![Frame {
         name: String::new(),
         attrs: Vec::new(),
         children: Vec::new(),
     }];
+    // 超过 MAX_NESTING 被丢弃的起始标签数量；其配对的结束标签需同步跳过，
+    // 避免误闭合仍保留的外层帧。
+    let mut skipped = 0usize;
     for t in toks {
         match t {
             Tok::Text(s) => {
@@ -256,6 +267,8 @@ fn parse(toks: &[Tok]) -> Vec<Node> {
                             attrs: attrs.clone(),
                             children: Vec::new(),
                         });
+                } else if stack.len() >= MAX_NESTING {
+                    skipped += 1;
                 } else {
                     stack.push(Frame {
                         name: name.clone(),
@@ -265,6 +278,10 @@ fn parse(toks: &[Tok]) -> Vec<Node> {
                 }
             }
             Tok::End(name) => {
+                if skipped > 0 {
+                    skipped -= 1;
+                    continue;
+                }
                 // 容错：只闭合最近的同名帧，缺闭合的中间帧一并隐式闭合
                 let Some(pos) = stack.iter().rposition(|f| &f.name == name) else {
                     continue;
@@ -980,5 +997,68 @@ mod tests {
         // 缺 </b>：闭合 p 时隐式收拢
         assert_eq!(html_to_markdown("<p>a<b>b</p>"), "a**b**\n");
         assert_eq!(html_to_markdown("<p>a"), "a\n");
+    }
+
+    // ---- G4：外部剪贴板 HTML 鲁棒性 ----
+
+    fn g4_lcg(state: &mut u64) -> u64 {
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        *state >> 33
+    }
+
+    #[test]
+    fn g4_clipboard_unicode_no_panic() {
+        // 非 ASCII / 组合字符 / 截断实体紧贴定界符：切片必须落在字符边界。
+        let cases = [
+            "<p>中文😀</p>",
+            "<p title=\"😀\">中</p>",
+            "<a href=中文>链接😀</a>",
+            "<div class=😀>中</div>",
+            "<!-- 😀 注释 --><p>a</p>",
+            "<!-- 😀",
+            "&amp",
+            "&#x1F600",
+            "&#1114112;",
+            "&#0;",
+            "<pre>😀\r\n中\r🦀</pre>",
+            "<p>e\u{301}👨‍👩‍👧‍👦\u{202e}</p>",
+            "<table><tr><td>中😀</td></tr></table>",
+            "<script>😀<1</script><p>ok</p>",
+        ];
+        for html in cases {
+            let md = html_to_markdown(html);
+            assert!(md.len() < 8 * 1024 * 1024);
+        }
+        let mut state = 0x1234_5678_u64;
+        let alphabet = [
+            "<", ">", "/", "p", "div", "pre", "=", "\"", "'", " ", "\n", "&", "#", ";", "中", "😀",
+            "\u{200d}", "e\u{301}", "\r",
+        ];
+        for _ in 0..1500 {
+            let mut html = String::new();
+            let n = 1 + (g4_lcg(&mut state) % 50);
+            for _ in 0..n {
+                html.push_str(alphabet[(g4_lcg(&mut state) as usize) % alphabet.len()]);
+            }
+            let _ = html_to_markdown(&html);
+        }
+    }
+
+    #[test]
+    fn g4_clipboard_deep_nesting_is_bounded() {
+        // 恶意剪贴板可构造极深嵌套：解析/渲染必须保持有界，不得栈溢出。
+        const DEPTH: usize = 200_000;
+        let mut html = String::with_capacity(DEPTH * 11 + 16);
+        for _ in 0..DEPTH {
+            html.push_str("<div>");
+        }
+        html.push('x');
+        for _ in 0..DEPTH {
+            html.push_str("</div>");
+        }
+        let md = html_to_markdown(&html);
+        assert!(md.contains('x'), "深层嵌套正文不应丢失：{md:.64}");
     }
 }

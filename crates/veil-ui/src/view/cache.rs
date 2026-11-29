@@ -561,6 +561,9 @@ impl Cache {
         self.rasters
             .retain(|id, m| alive(*id) && m.key.base == *base);
         self.raster_windows.retain(|id, _| alive(*id));
+        // Mermaid 位图按 BlockId 寻址：块被编辑后旧 id 死亡，位图（单张可达数十 MiB）
+        // 若不回收会在反复编辑中无界增长。只按存活 id 剪，不动按内容寻址的失败记忆。
+        self.mermaid_imgs.retain(|id, _| alive(*id));
         self.tables
             .retain(|id, m| alive(*id) && m.key.base == *base);
         self.math_imgs.retain(|id, m| {
@@ -695,6 +698,32 @@ mod tests {
     fn ids() -> Vec<BlockId> {
         let s = veil_core::Session::open("# a\n\nb\n\nc\n");
         s.blocks().iter().map(|(id, _, _)| *id).collect()
+    }
+
+    /// 复核回归（R-B-02）：Mermaid 位图按 BlockId 寻址，块死亡后不得残留。
+    /// 单张位图可达数十 MiB，反复编辑会产生新 BlockId 而旧位图永不回收。
+    #[test]
+    fn prune_alive_drops_mermaid_bitmaps_of_dead_blocks() {
+        let ids = ids();
+        let mut c = Cache::default();
+        let revs = Revs::default();
+        let base = revs.base(800.0, 1.0, 600.0, false, 0);
+        let img = || crate::mermaid_renderer::MermaidImage {
+            data: vec![255; 4],
+            width: 1,
+            height: 1,
+            svg_text: None,
+            px_to_pt: 0.375,
+        };
+        c.mermaid_imgs.insert(ids[0], img());
+        c.mermaid_imgs.insert(ids[1], img());
+        let alive: HashSet<BlockId> = [ids[1]].into_iter().collect();
+        c.prune_alive(|id| alive.contains(&id), &revs, &base);
+        assert!(
+            !c.mermaid_imgs.contains_key(&ids[0]),
+            "死亡块的 Mermaid 位图必须回收"
+        );
+        assert!(c.mermaid_imgs.contains_key(&ids[1]), "存活块的位图必须保留");
     }
 
     /// 图片缓存超上限时按 LRU 逐出最旧条目（TR-3.1）。

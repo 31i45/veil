@@ -335,3 +335,41 @@ fn g1_deep_list_does_not_overflow() {
     let html = product(&md);
     assert_eq!(html.matches("<li>").count(), 800, "列表项不得丢失");
 }
+
+/// 复核回归（G1-02 / review-a）：反斜杠只转义 ASCII 标点。
+/// 行尾孤立 `\` 后是换行/空白的常规文档不得让 dest 跨行吞掉下一行正文，
+/// CRLF 不得把 `\r` 带进 href，`<x\>` 的 `>` 被转义后定义必须非法。
+#[test]
+fn g1_ref_def_trailing_backslash_does_not_swallow_next_line() {
+    let cases = [
+        (
+            "[a][a]\n\n[a]: x\\\nnext\n",
+            "<a href=\"x%5C\">a</a>",
+            Some("next"),
+        ),
+        (
+            "[a][a]\n\n[a]: x\\\r\nnext\r\n",
+            "<a href=\"x%5C\">a</a>",
+            Some("next"),
+        ),
+        ("[a][a]\n\n[a]: x\\ \n", "<a href=\"x%5C\">a</a>", None),
+        ("[a][a]\n\n[a]: x\\\\\n", "<a href=\"x%5C\">a</a>", None),
+    ];
+    for (md, href, visible) in cases {
+        let html = commonmark(md);
+        assert!(html.contains(href), "{md:?} -> {html}");
+        assert!(
+            !html.contains("%0A") && !html.contains("%0D"),
+            "href 不得含换行: {html}"
+        );
+        if let Some(v) = visible {
+            assert!(html.contains(v), "下一行正文必须保留: {html}");
+        }
+    }
+    // `<x\>`：`>` 被转义，尖括号 dest 无合法闭合 → 定义非法，链接保持纯文本。
+    let html = commonmark("[a][a]\n\n[a]: <x\\>\n");
+    assert!(
+        html.contains("[a][a]"),
+        "非法尖括号 dest 不应被接受: {html}"
+    );
+}

@@ -1346,6 +1346,29 @@ fn paste_image_at_crlf_line_end_keeps_single_line_break() {
     );
 }
 
+/// 复核回归（G2-04 / review-a）：行尾判定不得取固定 2 字节窗口。
+/// 下一行首字符是多字节字符（中文/emoji）时，窗口切在字符中间会让 `text_slice`
+/// 返回 None，把行尾误判成行中而多插一个换行（凭空多出空行）。
+#[test]
+fn paste_image_at_lf_line_end_before_multibyte_char_keeps_single_break() {
+    for next in ["中", "😀", "𝕳"] {
+        let mut f = app_paste_image(
+            &format!("abc\n{next}"),
+            Some("dir/notes.md"),
+            None,
+            None,
+            Some(solid(2, 2)),
+            Ok("notes.assets/image-1.png".into()),
+        );
+        assert!(f.app.editor.set_caret(3), "abc 之后、LF 之前");
+        f.app.paste_clipboard();
+        assert_eq!(
+            doc_text(&f.app),
+            format!("abc\n![](notes.assets/image-1.png)\n{next}"),
+            "行尾粘贴不得因下一行首字符是多字节而多出空行（{next}）"
+        );
+    }
+}
 /// 回归（G2-04 伴随）：CRLF 文档行中粘贴图片，前后换行都应使用 CRLF。
 #[test]
 fn paste_image_mid_crlf_line_uses_crlf_breaks() {

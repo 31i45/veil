@@ -122,6 +122,12 @@ pub(crate) fn parse_link_ref_def(text: &str, base: usize) -> Option<RefDefAst> {
             loop {
                 match b.get(k) {
                     None | Some(b'\n') | Some(b'<') => return None,
+                    // 反斜杠只转义 ASCII 标点：`\>` 不是闭合尖括号，
+                    // 因此 `<x\>` 应判为缺少合法 dest（与 CommonMark 一致）。
+                    Some(b'\\') => match b.get(k + 1) {
+                        Some(&n) if n.is_ascii_punctuation() => k += 2,
+                        _ => k += 1,
+                    },
                     Some(b'>') => break (s, k, k + 1),
                     _ => k += 1,
                 }
@@ -133,14 +139,13 @@ pub(crate) fn parse_link_ref_def(text: &str, base: usize) -> Option<RefDefAst> {
             let mut depth = 0i32;
             loop {
                 match b.get(k) {
-                    // 行尾孤立反斜杠按字面处理：不能越过 `text` 末尾，否则 dest 区间
-                    // 会落在文档之外，破坏行内 IR 不变量（引用式链接 url 失效）。
-                    Some(b'\\') => {
-                        k += 1;
-                        if k < b.len() {
-                            k += 1;
-                        }
-                    }
+                    // 反斜杠只转义 ASCII 标点。行尾孤立反斜杠（`\` 后是换行/EOF/空白）
+                    // 按字面处理：不能把换行当作被转义字符而继续扫描，否则 dest 会跨行
+                    // 吞掉下一行正文；也不能越过 `text` 末尾破坏行内 IR 不变量。
+                    Some(b'\\') => match b.get(k + 1) {
+                        Some(&n) if n.is_ascii_punctuation() => k += 2,
+                        _ => k += 1,
+                    },
                     Some(b'(') => {
                         depth += 1;
                         k += 1;

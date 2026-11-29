@@ -286,13 +286,19 @@ impl App {
         let prefix = if at_line_start { "" } else { eol };
 
         // 行尾判定：光标后是 \n、是 CRLF 的 \r\n，或就在文档末尾。
-        // 只认 `\n` 时，CRLF 行尾（下一字节是 `\r`）会被误判为行中，
-        // 于是多补一个换行 → 图片后凭空多出空行且混入 LF。
+        // 逐字节判断，不取固定 2 字节窗口：窗口会切在多字节字符中间，
+        // `text_slice` 返回 None 会把同行的中文/emoji 误判为行中而多插换行。
+        let byte_at = |i: usize| -> Option<u8> {
+            session
+                .text_slice(Range::new(i, (i + 1).min(text_len)))
+                .and_then(|s| s.as_bytes().first().copied())
+        };
         let at_line_end = start >= text_len
-            || session
-                .text_slice(Range::new(start, (start + 2).min(text_len)))
-                .map(|s| s.starts_with('\n') || s.starts_with("\r\n"))
-                .unwrap_or(false);
+            || match byte_at(start) {
+                Some(b'\n') => true,
+                Some(b'\r') => byte_at(start + 1) == Some(b'\n'),
+                _ => false,
+            };
         let suffix = if at_line_end { "" } else { eol };
 
         format!("{prefix}![]({path}){suffix}")

@@ -247,11 +247,13 @@ fn decide_image_src(src: Option<&str>, base_dir: Option<&Path>, budget: &mut u64
         // file:/javascript:/盘符绝对路径等：不读取、不写出，降级为 alt。
         Some(_) => ImageSrc::Unavailable,
         None => {
-            let Some(dir) = base_dir else {
-                return ImageSrc::Keep;
-            };
+            // 无论有无 `base_dir`，带根/UNC 的 src 都不允许保留：草稿导出件
+            // 打开时会隐式访问本地绝对路径或发起 SMB 请求（R-A-01）。
             let Some(rel) = relative_asset_path(value) else {
                 return ImageSrc::Unavailable;
+            };
+            let Some(dir) = base_dir else {
+                return ImageSrc::Keep;
             };
             let path = dir.join(rel);
             let Ok(meta) = std::fs::metadata(&path) else {
@@ -263,6 +265,11 @@ fn decide_image_src(src: Option<&str>, base_dir: Option<&Path>, budget: &mut u64
             let Ok(bytes) = std::fs::read(&path) else {
                 return ImageSrc::Unavailable;
             };
+            // 按实读字节复核预算：metadata 与 read 之间文件可能变大（TOCTOU），
+            // 只信声明长度会让 `-=` 下溢。超限按不可用降级，不写出超预算内容。
+            if bytes.len() as u64 > MAX_INLINE_IMAGE_BYTES || bytes.len() as u64 > *budget {
+                return ImageSrc::Unavailable;
+            }
             let Some(mime) = image_mime(&bytes) else {
                 return ImageSrc::Unavailable;
             };
@@ -476,6 +483,48 @@ mod tests {
             );
         }
     }
+    /// 复核回归（R-A-01）：没有 `base_dir` 的草稿导出时，带根/UNC 的 src 也必须拒绝，
+    /// 否则导出的 HTML 一打开就会访问本地绝对路径或发起 SMB 请求。
+    #[test]
+    fn draft_export_rejects_rooted_image_src_without_base_dir() {
+        let mut budget = 1024u64;
+        for src in [
+            "//host/share/a.png",
+            r"\\server\share\a.png",
+            "/etc/a.png",
+            r"C:\Windows\a.png",
+            r"\\?\C:\a.png",
+        ] {
+            assert!(
+                matches!(
+                    decide_image_src(Some(src), None, &mut budget),
+                    ImageSrc::Unavailable
+                ),
+                "草稿导出必须拒绝根/UNC src：{src}"
+            );
+        }
+        assert_eq!(budget, 1024, "被拒绝的 src 不得消耗预算");
+        // 纯相对路径保持原样（无法内嵌时由打开端按同目录解析）。
+        assert!(matches!(
+            decide_image_src(Some("assets/a.png"), None, &mut budget),
+            ImageSrc::Keep
+        ));
+    }
+
+    /// 复核回归（G5-05）：预算按实读字节复核，不得因元数据与读取之间的差异下溢。
+    #[test]
+    fn inline_budget_never_underflows_on_oversized_file() {
+        let dir = temp_dir("budget-underflow");
+        let p = dir.join("a.png");
+        let bytes = [0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
+        std::fs::write(&p, bytes).unwrap();
+        let mut budget = 4u64; // 小于文件实际长度
+        let got = decide_image_src(Some("a.png"), Some(&dir), &mut budget);
+        assert!(matches!(got, ImageSrc::Unavailable), "超预算文件应降级");
+        assert_eq!(budget, 4, "预算不得下溢/被扣减");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn base64_encode_matches_rfc4648_vectors() {
         assert_eq!(base64_encode(b""), "");

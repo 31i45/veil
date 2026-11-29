@@ -4,10 +4,10 @@
 
 ## v3.1.3 发布轮（2026-11-29）
 
-> 补丁版：对抗审计残余风险收口 + 仓库清理 + 发布文档纠偏。`v3.1.2` tag 未产出 Release。
+> 补丁版：对抗审计残余风险收口 + 仓库清理 + 发布文档纠偏。v3.1.2 发布轮未产出 Release，其 tag 已删除。
 
 - workspace 版本：**3.1.3**；tag commit `8990b67`。
-- `v3.1.2` tag（run `46240737462`）在 `cargo test`、clippy 之后止于「第三方许可清单新鲜度」：`THIRD-PARTY-LICENSES.md` 仍写 364 个包，而 `Cargo.lock` 已是 362 个。未创建 Release；改以 v3.1.3 重新生成许可清单后发布。
+- v3.1.2 发布轮（run `46240737462`）在 `cargo test`、clippy 之后止于「第三方许可清单新鲜度」：`THIRD-PARTY-LICENSES.md` 仍写 364 个包，而 `Cargo.lock` 已是 362 个。未创建 Release，tag 已删除（失败 run 保留为审计记录）；改以 v3.1.3 重新生成许可清单后发布。
 - 本机门禁（2026-11-29）：`cargo test --workspace --release -- --test-threads=1` **2342 行合计 passed / 0 failed / 19 ignored**（23 个测试二进制）；clippy 0；fmt 通过；`third_party_notices.ps1 -Check` OK；`tools/verify/probe-gate.ps1` PASS（平衡电源计划下运行）；tier-0 smoke PASS。
 - 发布资产与 SHA-256：Release <https://github.com/31i45/veil/releases/tag/v3.1.3>，4 件（`veil.exe`、`veil.exe.sha256`、`veil-setup-3.1.3.exe`、`veil-setup-3.1.3.exe.sha256`）。
   - `veil.exe` **14,259,712 B**，SHA-256 `c903298920d3013bb911e625882273e3ff215d8b3abdfae27d0c5a743993a753`，ProductVersion `3.1.3`

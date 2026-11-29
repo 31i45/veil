@@ -1,6 +1,6 @@
 # 第三方许可清单
 
-产品：Veil 3.1.1
+产品：Veil 3.1.2
 生成命令：`pwsh -NoProfile -File tools/third_party_notices.ps1`
 校验命令：`pwsh -NoProfile -File tools/third_party_notices.ps1 -Check`
 
@@ -8,9 +8,9 @@
 
 对于 SPDX OR 表达式，本项目选择白名单内的宽松许可；未选择的许可不构成适用条款。
 
-- Rust 包（含 workspace 成员）：364
+- Rust 包（含 workspace 成员）：362
 - 内嵌第三方资产：3（Mermaid、linkedom、QuickJS）
-- 包根目录找到许可证全文的包：319
+- 包根目录找到许可证全文的包：317
 - 仅在子目录（递归至 3 层）找到全文的包：1
 - 由 manifest license_file 指定的全文：0
 - 由 workspace 根 LICENSE 覆盖的包：4
@@ -114,7 +114,6 @@
 | futures-task | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | gethostname | 1.1.0 | Apache-2.0 | https://codeberg.org/swsnr/gethostname.rs.git |
-| getopts | 0.2.24 | MIT OR Apache-2.0 | https://github.com/rust-lang/getopts |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | gif | 0.14.2 | MIT OR Apache-2.0 | https://github.com/image-rs/image-gif |
 | half | 2.7.1 | MIT OR Apache-2.0 | https://github.com/VoidStarKat/half-rs |
@@ -322,12 +321,11 @@
 | unicode-script | 0.5.9 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-script |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-segmentation |
 | unicode-vo | 0.1.0 | MIT/Apache-2.0 | https://github.com/RazrFalcon/unicode-vo |
-| unicode-width | 0.2.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
 | usvg | 0.50.0 | Apache-2.0 OR MIT | https://github.com/linebender/resvg |
-| veil | 3.1.1 | MIT (workspace) | - |
-| veil-core | 3.1.1 | MIT (workspace) | - |
-| veil-mermaid-offline | 3.1.1 | MIT (workspace) | - |
-| veil-ui | 3.1.1 | MIT (workspace) | - |
+| veil | 3.1.2 | MIT (workspace) | - |
+| veil-core | 3.1.2 | MIT (workspace) | - |
+| veil-mermaid-offline | 3.1.2 | MIT (workspace) | - |
+| veil-ui | 3.1.2 | MIT (workspace) | - |
 | version_check | 0.9.5 | MIT/Apache-2.0 | https://github.com/SergioBenitez/version_check |
 | wait-timeout | 0.2.1 | MIT/Apache-2.0 | https://github.com/alexcrichton/wait-timeout |
 | walkdir | 2.5.1 | Unlicense/MIT | https://github.com/BurntSushi/walkdir |
@@ -3415,10 +3413,10 @@ SOFTWARE.
 ### 2cf6ff8b378634e65ac1e092f9c64aaa315a79b056dcbbc75a05a2c817c57fba
 
 适用包：
-- `veil` 3.1.1 (`LICENSE (workspace root)`)
-- `veil-core` 3.1.1 (`LICENSE (workspace root)`)
-- `veil-mermaid-offline` 3.1.1 (`LICENSE (workspace root)`)
-- `veil-ui` 3.1.1 (`LICENSE (workspace root)`)
+- `veil` 3.1.2 (`LICENSE (workspace root)`)
+- `veil-core` 3.1.2 (`LICENSE (workspace root)`)
+- `veil-mermaid-offline` 3.1.2 (`LICENSE (workspace root)`)
+- `veil-ui` 3.1.2 (`LICENSE (workspace root)`)
 
 ~~~text
 MIT License
@@ -5562,7 +5560,6 @@ END OF TERMS AND CONDITIONS
 适用包：
 - `bitflags` 1.3.2 (`LICENSE-MIT`)
 - `bitflags` 2.13.2 (`LICENSE-MIT`)
-- `getopts` 0.2.24 (`LICENSE-MIT`)
 - `log` 0.4.35 (`LICENSE-MIT`)
 - `num-traits` 0.2.19 (`LICENSE-MIT`)
 - `regex` 1.13.2 (`LICENSE-MIT`)
@@ -6837,7 +6834,6 @@ DEALINGS IN THE SOFTWARE.
 适用包：
 - `unicode-bidi` 0.3.18 (`LICENSE-MIT`)
 - `unicode-segmentation` 1.13.3 (`LICENSE-MIT`)
-- `unicode-width` 0.2.3 (`LICENSE-MIT`)
 
 ~~~text
 Copyright (c) 2015 The Rust Project Developers
@@ -9207,7 +9203,6 @@ SOFTWARE.
 - `flate2` 1.1.11 (`LICENSE-APACHE`)
 - `fnv` 1.0.7 (`LICENSE-APACHE`)
 - `gethostname` 1.1.0 (`LICENSE`)
-- `getopts` 0.2.24 (`LICENSE-APACHE`)
 - `gif` 0.14.2 (`LICENSE-APACHE`)
 - `hashbrown` 0.17.2 (`LICENSE-APACHE`)
 - `hermit-abi` 0.5.3 (`LICENSE-APACHE`)
@@ -9256,7 +9251,6 @@ SOFTWARE.
 - `unicode-bidi` 0.3.18 (`LICENSE-APACHE`)
 - `unicode-segmentation` 1.13.3 (`LICENSE-APACHE`)
 - `unicode-vo` 0.1.0 (`LICENSE-APACHE`)
-- `unicode-width` 0.2.3 (`LICENSE-APACHE`)
 - `version_check` 0.9.5 (`LICENSE-APACHE`)
 - `wait-timeout` 0.2.1 (`LICENSE-APACHE`)
 - `wasi` 0.11.1+wasi-snapshot-preview1 (`LICENSE-APACHE`)

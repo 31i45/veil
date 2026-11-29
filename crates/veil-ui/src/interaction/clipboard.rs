@@ -274,22 +274,26 @@ impl App {
         let text_len = session.text_len();
         let caret = self.editor.caret();
         let start = self.editor.selection().map(|s| s.start).unwrap_or(caret);
+        // 换行沿用文档风格：CRLF 文档里插入 LF 会混入两种换行（源码真值不变量）。
+        let eol = self.editor.line_ending();
 
-        // 行首判定：光标前一字节是 \n，或就在文档开头
+        // 行首判定：光标前一字节是 \n，或就在文档开头（CRLF 的前一字节同样是 \n）
         let at_line_start = start == 0
             || session
                 .text_slice(Range::new(start - 1, start))
                 .map(|s| s == "\n")
                 .unwrap_or(false);
-        let prefix = if at_line_start { "" } else { "\n" };
+        let prefix = if at_line_start { "" } else { eol };
 
-        // 行尾判定：光标后一字节是 \n，或就在文档末尾
+        // 行尾判定：光标后是 \n、是 CRLF 的 \r\n，或就在文档末尾。
+        // 只认 `\n` 时，CRLF 行尾（下一字节是 `\r`）会被误判为行中，
+        // 于是多补一个换行 → 图片后凭空多出空行且混入 LF。
         let at_line_end = start >= text_len
             || session
-                .text_slice(Range::new(start, (start + 1).min(text_len)))
-                .map(|s| s == "\n")
+                .text_slice(Range::new(start, (start + 2).min(text_len)))
+                .map(|s| s.starts_with('\n') || s.starts_with("\r\n"))
                 .unwrap_or(false);
-        let suffix = if at_line_end { "" } else { "\n" };
+        let suffix = if at_line_end { "" } else { eol };
 
         format!("{prefix}![]({path}){suffix}")
     }

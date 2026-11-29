@@ -1272,6 +1272,48 @@ fn paste_prefers_text_over_image() {
     assert!(f.calls.borrow().is_empty(), "有文本时不得落盘图片");
 }
 
+/// 回归（G2-04）：CRLF 文档在行尾粘贴图片时，旧实现只把 `\n` 认作行尾，
+/// 把下一字节 `\r` 误判为行中，于是补出第二个换行 → 图片后凭空多一个空行，
+/// 并在 CRLF 文档里混入 LF。期望：图片独占一行、沿用 CRLF、不产生空行。
+#[test]
+fn paste_image_at_crlf_line_end_keeps_single_line_break() {
+    let mut f = app_paste_image(
+        "abc\r\ndef",
+        Some("dir/notes.md"),
+        None,
+        None,
+        Some(solid(2, 2)),
+        Ok("notes.assets/image-1.png".into()),
+    );
+    assert!(f.app.editor.set_caret(3), "abc 之后、CRLF 之前");
+    f.app.paste_clipboard();
+    assert_eq!(
+        doc_text(&f.app),
+        "abc\r\n![](notes.assets/image-1.png)\r\ndef",
+        "图片独段：不得多出空行，也不得混入 LF"
+    );
+}
+
+/// 回归（G2-04 伴随）：CRLF 文档行中粘贴图片，前后换行都应使用 CRLF。
+#[test]
+fn paste_image_mid_crlf_line_uses_crlf_breaks() {
+    let mut f = app_paste_image(
+        "abcd\r\nef",
+        Some("dir/notes.md"),
+        None,
+        None,
+        Some(solid(2, 2)),
+        Ok("notes.assets/image-1.png".into()),
+    );
+    assert!(f.app.editor.set_caret(2), "abcd 行中");
+    f.app.paste_clipboard();
+    assert_eq!(
+        doc_text(&f.app),
+        "ab\r\n![](notes.assets/image-1.png)\r\ncd\r\nef",
+        "行中插入的图片前后换行沿用 CRLF"
+    );
+}
+
 #[test]
 fn paste_image_asset_failure_keeps_document_unchanged() {
     let mut f = app_paste_image(

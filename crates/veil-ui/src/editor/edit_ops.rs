@@ -331,6 +331,9 @@ impl Editor {
             let e = starts.get(i + 1).copied().unwrap_or(len);
             let line = &text[s..e];
             let content = line.strip_suffix('\n').unwrap_or(line);
+            // CRLF 行的 `\r` 也是行尾符而非内容：不剥掉它，空行会变成「含 \r 的非空行」
+            // 而被缩进，给 CRLF 文档的空行留下尾随空格（LF 文档不会）。
+            let content = content.strip_suffix('\r').unwrap_or(content);
             if content.is_empty() {
                 out.push_str(line); // 空行不缩进
                 continue;

@@ -1001,6 +1001,28 @@ mod tests {
         );
     }
 
+    /// 回归（G2-03）：CRLF 文档的空行行尾只有 `\r\n`，剥掉 `\n` 后仍留着 `\r`。
+    /// 旧实现把该行当非空行缩进，给空行加 2 个尾随空格（LF 文档不会，跨换行风格不一致）。
+    #[test]
+    fn indent_skips_blank_lines_in_crlf_document() {
+        let mut e = ed("a\r\n\r\nb\r\n", 0);
+        e.apply(Intent::SelectAll).unwrap();
+        e.apply(Intent::Indent).unwrap();
+        assert_eq!(
+            e.session().serialize(),
+            "  a\r\n\r\n  b\r\n",
+            "CRLF 空行不得产生尾随空格"
+        );
+        e.apply(Intent::Undo).unwrap();
+        assert_eq!(e.session().serialize(), "a\r\n\r\nb\r\n", "单撤销步还原");
+
+        // 反缩进对 CRLF 空行同样无副作用
+        let mut e = ed("  a\r\n\r\n  b\r\n", 0);
+        e.apply(Intent::SelectAll).unwrap();
+        e.apply(Intent::Dedent).unwrap();
+        assert_eq!(e.session().serialize(), "a\r\n\r\nb\r\n");
+    }
+
     #[test]
     fn tab_indents_only_the_selected_line() {
         let mut e = ed("ab\ncd", 3);

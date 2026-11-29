@@ -84,44 +84,52 @@ fn preprocess_line_breaks(
     // `<br/>` → `\n`: 5→1 → Δ=-4
     // 大写变体同长度，Δ 相同。
     let patterns: &[&str] = &["<br/>", "<BR/>", "<br>", "<BR>"]; // 长的先匹配
-    let mut changes: Vec<(usize, isize)> = Vec::new();
+
+    // 四个 pattern 分轮扫描，命中天然乱序：先全部收集，再按起点排序、同起点取最长。
+    // 不能拿「上一轮最后一个命中」当重叠守卫——那会把排在更早位置的另一个变体
+    // （如 `<BR/>` 在 `<br/>` 之前）直接丢弃。
+    let mut hits: Vec<(usize, usize)> = Vec::new(); // (起点, pattern 长度)
     for &pat in patterns {
         let mut from = 0usize;
         while let Some(off) = text[from..].find(pat) {
             let abs = from + off;
-            // 检查是否与已记录替换重叠（长的先匹配 → 按起始位置升序）
-            if changes.last().is_none_or(|&(s, _)| abs >= s) {
-                let delta = 1isize - pat.len() as isize;
-                changes.push((abs, delta));
-            }
+            hits.push((abs, pat.len()));
             from = abs + pat.len();
             if from >= text.len() {
                 break;
             }
         }
     }
-    if changes.is_empty() {
+    if hits.is_empty() {
         return (text.to_owned(), styles.map(|s| s.to_vec()));
     }
-    // 按起始位置升序排序（上面 patterns 迭代顺序可能不是自然升序）
-    changes.sort_by_key(|&(s, _)| s);
+    hits.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    // 过滤重叠：同起点只保留最长变体；不同起点在这些固定字面量上不会相交。
+    let mut changes: Vec<(usize, usize)> = Vec::with_capacity(hits.len());
+    let mut guard = 0usize;
+    for (start, len) in hits {
+        if start >= guard {
+            changes.push((start, len));
+            guard = start + len;
+        }
+    }
 
     // 构建替换后的文本
     let mut out = String::with_capacity(text.len() + changes.len());
     let mut cursor = 0usize;
-    for &(start, delta) in &changes {
+    for &(start, len) in &changes {
         out.push_str(&text[cursor..start]);
         out.push('\n');
-        cursor = start + (1 - delta as usize); // 跳过被替换的 pattern 长度
+        cursor = start + len; // 跳过被替换的 pattern 长度
     }
     out.push_str(&text[cursor..]);
 
     // 重映射样式段：对每个 (s, e) 减去所有 start < pos 的累计 Δ
     let remap = |pos: usize| -> usize {
         let mut acc = 0isize;
-        for &(s, d) in &changes {
+        for &(s, len) in &changes {
             if s < pos {
-                acc += d;
+                acc += 1 - len as isize;
             } else {
                 break; // 已按 start 升序
             }
@@ -340,4 +348,42 @@ pub(super) fn build_inputs<'a>(
         inputs.push((row_in, *bold));
     }
     inputs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 回归（G2-01）：旧实现 `cursor = start + (1 - delta as usize)` 在 debug 构建下
+    /// usize 下溢 panic（release 只是靠 wrapping 偶然得到正确长度）。任何 `<br>` 命中
+    /// 都会触发，本文档用「中文 + `<br>`」最小复现。
+    #[test]
+    fn line_break_replacement_skip_length_does_not_underflow() {
+        let (out, styles) = preprocess_line_breaks("中<br>文", None);
+        assert_eq!(out, "中\n文");
+        assert!(styles.is_none());
+    }
+
+    /// 回归（G2-02）：四个大小写/闭合变体分轮扫描，旧实现用「上一轮最后一个命中」
+    /// 当重叠守卫，会把位置更早的另一种变体整段丢弃（既不换行也不报错）。
+    #[test]
+    fn mixed_line_break_variants_are_all_converted_in_document_order() {
+        assert_eq!(preprocess_line_breaks("<BR/>x<br/>", None).0, "\nx\n");
+        assert_eq!(preprocess_line_breaks("<br>x<br/>y", None).0, "\nx\ny");
+        assert_eq!(
+            preprocess_line_breaks("a<br>b<br/>c<BR>d<BR/>e", None).0,
+            "a\nb\nc\nd\ne"
+        );
+        // 无命中不改变文本与样式
+        assert_eq!(preprocess_line_breaks("plain", None).0, "plain");
+    }
+
+    /// 样式段随替换起点重映射：标记内的 `<br>` 不得让后续样式段错位。
+    #[test]
+    fn style_ranges_remap_across_line_break_replacements() {
+        let style = Style::default();
+        let (out, styles) = preprocess_line_breaks("a<br/>b<br>c", Some(&[(0, 12, style)]));
+        assert_eq!(out, "a\nb\nc");
+        assert_eq!(styles.expect("有样式输入"), vec![(0, 5, style)]);
+    }
 }

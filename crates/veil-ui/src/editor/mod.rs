@@ -143,6 +143,11 @@ impl Editor {
             .mark_offset(self.caret)
             .expect("caret mark 不被外部移除")
     }
+
+    /// 文档换行风格（首个换行序列决定；全文编辑插入新行沿用，避免混入另一种换行）。
+    pub(crate) fn line_ending(&self) -> &'static str {
+        self.line_ending
+    }
 }
 
 impl Editor {

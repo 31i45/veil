@@ -27,6 +27,7 @@ use super::table::TableLayout;
 use crate::app::App;
 use crate::image::ImageData;
 use crate::math::MathImage;
+use crate::mermaid_renderer::MermaidImage;
 
 /// 文本光栅：RGBA8 像素 + 宽高（物理像素）。
 pub(crate) type Raster = (Vec<u8>, u32, u32);
@@ -246,7 +247,14 @@ pub(crate) struct Cache {
     /// 已发起、尚未返回的远程请求：去重与轮询唤醒的依据。
     pub(crate) remote_pending: HashSet<String>,
     /// Mermaid 块渲染位图：键 = BlockId，值 = resvg 光栅化的 RGBA 位图。
-    pub(crate) mermaid_imgs: HashMap<BlockId, crate::mermaid_renderer::MermaidImage>,
+    pub(crate) mermaid_imgs: HashMap<BlockId, MermaidImage>,
+    /// Mermaid 位图 LRU 追踪：键 → 最近一次使用（插入或绘制命中）的相对纳秒时间戳。
+    /// 读取一律经 `mermaid`/`insert_mermaid`，保证命中路径刷新时间戳。
+    mermaid_last_used: HashMap<BlockId, Cell<u64>>,
+    /// Mermaid 位图聚合字节上限（默认 64 MiB）。0 表示不限制。
+    /// 单张 4096×4096 RGBA = 64 MiB，故上限至少容纳一张最大图；
+    /// 超出时按 LRU 逐出非当前视口条目，避免「整篇长文档的图全驻留」。
+    mermaid_limit_bytes: usize,
     /// Mermaid 块失败记忆：键 = (source_hash, dark)，值 = 连续失败次数。
     /// ≥ MAX_MERMAID_FAIL_COUNT（3）则永久禁用该块自动预览，直到源码变化（key 自然变）
     /// 或主题切换（refresh_theme_visuals 主动 clear）。
@@ -281,6 +289,8 @@ impl Default for Cache {
             remote_failed: HashSet::new(),
             remote_pending: HashSet::new(),
             mermaid_imgs: HashMap::new(),
+            mermaid_last_used: HashMap::new(),
+            mermaid_limit_bytes: 64 * 1024 * 1024,
             mermaid_failed: HashMap::new(),
             footnote_ctx: None,
             image_last_used: HashMap::new(),
@@ -394,6 +404,103 @@ impl Cache {
         self.image_last_used.insert(url.clone(), Cell::new(now));
         self.remote_images.insert(url.clone(), img);
         self.evict_images_if_needed(Some(&url));
+    }
+
+    /// 设置 Mermaid 位图聚合字节上限（单位 MiB）。0 表示不限制。
+    /// 生产固定默认 64 MiB；测试用它构造确定性超限场景。
+    #[cfg(test)]
+    pub(crate) fn set_mermaid_limit_mb(&mut self, mb: u32) {
+        self.mermaid_limit_bytes = if mb == 0 {
+            0
+        } else {
+            (mb as usize) * 1024 * 1024
+        };
+    }
+
+    /// 清空全部 Mermaid 位图与 LRU 记录（换文档/换主题）。
+    pub(crate) fn clear_mermaid_all(&mut self) {
+        self.mermaid_imgs.clear();
+        self.mermaid_last_used.clear();
+    }
+
+    /// Mermaid 位图字节数（RGBA 缓冲实际长度）。
+    fn estimate_mermaid_bytes(img: &MermaidImage) -> usize {
+        img.data.len()
+    }
+
+    fn total_mermaid_bytes(&self) -> usize {
+        self.mermaid_imgs
+            .values()
+            .map(Self::estimate_mermaid_bytes)
+            .sum()
+    }
+
+    /// 读取 Mermaid 位图并刷新其 LRU 时间戳（绘制命中路径）。
+    pub(crate) fn mermaid(&self, id: BlockId) -> Option<&MermaidImage> {
+        let img = self.mermaid_imgs.get(&id)?;
+        if let Some(ts) = self.mermaid_last_used.get(&id) {
+            ts.set(self.now_ns());
+        }
+        Some(img)
+    }
+
+    /// 统一的 Mermaid 位图插入入口：记录最近使用时间 + 聚合预算逐出。
+    ///
+    /// `pinned` 是当前视口内（含 overscan）的块 id：它们正在被绘制，
+    /// 逐出会触发「下一帧重新请求 → 又撑爆预算」的抖动，因此优先保留。
+    /// 若可见块自身的总量就超过预算，允许暂时超限——真实上界是
+    /// 「可见 Mermaid 块数 × 单张上限」，而不是整篇文档的全部图表。
+    pub(crate) fn insert_mermaid(
+        &mut self,
+        id: BlockId,
+        img: MermaidImage,
+        pinned: &HashSet<BlockId>,
+    ) {
+        let now = self.now_ns();
+        self.mermaid_last_used.insert(id, Cell::new(now));
+        self.mermaid_imgs.insert(id, img);
+        self.evict_mermaid_if_needed(Some(id), pinned);
+    }
+
+    /// 导出等显式操作结束后把 Mermaid 位图压回预算内。
+    /// 导出期间为保证「三端同源」会临时 pin 所有刚渲染的块，导出完成后再回收。
+    pub(crate) fn trim_mermaid(&mut self, pinned: &HashSet<BlockId>) {
+        self.evict_mermaid_if_needed(None, pinned);
+    }
+
+    fn evict_mermaid_if_needed(&mut self, keep: Option<BlockId>, pinned: &HashSet<BlockId>) {
+        if self.mermaid_limit_bytes == 0 {
+            return;
+        }
+        let total = self.total_mermaid_bytes();
+        if total <= self.mermaid_limit_bytes {
+            return;
+        }
+        // 逐出候选只取视口外条目：视口内的位图正在被绘制，动它们会造成
+        // 「逐出→下一帧重新请求→又撑爆预算」的抖动。`keep`（本次刚插入）
+        // 在循环中跳过，优先牺牲其它离屏条目；若只剩它仍超预算则暂时超限。
+        let mut entries: Vec<(bool, u64, BlockId)> = self
+            .mermaid_last_used
+            .iter()
+            .filter(|(id, _)| !pinned.contains(id))
+            .map(|(id, ts)| (Some(*id) == keep, ts.get(), *id))
+            .collect();
+        entries.sort_by_key(|(is_keep, ts, _)| (*is_keep, *ts));
+        let target = self.mermaid_limit_bytes * 3 / 4;
+        let mut current = total;
+        for (_, _, id) in entries {
+            if current <= target {
+                break;
+            }
+            // 刚插入的位图必须保留：调用方回包后同帧可能立刻读取它。
+            if Some(id) == keep {
+                continue;
+            }
+            if let Some(img) = self.mermaid_imgs.remove(&id) {
+                current -= Self::estimate_mermaid_bytes(&img);
+                self.mermaid_last_used.remove(&id);
+            }
+        }
     }
 }
 
@@ -564,6 +671,7 @@ impl Cache {
         // Mermaid 位图按 BlockId 寻址：块被编辑后旧 id 死亡，位图（单张可达数十 MiB）
         // 若不回收会在反复编辑中无界增长。只按存活 id 剪，不动按内容寻址的失败记忆。
         self.mermaid_imgs.retain(|id, _| alive(*id));
+        self.mermaid_last_used.retain(|id, _| alive(*id));
         self.tables
             .retain(|id, m| alive(*id) && m.key.base == *base);
         self.math_imgs.retain(|id, m| {
@@ -726,7 +834,83 @@ mod tests {
         assert!(c.mermaid_imgs.contains_key(&ids[1]), "存活块的位图必须保留");
     }
 
-    /// 图片缓存超上限时按 LRU 逐出最旧条目（TR-3.1）。
+    /// G3-05：Mermaid 位图必须受聚合字节预算约束。反复渲染长文档时，
+    /// 老实现只有单张 4096×4096 钳制、没有总量上限，位图会随文档规模线性增长。
+    /// 现在按 LRU 逐出视口外条目，且刚插入的条目不会被自己逐出。
+    #[test]
+    fn mermaid_bitmaps_respect_aggregate_byte_budget() {
+        let ids = ids();
+        let mut c = Cache::default();
+        c.set_mermaid_limit_mb(1); // 1 MiB 上限
+        let img = |mib: usize| crate::mermaid_renderer::MermaidImage {
+            data: vec![0u8; mib * 1024 * 1024],
+            width: 512,
+            height: 512,
+            svg_text: None,
+            px_to_pt: 0.375,
+        };
+        let none = HashSet::new();
+        c.insert_mermaid(ids[0], img(1), &none);
+        assert_eq!(c.total_mermaid_bytes(), 1024 * 1024);
+        // 第二张同尺寸：总字节超限，最旧（ids[0]）应被逐出。
+        c.insert_mermaid(ids[1], img(1), &none);
+        assert!(
+            !c.mermaid_imgs.contains_key(&ids[0]),
+            "超预算时最久未用的 Mermaid 位图必须逐出"
+        );
+        assert!(c.mermaid_imgs.contains_key(&ids[1]), "刚插入的位图必须保留");
+        assert!(c.total_mermaid_bytes() <= 1024 * 1024, "总量不得超预算");
+    }
+
+    /// 导出结束后的 `trim_mermaid`：没有「刚插入」保护，超预算时按 LRU 回压。
+    #[test]
+    fn trim_mermaid_returns_to_budget_after_export() {
+        let ids = ids();
+        let mut c = Cache::default();
+        c.set_mermaid_limit_mb(1);
+        let img = || crate::mermaid_renderer::MermaidImage {
+            data: vec![0u8; 700 * 1024],
+            width: 512,
+            height: 512,
+            svg_text: None,
+            px_to_pt: 0.375,
+        };
+        let exported: HashSet<BlockId> = [ids[0], ids[1]].into_iter().collect();
+        c.insert_mermaid(ids[0], img(), &exported);
+        c.insert_mermaid(ids[1], img(), &exported);
+        assert_eq!(c.mermaid_imgs.len(), 2, "导出期间整批必须同时在场");
+        c.trim_mermaid(&HashSet::new());
+        assert_eq!(c.mermaid_imgs.len(), 1, "导出结束后应回压到预算内");
+        assert!(
+            c.mermaid_imgs.contains_key(&ids[1]),
+            "回压保留最近使用的位图"
+        );
+    }
+
+    /// 视口内的位图即使比视口外条目更旧也不优先逐出：
+    /// 否则绘制后立即逐出会触发「下一帧重新渲染」的抖动。
+    #[test]
+    fn mermaid_eviction_prefers_off_viewport_entries() {
+        let ids = ids();
+        let mut c = Cache::default();
+        c.set_mermaid_limit_mb(1);
+        let img = || crate::mermaid_renderer::MermaidImage {
+            data: vec![0u8; 700 * 1024],
+            width: 512,
+            height: 512,
+            svg_text: None,
+            px_to_pt: 0.375,
+        };
+        let pinned: HashSet<BlockId> = [ids[0]].into_iter().collect();
+        c.insert_mermaid(ids[0], img(), &pinned); // 更旧，但在视口内
+        c.insert_mermaid(ids[1], img(), &pinned); // 超限，应逐出 ids[1] 自身？不：keep 保护
+        assert!(c.mermaid_imgs.contains_key(&ids[0]), "视口内位图必须保留");
+        // 再插入第三张：此时离屏的 ids[1] 才应被逐出。
+        c.insert_mermaid(ids[2], img(), &pinned);
+        assert!(c.mermaid_imgs.contains_key(&ids[0]), "视口内位图必须保留");
+        assert!(!c.mermaid_imgs.contains_key(&ids[1]), "离屏位图应先被逐出");
+    }
+
     #[test]
     fn image_cache_evicts_oldest_over_limit() {
         let mut c = Cache::default();

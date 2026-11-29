@@ -653,7 +653,7 @@ impl App {
             // 像素当逻辑尺寸：宽图会越出版心并与相邻块重叠。这里还原 CSS 尺寸、乘以
             // 界面 DPI，再复用图片的限宽/限高口径。
             if matches!(kind, BlockKind::Mermaid) {
-                if let Some(bm) = self.cache.mermaid_imgs.get(&id) {
+                if let Some(bm) = self.cache.mermaid(id) {
                     let (dw, dh) = mermaid_display_size(
                         bm.width,
                         bm.height,

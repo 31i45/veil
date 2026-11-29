@@ -1056,6 +1056,10 @@ fn main() {
     ),
     (Key::HttpResponseEmpty, "Remote image response is empty"),
     (
+        Key::HttpTimeout,
+        "Remote image download exceeded the {} s total time limit",
+    ),
+    (
         Key::HttpTempWriteFailed,
         "Failed to write the remote image temporary file: {}",
     ),

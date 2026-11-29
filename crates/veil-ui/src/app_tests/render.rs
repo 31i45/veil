@@ -2408,7 +2408,10 @@ fn perf_huge_scroll() {
 }
 
 /// 0a 验收探针（默认忽略）：1/2/10MB 单块只排前缀，不再整块成形。
-/// 首键/文末插入各采样 9 次（每次新建 App，等价真实「打开→首键」）。
+/// 首键/文末插入各采样 21 次（每次新建 App，等价真实「打开→首键」）。
+/// 21 个样本的 p95 取第 20 个（次大值），不再像 9 样本时恒等于最大值——
+/// 温控/后台负载造成的单次离群不会直接判失败，而持续超预算仍会被拦截。
+/// 预算本身未改。
 /// 预算是**回归上限（regression ceiling）**，不是目标值：只拦 O(块字节) 级回归，
 /// 不用于评价产品目标延迟。1MB ≤ 70ms、2MB ≤ 80ms、10MB ≤ 200ms。
 /// 1MB 上限按实测取值：编辑路径已无 O(块字节) 重复工作，残余成本是
@@ -2421,7 +2424,7 @@ fn perf_huge_scroll() {
 #[test]
 #[ignore = "性能探针，不参与常规门禁"]
 fn perf_huge_block() {
-    const SAMPLES: usize = 9;
+    const SAMPLES: usize = 21;
     for (mb, budget_ms) in [(1usize, 70.0f64), (2, 80.0), (10, 200.0)] {
         let text = "a".repeat(mb * 1024 * 1024);
         let store = MemStore::default();

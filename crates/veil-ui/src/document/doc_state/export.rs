@@ -34,6 +34,9 @@ impl App {
         // 预算上限：最多 16 次实际渲染 / 总耗时 10s，避免病态文档卡死导出。
         // 超限跳过的块不计数，避免大源码块把后续小块饿死。
         let mut rendered = 0usize;
+        // 先收集本次导出补渲的结果，再整体插入：插入时把这一批全部 pin 住，
+        // 避免聚合预算在循环中途逐出刚渲染的图（导出要保证三端同源）。
+        let mut fresh: Vec<(veil_core::BlockId, MermaidImage)> = Vec::new();
         for (id, source) in missing {
             if rendered >= 16 || started.elapsed() > std::time::Duration::from_secs(10) {
                 break;
@@ -48,8 +51,13 @@ impl App {
                 crate::app::content_hash(format!("{source}\0{dark}").as_bytes())
             );
             if let Ok(img) = self.ports.mermaid.render_blocking(label, source, dark) {
-                self.cache.mermaid_imgs.insert(id, img);
+                fresh.push((id, img));
             }
+        }
+        let exported_ids: std::collections::HashSet<veil_core::BlockId> =
+            fresh.iter().map(|(id, _)| *id).collect();
+        for (id, img) in fresh {
+            self.cache.insert_mermaid(id, img, &exported_ids);
         }
     }
 
@@ -144,6 +152,7 @@ impl App {
                 );
             }
         }
+        self.trim_mermaid_cache();
         self.request_redraw();
     }
     /// 「导出诊断信息…」：显式保存对话框 → 白名单字段文本 → 原子写。

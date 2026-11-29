@@ -119,16 +119,17 @@ fn docs_policy_readmes_list_external_not_run_items() {
 
     // 自签名流水线与范围受限抓包已执行，因此只保留三项外部 NOT RUN，
     // 同时要求 README 说明抓包范围，避免读者把局部证据当成全场景结论。
+    // v3.1.2 起不再把某次运行写成「本提交」的事实，改为指向该 tag 的 Actions run。
     let en_keywords = [
         "production signing",
         "real smartscreen",
-        "this commit's remote github actions",
+        "remote github actions evidence",
         "scoped local packet capture",
     ];
     let zh_keywords = [
         "生产签名",
         "真实 SmartScreen",
-        "本提交远端 GitHub Actions",
+        "远端 GitHub Actions 证据",
         "抓包",
     ];
 
@@ -152,7 +153,7 @@ fn docs_policy_readmes_list_external_not_run_items() {
 
     assert!(
         missing.is_empty(),
-        "双 README 必须列出外部 NOT RUN（生产签名、真实 SmartScreen、本提交远端 Actions）、说明抓包范围并链接隐私文档：\n- {}",
+        "双 README 必须列出外部 NOT RUN（生产签名、真实 SmartScreen、远端 Actions）、说明抓包范围并链接隐私文档：\n- {}",
         missing.join("\n- ")
     );
 }

@@ -10,6 +10,12 @@ pub(crate) const RENDER_TIMEOUT: Duration = Duration::from_secs(20);
 
 impl Session {
     pub(crate) fn render(&mut self, source: &str, dark: bool) -> Result<String, MermaidError> {
+        // 上一次渲染失败（含 OOM/超时中断）后先自愈：清挂起异常 + GC。
+        // 否则同一 Runtime 可能因残留异常或未回收临时对象而永久失败。
+        if self.recover_needed {
+            self.recover_after_error();
+            self.recover_needed = false;
+        }
         self.counter += 1;
         let id = format!("veil-mm-{}", self.counter);
         let theme = if dark { "dark" } else { "default" };
@@ -143,6 +149,9 @@ impl Session {
             }
         });
         self.deadline.set(None);
+        if result.is_err() {
+            self.recover_needed = true;
+        }
         result
     }
 }

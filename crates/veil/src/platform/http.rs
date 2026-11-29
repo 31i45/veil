@@ -25,6 +25,15 @@ const MAX_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 3;
 /// 解析/连接/发送/接收统一超时（毫秒）。
 const TIMEOUT_MS: i32 = 10_000;
+/// 单次抓取总时限（秒，含全部重定向与逐块读取）。
+///
+/// WinHTTP 的四个超时只约束「单次操作」，一个每 9 s 吐 1 字节的服务器可以让
+/// 逐块读取无限持续（上限 20 MiB 理论上要数年）。总时限把整次抓取（含跳转）
+/// 封顶在 60 s；单次阻塞调用仍受 10 s 约束，因此循环间检查即可可靠终止。
+/// 20 MiB 在 60 s 内只需约 341 KiB/s，正常网络不会误伤。
+const TOTAL_TIMEOUT_SECS: u64 = 60;
+#[cfg(windows)]
+const TOTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(TOTAL_TIMEOUT_SECS);
 
 /// 响应体是否超限：严格大于上限才拒绝（恰好 20 MiB 视为可接受）。
 fn exceeds_body_limit(len: u64) -> bool {
@@ -611,10 +620,16 @@ fn winhttp_error(op: HttpOp) -> HttpError {
 /// 抓取并按 WIC 解码远程图片：只接受 200，手动跟跳（最多 3 次），响应体上限 20 MiB。
 #[cfg(windows)]
 fn fetch(url: &str) -> Result<ImageData, HttpError> {
+    let started = std::time::Instant::now();
     let mut current = validate_url(url)?;
     let mut hops = 0usize;
     loop {
-        let hop = fetch_once(&current)?;
+        if started.elapsed() > TOTAL_TIMEOUT {
+            return Err(HttpError::TotalTimeout {
+                seconds: TOTAL_TIMEOUT_SECS,
+            });
+        }
+        let hop = fetch_once(&current, started)?;
         match hop.status {
             200 => {
                 let body = hop.body.unwrap_or_default();
@@ -638,7 +653,7 @@ fn fetch(url: &str) -> Result<ImageData, HttpError> {
 }
 
 #[cfg(windows)]
-fn fetch_once(url: &HttpUrl) -> Result<Hop, HttpError> {
+fn fetch_once(url: &HttpUrl, started: std::time::Instant) -> Result<Hop, HttpError> {
     let session = open_session()?;
     let connect = open_connect(&session, url)?;
     let request = open_request(&connect, url)?;
@@ -669,7 +684,7 @@ fn fetch_once(url: &HttpUrl) -> Result<Hop, HttpError> {
     let status = query_status(&request)?;
     if status == 200 {
         check_content_length(&request)?;
-        let body = read_body(&request)?;
+        let body = read_body(&request, started)?;
         return Ok(Hop {
             status,
             location: None,
@@ -912,10 +927,18 @@ fn check_content_length(request: &Internet) -> Result<(), HttpError> {
 }
 
 #[cfg(windows)]
-fn read_body(request: &Internet) -> Result<Vec<u8>, HttpError> {
+fn read_body(request: &Internet, started: std::time::Instant) -> Result<Vec<u8>, HttpError> {
     let mut out: Vec<u8> = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
+        // 单次 WinHttpReadData 受 10 s 超时约束；这里在每次阻塞调用之前检查
+        // 整次抓取的总时限，封住「慢速滴流」——否则每 9 s 返回 1 字节的服务器
+        // 可以让 20 MiB 响应持续数年。
+        if started.elapsed() > TOTAL_TIMEOUT {
+            return Err(HttpError::TotalTimeout {
+                seconds: TOTAL_TIMEOUT_SECS,
+            });
+        }
         let mut read = 0u32;
         // SAFETY: `chunk` 是 64 KiB 的独占可写缓冲，`read` 指向一个 u32；
         // WinHTTP 只写入 ≤ chunk.len() 字节并把实际字节数写回 `read`；
@@ -1092,6 +1115,12 @@ mod tests {
         assert_eq!(MAX_BYTES, 20 * 1024 * 1024);
         assert_eq!(MAX_REDIRECTS, 3);
         assert_eq!(TIMEOUT_MS, 10_000);
+        // G3-06：整次抓取（含重定向与逐块读取）必须有总时限，封住慢速滴流。
+        assert_eq!(TOTAL_TIMEOUT_SECS, 60);
+        assert!(
+            TOTAL_TIMEOUT_SECS * 1000 > TIMEOUT_MS as u64,
+            "总时限必须大于单次操作超时，否则正常慢速大图会被误杀"
+        );
     }
 
     /// 响应体上限边界：恰好 20 MiB 可接受，多 1 字节即拒绝。
@@ -1233,7 +1262,7 @@ mod tests {
             port,
             target: "/image.jpg".to_string(),
         };
-        let result = fetch_once(&url);
+        let result = fetch_once(&url, Instant::now());
         let observed = seen_rx.recv_timeout(Duration::from_millis(500)).ok();
         let error = match result {
             Err(error) => error,

@@ -27,6 +27,10 @@ pub(crate) struct Session {
     rt: Runtime,
     pub(crate) deadline: Rc<Cell<Option<Instant>>>,
     pub(crate) counter: u64,
+    /// 上一次渲染是否以错误结束。QuickJS 在 OOM/中断后可能残留挂起异常与
+    /// 未回收的临时对象；下一次渲染开始前做一次「清异常 + GC」，使同一
+    /// Runtime 可继续服务，而不是永久毒化。
+    pub(crate) recover_needed: bool,
 }
 
 impl Session {
@@ -97,7 +101,23 @@ impl Session {
             rt,
             deadline,
             counter: 0,
+            recover_needed: false,
         })
+    }
+
+    /// 渲染失败后的自愈：丢弃挂起异常并立即 GC，释放失败调用留下的临时对象。
+    /// OOM 时 JS 栈已展开，相关对象变为不可达，GC 后可恢复可用堆空间。
+    pub(crate) fn recover_after_error(&self) {
+        self.ctx.with(|ctx| {
+            let _ = ctx.catch();
+        });
+        self.rt.run_gc();
+    }
+
+    /// 测试专用：收紧堆上限，构造确定性的 QuickJS OOM（生产固定 512 MiB）。
+    #[cfg(test)]
+    pub(crate) fn set_memory_limit_for_test(&mut self, bytes: usize) {
+        self.rt.set_memory_limit(bytes);
     }
 }
 

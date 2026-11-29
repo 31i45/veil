@@ -568,6 +568,7 @@ keys! {
     HttpOpReadBody => "http.op.read_body";
     HttpResponseTooLarge => "http.response_too_large";
     HttpResponseEmpty => "http.response_empty";
+    HttpTimeout => "http.total_timeout";
     HttpTempWriteFailed => "http.temp_write_failed";
 
     // ---- 设置模态 ----

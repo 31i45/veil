@@ -57,7 +57,33 @@ fn mermaid_auto_preview_requests_only_local_renderer() {
     );
 }
 
-/// 4.1：Mermaid 块在「已排队 / 渲染中」显示可见加载胶囊，回包后自然消失。
+/// G3-05：自动预览必须视口驱动。旧实现打开文档即对全文所有 Mermaid 块排队，
+/// 长文档会一次性投递数百个请求并让位图全部驻留；现在只投递可见区间内的块，
+/// 滚动到附近才请求。
+#[test]
+fn mermaid_auto_preview_is_viewport_driven() {
+    let mermaid = RecordingMermaid::new();
+    let mut md = String::new();
+    for i in 0..80 {
+        md.push_str(&format!("第 {i} 段正文，用于把 Mermaid 块推出首屏。\n\n"));
+    }
+    md.push_str("```mermaid\ngraph TD\nA-->B\n```\n");
+    let mut a = app_with_mermaid(&md, mermaid.clone());
+    a.window_state.scroll_y = 0.0;
+
+    a.trigger_mermaid_auto();
+    assert_eq!(
+        mermaid.request_count(),
+        0,
+        "首屏之外的 Mermaid 块不得在打开时投递"
+    );
+
+    // 滚到文末（含 overscan）后，同一块才应被请求。
+    a.window_state.scroll_y = chrome::max_scroll(a.viewport(), a.doc_height());
+    a.trigger_mermaid_auto();
+    assert_eq!(mermaid.request_count(), 1, "滚动到可见区间后必须补投递");
+}
+
 #[test]
 fn mermaid_pending_block_shows_loading_hint_until_bitmap_arrives() {
     let mermaid = RecordingMermaid::new();

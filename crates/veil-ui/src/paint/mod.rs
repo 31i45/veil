@@ -586,7 +586,7 @@ impl App {
                         // key = block_id.to_string()，转回 BlockId 查 mermaid_imgs
                         if let Ok(bid) = block_id_str.parse::<u64>() {
                             let block_id = veil_core::BlockId(bid);
-                            if let Some(img) = self.cache.mermaid_imgs.get(&block_id) {
+                            if let Some(img) = self.cache.mermaid(block_id) {
                                 frame.blit_scaled(
                                     &img.data, img.width, img.height, p.width, p.height, dx, dy,
                                 );

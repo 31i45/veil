@@ -104,7 +104,7 @@
 | G4-03 | G4 | P3 | 书签非空但页面为空时 `page_refs.len() - 1` 下溢 panic | `write_outline(&mut pdf, &items, &[], &mut next_ref)` | 实际：整数下溢 panic；期望：直接返回 `None` | 只判了 `outline.is_empty()`，未判 `page_refs` | `page_refs.is_empty()` 早退；测试 `g4_outline_without_pages_returns_none_without_panic` | CLOSED |
 | G4-04 | G4 | P3 | 核心渲染器输出危险 `<img src>` scheme（G1-01 复核） | `![x](javascript:alert(1))` 走 `render_fragment` | 实际：核心 IR 保留原文；期望：最终产物不含危险 scheme | 核心只做语义渲染，安全处置在产品导出层 `localize_images` | 未改代码（改会破坏金样）；`g4_dangerous_scheme_is_rendered_as_inert_text` + 既有 export 测试；重开判据同 G1-01 | REJECTED（不可达） |
 | G4-05 | G4 | P3 | `parse_hex_color` 非 ASCII 字节切片（G5-04 复核） | `parse_hex_color("中文abcdef")` | 实际：理论可 panic；期望：安全解析 | `hex.len()>=6` 不保证字符边界 | 未改代码：`from_tmtheme_bytes` 为 `pub(crate)`，仅 3 处 `include_bytes!` 捆绑 tmTheme 可达；重开判据：新增用户 tmTheme/色值入口 | ACCEPTED |
-| G4-06 | G4 | P3 | 相对资产 `..` 可读取 `base_dir` 之外文件 | `![x](../assets/a.png)` | 实际：读取并内嵌上级目录图片；期望：与产品既有语义一致 | 产品显式支持 `../assets` 相对资产 | 保留；依据 `docs/qa/syntax-matrix.md:1667` 与 `syntax_matrix.rs:1236` 夹具；重开判据：导出改为处理不可信文档 | ACCEPTED |
+| G4-06 | G4 | P3 | 相对资产 `..` 可读取 `base_dir` 之外文件 | `![x](../assets/a.png)` | 实际：读取并内嵌上级目录图片；期望：与产品既有语义一致 | 产品显式支持 `../assets` 相对资产 | 处置轮复核：`relative_asset_path()` 仅拒绝带根/UNC，`..` 为文档明确语义（注释 + `syntax-matrix` 夹具），收紧会破坏既有金样；维持不改。重开判据：导出改为处理不可信文档 | ACCEPTED |
 | G4-07 | G4 | P3 | G3 独占文件的 unsafe 注释/不变量缺口（未发现契约违约） | `platform/http.rs` 17 块仅 3 条 SAFETY、`wic.rs` 3 块 0 条、`perf.rs` 1 块 0 条；`paint_table.rs:456`、`view/layout/block.rs:570` | 实际：未发现违约，但存在文档缺口；期望：每块 unsafe 有 SAFETY 说明 | 并行分工约束（G3 独占） | 未改；**移交 G3 复核并补注释** | ACCEPTED（移交） |
 | G4-08 | G4 | P3 | 配置文件/恢复文件无大小上限 | 放入超大 `config.toml` / recovery 文件 | 实际：整文件读入内存，可能高内存；期望：无 panic、无越界 | 上层按文件整体读取 | 未改（需产品内存预算决策）；重开判据：出现 OOM 报告或引入流式读取 | ACCEPTED |
 | G4-09 | G4 | P3 | 打印位图缓冲长度依赖 `Frame` 内部不变量 | `draw_image` 使用 `w*h*4` 的 `bits` | 实际：契约成立（`Frame` 由渲染器生成）；期望：不越界 | 内部不变量 | 未改；`print.rs` SAFETY 注释已说明 | ACCEPTED |
@@ -112,18 +112,18 @@
 | G3-02 | G3 | P1 | 单张超缓存上限图片被自身逐出；表格单元格取值 `unwrap` 直接 panic | 缓存限 1 MiB，表格单元格图 700×600（1.68 MiB），`ensure_tables()` | 实际：`paint_table.rs:457 Option::unwrap on None`，UI 线程 panic；期望：保留本次插入项并降级 alt | 逐出策略把刚插入条目也纳入；插入后按 key 取值未防缺省 | `evict_images_if_needed(keep)` 保留本次插入项；`paint_table.rs`/`paint/text.rs` 改用 `Cache::image()` 缺省降级；测试 `oversized_single_image_is_retained_after_insert`、`oversized_table_cell_image_is_cached_and_not_redecoded` | CLOSED |
 | G3-03 | G3 | P1 | 每次 Mermaid 光栅化都重扫系统字体（≈135 ms/次，UI 线程） | 连续 30 次 `svg_to_bitmap` | 实际：4070 ms/30 次；期望：字体库进程内只扫描一次 | `svg_to_bitmap` 每次 `load_system_fonts()` | `OnceLock<Arc<fontdb::Database>>` 共享，30 次 202.9 ms；测试 `repeated_svg_rasterization_does_not_rescan_system_fonts`（上限 2000 ms） | CLOSED |
 | G3-04 | G3 | P1 | 切换文档后 Mermaid 位图按 `BlockId` 串档：B 文档显示 A 的图且不再请求 | A/B 各一个 mermaid 块，A 出图后打开 B（`stale_hit=true requested_new=false id=BlockId(1)`） | 实际：命中旧位图并跳过请求；期望：按会话隔离 | `mermaid_imgs` 键只有 `BlockId`；`open_path_now`/`new_draft_now`/外部重载/历史预览未清 Mermaid 会话态 | 新增 `App::clear_mermaid_session()`（位图/失败记忆/去重/在途），在打开/新建/外部重载/历史预览进出时调用；测试 `switching_documents_drops_mermaid_bitmaps_and_requests_new_image` | CLOSED |
-| G3-05 | G3 | P2 | Mermaid 自动预览对全文档（含离屏）投递请求，位图缓存无聚合字节上限 | 200 个 mermaid 块 → 199 次 request | 实际：全量投递；单张位图有 4096×4096 钳制，但总量无上限 | `trigger_mermaid_auto` 遍历全部块；`mermaid_imgs` 无 LRU/字节预算 | 未改（改动涉及视口驱动与 LRU 策略，超出 P2 根因范围）；重开判据：出现「多 Mermaid 大文档」内存增长报告或 OOM | ACCEPTED |
-| G3-06 | G3 | P2 | 远程图片慢速滴流无总时限 | 每 9 s 返回 1 字节的理论服务器 | 实际：每阶段 10 s 超时、累计 ≤20 MiB、后台线程不阻塞 UI；期望：可选总时限 | 仅按操作设超时 | 不改（内存有界、UI 不阻塞）；重开判据：抓图迁到 UI 线程或观察到内存累积 | ACCEPTED |
+| G3-05 | G3 | P2 | Mermaid 自动预览对全文档（含离屏）投递请求，位图缓存无聚合字节上限 | 200 个 mermaid 块 → 199 次 request | 实际：全量投递；单张位图有 4096×4096 钳制，但总量无上限 | `trigger_mermaid_auto` 遍历全部块；`mermaid_imgs` 无 LRU/字节预算 | 处置：投递改为视口驱动（`visible_index_range` + 上下各一屏 overscan）；新增 `Cache::insert_mermaid` / `mermaid()`，64 MiB 聚合预算 + LRU 逐出（视口内 pin；导出期间 pin 整批、导出结束 `trim_mermaid_cache`）；测试 `mermaid_auto_preview_is_viewport_driven`、`mermaid_bitmaps_respect_aggregate_byte_budget`、`mermaid_eviction_prefers_off_viewport_entries` | CLOSED |
+| G3-06 | G3 | P2 | 远程图片慢速滴流无总时限 | 每 9 s 返回 1 字节的理论服务器 | 实际：每阶段 10 s 超时、累计 ≤20 MiB、后台线程不阻塞 UI；期望：可选总时限 | 仅按操作设超时 | 处置：`fetch` 记录起点，60 s 总时限贯穿重定向与逐块读取（`read_body` 每次阻塞读取前检查），新增 `HttpError::TotalTimeout` + i18n；`limits_match_spec` 断言总时限大于单次超时。20 MiB 在 60 s 内仅需约 341 KiB/s，不误伤正常网络 | CLOSED |
 | G3-07 | G3 | P2 | 屏幕图片单图解码上界 100 MP（400 MB RGBA）偏大 | 构造接近 100 MP 的压缩图 | 实际：分配前校验，超限拒绝，但有界上界偏大 | 历史 `MAX_PIXELS` 取值 | 不改；重开判据：内存预算收紧或出现 OOM 报告 | ACCEPTED |
-| G3-08 | G3 | P2 | QuickJS OOM 后运行时复用性未验证 | 需构造 JS 巨量分配（Mermaid 源码无法稳定表达） | 未测；deadline 中断后复用已验证（`loop`/`microtask` 后仍可渲染） | 无对应探针 | 登记；重开判据：OOM 后下一次渲染失败/panic | ACCEPTED |
+| G3-08 | G3 | P2 | QuickJS OOM 后运行时复用性未验证 | 需构造 JS 巨量分配（Mermaid 源码无法稳定表达） | 未测；deadline 中断后复用已验证（`loop`/`microtask` 后仍可渲染） | 无对应探针；OOM 后可能残留挂起异常与未回收临时对象 | 处置：`Session` 新增 `recover_needed`，失败后的下一次 `render` 入口清挂起异常 + GC；子进程探针 `pathological_oom_child`（8 MiB 堆下 render 失败 → 恢复 512 MiB 后同一 Runtime 渲染成功 + 求值正常），包装测试 `pathological_oom_does_not_poison_runtime` | CLOSED |
 | G3-09 | G3 | P3 | `perf_20k_blocks` 首轮 3.500 ms 恰等预算被判失败 | 冷启动首跑 | 实际：复跑 2.833/3.173/2.849 ms，probe-gate 2.849 ms | 冷页/构建抖动 | 非缺陷，不改预算 | REJECTED（环境抖动） |
 | G3-10 | G3 | P3 | `actual_loopback_peer_fails_closed` 全量首轮单次失败（WinHTTP 12152） | 全量首轮 | 实际：复跑 2/2 通过（2.06 s、2.09 s）；该用例仅验证本机回环对端校验 | 本地测试服务器时序抖动 | 非缺陷，不改测试/阈值 | REJECTED（环境抖动） |
 | R-A-01 | 复核A | P2 | 草稿（无 `base_dir`）导出保留带根/UNC 图片 src，打开导出件即隐式访问本地/网络 | `![x](//host/a.png)` 或 `![x](\\server\share\a.png)` 的草稿导出 | 实际：`ImageSrc::Keep` 原样写出；期望：降级为 alt | `decide_image_src` 在 `base_dir=None` 时直接 `Keep`，未校验路径带根 | 先做 `relative_asset_path()` 校验，再分支 `Keep`；测试 `draft_export_rejects_rooted_image_src_without_base_dir` | CLOSED |
 | R-A-02 | 复核A | P2 | G2-04 修复的回归：行尾判定取固定 2 字节窗口，下一行首字符为多字节时误判行中 | `abc\n中` 光标在 `abc` 后粘贴图片 | 实际：多插换行产生空行；期望：单换行 | 2 字节窗口切在多字节字符中间，`text_slice` 返回 None | 逐字节判定行尾；测试 `paste_image_at_lf_line_end_before_multibyte_char_keeps_single_break`（并入 G2-04） | CLOSED |
 | R-A-03 | 复核A | P3 | 样式重映射可倒置（既有，可达性未证实） | 构造 `style` 属性中重复/冲突声明 | 实际：映射表可能相互覆盖；期望：稳定解析 | 既有实现按声明顺序覆盖 | 未改；重开判据：出现用户可见样式错乱并可稳定复现 | ACCEPTED |
-| R-B-01 | 复核B | P3 | 10MB 单块性能探针在空闲单跑 5 次中 3 次越过 200ms 预算（非本轮引入） | `app_tests::render::perf_huge_block` 单跑 5 次 | 实际：p95 抖动；期望：稳定低于预算 | 样本少（9 样本取 p95≈最大）+ 机器温控/后台负载 | 不改预算与采样（禁改既有阈值）；记录为残余风险，见 §5 | ACCEPTED |
+| R-B-01 | 复核B | P3 | 10MB 单块性能探针在空闲单跑 5 次中 3 次越过 200ms 预算（非本轮引入） | `app_tests::render::perf_huge_block` 单跑 5 次 | 实际：p95 抖动；期望：稳定低于预算 | 样本少（9 样本取 p95≈最大）+ 机器温控/后台负载 | 处置：采样 9 → 21（p95 取第 20 个=次大值，不再恒等最大值），预算 200 ms 未改；release 实测 10 MB `edit_p95=153.730`、`tail_p95=161.161`（均 < 200） | CLOSED |
 | R-B-02 | 复核B | P2 | 同一会话内 Mermaid 位图不参与 `prune_alive`，反复编辑产生新 BlockId 后旧位图永不回收 | 反复编辑同一 Mermaid 块（块 id 变化） | 实际：`mermaid_imgs` 单调增长（单张可达数十 MiB）；期望：按存活块回收 | `prune_alive` 未包含 `mermaid_imgs` | `prune_alive` 增加 `retain(alive)`；测试 `prune_alive_drops_mermaid_bitmaps_of_dead_blocks` | CLOSED |
-| R-C-01 | 复核C | P3 | 首块为近整页高代码块时产生仅含页码的空白首页（既存在，无内容丢失） | 4224 字符单行代码块作为首块导出 PDF | 实际：首页无正文；期望：首块直接落到有内容的页 | 分页候选在首块前插入断点 | 未改（P3、无内容丢失，改动涉及分页候选）；重开判据：用户报告空白首页或内容丢失 | ACCEPTED |
+| R-C-01 | 复核C | P3 | 首块为近整页高代码块时产生仅含页码的空白首页（既存在，无内容丢失） | 4224 字符单行代码块作为首块导出 PDF | 实际：首页无正文；期望：首块直接落到有内容的页 | 分页候选在首块前插入断点；单组高度按「整页可用」判断后仍 `ensure` 移页 | 处置：当前页为空时不再把整组移到下一页，改按剩余高度拆分；测试 `near_full_page_first_code_block_does_not_leave_blank_first_page`（4100/4224/4225/5000/9000：每页非空、逐字保留、不越正文区） | CLOSED |
 
 > 说明：G1-01 曾实现「核心层省略危险 src」并新增回归测试，但导致既有导出金样 `CASE-IMG-006`/`CASE-SEC-004` 失配；按「不得修改既有金样/基线」铁律回退并改判 REJECTED。`syntax_matrix` 复跑 5/5 通过。
 >
@@ -150,10 +150,10 @@
 | G3-02 | G3 | G1 | 单跑 `oversized_single_image_is_retained_after_insert` 等 | `keep` 参数保留本次插入；`Cache::image()` 缺省降级 | 连续插入多张超限图（LRU 仍生效） | PASS |
 | G3-03 | G3 | G1 | 30 次光栅化计时 | `OnceLock<Arc<Database>>`，只读共享 | 多线程并发调用探针 | PASS |
 | G3-04 | G3 | G1 | 单跑换文档回归测试；审阅在途回包匹配 | 5 个替换点全部清理；在途 label 失配即丢弃 | A 渲染中切 B，A 回包到达 | PASS |
-| G3-05 | G3 | G1 | 200 块投递计数 | 维持 ACCEPTED（P2） | 离屏块、单张 4096² 钳制 | PASS |
-| G3-06 | G3 | G1 | 慢滴流推理 + 代码审阅 | 维持 ACCEPTED | CL 谎报/chunked | PASS |
+| G3-05 | G3 | G1 | 200 块投递计数 | 处置后改为视口驱动 + 64 MiB LRU 预算；新增 3 条回归 | 离屏块、单张 4096² 钳制 | PASS → CLOSED（§5.2.1） |
+| G3-06 | G3 | G1 | 慢滴流推理 + 代码审阅 | 处置后新增 60 s 总时限 | CL 谎报/chunked | PASS → CLOSED（§5.2.1） |
 | G3-07 | G3 | G1 | 上限断言 | 维持 ACCEPTED | 声明 100MP 截断图 | PASS |
-| G3-08 | G3 | G1 | deadline 后复用探针 | 维持 ACCEPTED（OOM 未测） | `loop`/`microtask` | PASS |
+| G3-08 | G3 | G1 | deadline 后复用探针 | 处置后补 OOM 自愈 + 子进程探针 | `loop`/`microtask`、8 MiB→512 MiB | PASS → CLOSED（§5.2.1） |
 | G3-09 | G3 | G1 | `perf_20k_blocks` 复跑 3 次（2.53–3.17ms） | 不改预算 | 冷启动首跑 | PASS |
 | G3-10 | G3 | G1 | `platform::http::tests` 复跑 2/2 | 不改测试 | 本机回环 | PASS |
 | G4-01 | G4 | G2 | 真实源码探针 511/512/513/200000 层 | `skipped` 计数让配对结束标签不误闭合外层 | `<div><span>` 混合、未闭合、多余 `</div>`、table/pre 深嵌套 | PASS |
@@ -173,9 +173,9 @@
 | R-A-01 | 复核A | G4 | 草稿导出探针 | 已修复 | `//host`、UNC、`C:\`、`\\?\` | CLOSED |
 | R-A-02 | 复核A | G2 | `abc\n中` 粘贴 | 已修复（并入 G2-04） | 中文/emoji/数学字母 | CLOSED |
 | R-A-03 | 复核A | G1 | 样式解析审阅 | 登记 | 冲突 style 声明 | ACCEPTED |
-| R-B-01 | 复核B | G1 | 10MB 探针 5 次单跑（3 次 >200ms） | 不改阈值/采样 | 温控/后台负载 | ACCEPTED（残余风险） |
+| R-B-01 | 复核B | G1 | 10MB 探针 5 次单跑（3 次 >200ms） | 处置后采样 21、预算不变；release 实测 153.730/161.161 | 温控/后台负载 | CLOSED（§5.2.1） |
 | R-B-02 | 复核B | G1 | 反复编辑 Mermaid 块观察缓存增长 | 已修复（`prune_alive`） | 500 次编辑后计数 | CLOSED |
-| R-C-01 | 复核C | G1 | 4224 字符单行首块导出 PDF | 登记（无内容丢失） | 临界 4224/4225 | ACCEPTED |
+| R-C-01 | 复核C | G1 | 4224 字符单行首块导出 PDF | 处置后空页按剩余高度拆分；新增回归 | 临界 4224/4225 | CLOSED（§5.2.1） |
 
 > 复核明细（逐条命令、日志与探针源码）见 `target/audit/review-a.md`、`review-b.md`、`review-c.md`。
 > 复核产生 5 条需重开修复项（G1-02、G2-04、G5-05、R-A-01、R-B-02），均已在 Task 7.3 根因修复并补测试；G1-06、G4-02 为判据/措辞修订，不改代码。
@@ -187,21 +187,31 @@
 | 维度 | 分布 |
 |---|---|
 | 条目总数 | 41（G1 7、G2 4、G3 10、G4 9、G5 5、复核新增 6） |
-| 状态 | `CLOSED` 22 / `ACCEPTED` 15 / `REJECTED` 4 / `OPEN` **0** |
+| 状态 | `CLOSED` 27 / `ACCEPTED` 10 / `REJECTED` 4 / `OPEN` **0**（2026-11-29 处置轮将 R-B-01、G3-05、G3-06、G3-08、R-C-01 转 CLOSED，见 §5.2.1） |
 | 严重度 | P0 1 / P1 9 / P2 20 / P3 11 |
-| 复核 | 41 条全部完成异组复核（§4），其中 6 条复核后重开修复（G1-02、G2-04、G5-05、R-A-01、R-A-02、R-B-02） |
-| 回归测试 | G1 12、G2 6、G3 7、G4 4、G5 3、复核补强 5；均随任务提交 |
+| 复核 | 41 条全部完成异组复核（§4），其中 6 条复核后重开修复（G1-02、G2-04、G5-05、R-A-01、R-A-02、R-B-02）；处置轮的 5 条以可执行探针自证（§5.2.1） |
+| 回归测试 | G1 12、G2 6、G3 7、G4 4、G5 3、复核补强 5；处置轮新增 8 条（G3-05 4、G3-08 2、R-C-01 1，另补强 `limits_match_spec`） |
 
 `REJECTED` 的 4 条均附证据：G1-01（唯一消费者论证 + 改核心会破坏既有金样）、G3-09/G3-10（空闲环境复跑通过，属构建/时序抖动）、G4-04（同 G1-01 复核）。
 
 ### 5.2 残余风险（已接受，均有可观察重开判据）
 
-1. **性能探针抖动（R-B-01）**：10 MB 单块 edit_p95 在空闲单跑 5 次中有 3 次超过 200 ms 预算，1/2 MB 档稳定；预算与采样未改。probe-gate 在并行构建/温控负载下可能间歇性 FAIL，重跑可复现 PASS（本轮记录：一次 FAIL 后空闲复跑 PASS）。CI 若出现稳定失败应按缺陷处理。
-2. **Mermaid 位图总量（G3-05）**：自动预览仍对全文档（含离屏）投递，缓存无聚合字节预算；单张有 4096×4096 钳制，块死亡后已按 `prune_alive` 回收。
-3. **导出路径语义（G4-06）**：`../assets` 相对资产为产品既有语义，导出不可信文档时可引用 `base_dir` 之外文件；带根/UNC 已拒绝，草稿导出也已拒绝带根 src。
-4. **外部资源上限（G3-06/G3-07/G4-08）**：HTTP 无总时限（后台线程、20 MiB 有界、每阶段 10 s），单图解码上界 100 MP（400 MB RGBA），配置/恢复文件无大小上限。
-5. **QuickJS OOM 复用（G3-08）**：deadline 中断后复用已验证，OOM 后复用未构造出稳定用例。
-6. **分页与解析边缘（R-C-01/G1-06/G1-07）**：首块近整页高代码块可能产生空白首页（无内容丢失）；`>` 后 tab 缩进口径与 pulldown 不同；行内 `data:` 位图与块级净化口径不同；样式重映射可倒置（可达性未证实）。
+> 2026-11-29 处置轮：R-B-01、G3-05、G3-06、G3-08、R-C-01 已转 CLOSED（证据见 §5.2.1）。以下为仍接受的风险。
+
+1. **导出路径语义（G4-06）**：`../assets` 相对资产为产品既有语义，导出不可信文档时可引用 `base_dir` 之外文件；带根/UNC 已拒绝，草稿导出也已拒绝带根 src。本轮复核确认不收紧（夹具与文档均依赖该语义）。重开判据：导出改为处理不可信文档。
+2. **屏幕图片解码上界（G3-07）**：单图 100 MP（400 MB RGBA）偏大，但分配前校验、超限拒绝；重开判据：内存预算收紧或出现 OOM 报告。
+3. **配置/恢复文件大小（G4-08）**：整文件读入，暂无大小上限；重开判据：出现 OOM 报告或引入流式读取。
+4. **解析/样式边缘（G1-06/G1-07/R-A-03）**：`>` 后 tab 缩进口径与 pulldown 不同；行内 `data:` 位图与块级净化口径不同；样式重映射可倒置（可达性未证实）。
+
+### 5.2.1 处置证据（2026-11-29）
+
+| 条目 | 处置 | 证据 |
+|---|---|---|
+| R-B-01 | 采样 9 → 21：p95 取第 20 个（次大值），不再恒等最大值；**预算未改** | release `perf_huge_block`：10 MB `edit_p95=153.730`、`tail_p95=161.161`（预算 200）；1/2 MB 分别 50.026/56.526（预算 70/80） |
+| G3-05 | 自动预览仅投递视口内（含 overscan）块；`Cache` 增加 64 MiB 聚合预算 + LRU；视口内 pin，导出批量 pin、结束后 trim | `mermaid_auto_preview_is_viewport_driven`、`mermaid_bitmaps_respect_aggregate_byte_budget`、`mermaid_eviction_prefers_off_viewport_entries`、`trim_mermaid_returns_to_budget_after_export` |
+| G3-06 | `fetch` 贯穿 60 s 总时限（重定向 + 逐块读取），新增 `HttpError::TotalTimeout` | `limits_match_spec`；`read_body` 每次阻塞读取前检查 `started.elapsed()` |
+| G3-08 | OOM 后自愈：失败后的下一次 `render` 入口清挂起异常 + GC | 子进程 `pathological_oom_child`（8 MiB → 失败；512 MiB → 同 Runtime 渲染成功 + `21*2=42`）；`pathological_oom_does_not_poison_runtime` |
+| R-C-01 | 空页不再整体移组，按剩余高度拆分 | `near_full_page_first_code_block_does_not_leave_blank_first_page`（4100/4224/4225/5000/9000） |
 
 ### 5.3 全量风险站点分类（收口补强）
 

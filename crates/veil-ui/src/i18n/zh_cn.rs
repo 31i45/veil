@@ -556,6 +556,7 @@ zh_entries! {
     HttpOpReadBody => "读取响应数据";
     HttpResponseTooLarge => "远程图片超过 {} MiB 上限（{} 字节）";
     HttpResponseEmpty => "远程图片响应为空";
+    HttpTimeout => "远程图片下载超过 {} 秒总时限";
     HttpTempWriteFailed => "写入远程图片临时文件失败：{}";
 
     // ---- 设置模态 ----

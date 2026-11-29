@@ -69,3 +69,70 @@ fn pathological_single_eval_has_a_real_deadline() {
         }
     }
 }
+
+/// 子进程内的 OOM 复用验证（G3-08）：收紧堆上限 → 触发确定性的 QuickJS
+/// 内存耗尽 → 恢复上限后同一 Runtime 必须仍能求值并渲染正常图表。
+///
+/// 放在子进程：OOM 是进程级压力，若实现有缺陷导致 abort/panic，父测试能
+/// 以非零退出码报错，而不会污染整个测试二进制。
+#[test]
+#[ignore]
+fn pathological_oom_child() {
+    if std::env::var("VEIL_PATHOLOGICAL_OOM").is_err() {
+        return;
+    }
+    let mut session = Session::new().expect("initialize Mermaid");
+    // 8 MiB 堆：完整 mermaid.js 已加载，剩余空间不足以完成一次真实渲染，
+    // 这次 render 会以 OOM 类错误结束（走产品同一条渲染管线）。
+    session.set_memory_limit_for_test(8 * 1024 * 1024);
+    let oom = session.render("graph TD\nA-->B", false);
+    assert!(oom.is_err(), "受限堆下的渲染必须失败，而不是返回损坏结果");
+    session.deadline.set(None);
+
+    // 恢复生产上限后，同一 Session 必须自愈：下一次渲染成功。
+    // 自愈由 render 入口完成（清挂起异常 + GC），不依赖测试手工清理。
+    session.set_memory_limit_for_test(512 * 1024 * 1024);
+    let svg = session
+        .render("graph TD\nA-->B", false)
+        .expect("render must succeed after OOM");
+    assert!(
+        svg.contains("<svg"),
+        "OOM 后同一引擎必须仍能渲染：{svg:.64}"
+    );
+
+    // 复用点二：普通求值仍可用。
+    let answer: i32 = session
+        .ctx
+        .with(|ctx| ctx.eval("21 * 2"))
+        .expect("runtime must remain usable after OOM");
+    assert_eq!(answer, 42);
+    println!("PROBE name=pathological_oom metric=answer value={answer} unit=int");
+}
+
+#[test]
+fn pathological_oom_does_not_poison_runtime() {
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::pathological_oom_child",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("VEIL_PATHOLOGICAL_OOM", "1")
+        .spawn()
+        .expect("spawn pathological OOM child");
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().expect("poll pathological OOM child") {
+            assert!(status.success(), "OOM reuse child failed: {status}");
+            break;
+        }
+        if started.elapsed() > Duration::from_secs(20) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("OOM reuse child did not terminate within 20s");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

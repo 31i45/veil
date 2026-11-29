@@ -119,17 +119,27 @@ impl<'a> Ctx<'a> {
             line_h + pad * 2.0
         };
         self.ensure(5.0 + label_h + first_body_h);
+        // 记录「块开始前本页是否为空」：首块只差块前 5pt 间距时，不能为整组
+        // 另起一页（会留下空白页或只有语言标题的孤页）。
+        let started_on_empty_page = self.y <= self.geom.top() + 1.0;
         self.y += 5.0;
         for line in label_lines {
             self.emit_line(line, 10.0, 8.0, CellAlign::None, self.max_w() - 10.0);
         }
 
+        let mut first_body_group = true;
         for wrapped in body_lines {
             // 单个源码行换行后仍不超过一页：整组在页底放不下就移到下一页。
             // 超过一页（压缩后的超长单行）：按视觉行继续拆分，绝不把底色/文本
             // 画到正文区之外（越界部分在 PDF 中不可见，等同于静默丢内容）。
-            if line_h * wrapped.len() as f32 + pad * 2.0 <= self.geom.content_h() {
-                self.ensure(line_h * wrapped.len() as f32 + pad * 2.0);
+            //
+            // 例外：块开始于空白页时，首组不再整体移页（会留下空白首页 /
+            // 只有标题的孤页），而是按剩余高度拆分，让首页直接承载视觉行。
+            let group_h = line_h * wrapped.len() as f32 + pad * 2.0;
+            let allow_split = first_body_group && started_on_empty_page;
+            first_body_group = false;
+            if !allow_split && group_h <= self.geom.content_h() {
+                self.ensure(group_h);
                 self.draw_code_group(wrapped, bg_w, line_h, pad);
                 continue;
             }

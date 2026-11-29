@@ -335,6 +335,10 @@ pub enum HttpError {
         bytes: u64,
     },
     ResponseEmpty,
+    /// 整次抓取（含重定向与逐块读取）超过总时限。
+    TotalTimeout {
+        seconds: u64,
+    },
     TempWrite {
         source: std::io::Error,
     },
@@ -404,6 +408,9 @@ impl fmt::Display for HttpError {
                 &[&limit_mib.to_string(), &bytes.to_string()],
             )),
             HttpError::ResponseEmpty => f.write_str(t(Key::HttpResponseEmpty)),
+            HttpError::TotalTimeout { seconds } => {
+                f.write_str(&tf(Key::HttpTimeout, &[&seconds.to_string()]))
+            }
             HttpError::TempWrite { source } => {
                 f.write_str(&tf(Key::HttpTempWriteFailed, &[&source.to_string()]))
             }

@@ -634,3 +634,68 @@ fn spanning_quote_and_callout_decorations_are_page_clipped() {
         }
     }
 }
+
+/// R-C-01：首块是「单块高度略超一页」的高代码块时，旧实现先为块前 5pt
+/// 间距触发一次分页，再因整组放不下而整体移到下一页，留下只有页码的空白首页。
+/// 修复后：当前页为空时不再整体移页，而是按剩余高度拆分，首页直接承载内容。
+#[test]
+fn near_full_page_first_code_block_does_not_leave_blank_first_page() {
+    let geom = PageGeom::a4(20.0);
+    let (top, bottom) = (geom.top(), geom.bottom());
+    for (n, lang) in [
+        (4100usize, None),
+        (4224, None),
+        (4225, None),
+        (5000, None),
+        (9000, None),
+        // 带语言标题：标题行本身也会占用块前空间，不能让它独自留在上一页。
+        (3900, Some("rust")),
+        (4224, Some("rust")),
+    ] {
+        let fence = lang.map_or(String::new(), |l| l.to_string());
+        let md = format!("```{fence}\n{}\n```\n", "x".repeat(n));
+        let doc = lay(&md, false);
+        assert!(!doc.pages.is_empty());
+        for (pi, page) in doc.pages.iter().enumerate() {
+            let body_chars: usize = page
+                .iter()
+                .filter_map(|op| match op {
+                    DrawOp::Text(t) if !t.text.contains(" / ") => Some(t.text.matches('x').count()),
+                    _ => None,
+                })
+                .sum();
+            assert!(
+                body_chars > 0,
+                "n={n} lang={lang:?}：第 {} 页没有代码正文（空白页或只有标题的孤页）",
+                pi + 1
+            );
+            for op in page {
+                match op {
+                    DrawOp::Text(t) if t.text.contains(" / ") => {}
+                    DrawOp::Text(t) => assert!(
+                        t.y <= bottom + 0.01 && t.y - FakeMetrics.ascent(t.size) >= top - 0.01,
+                        "n={n}：第 {} 页文本越出正文区：y={}（{top}..{bottom}）",
+                        pi + 1,
+                        t.y
+                    ),
+                    DrawOp::Rect { y, h, .. } => assert!(
+                        *y >= top - 0.6 && y + h <= bottom + 0.6,
+                        "n={n}：第 {} 页代码底色越出正文区：y={y} h={h}",
+                        pi + 1
+                    ),
+                    _ => {}
+                }
+            }
+        }
+        let kept: usize = doc
+            .pages
+            .iter()
+            .flat_map(|p| p.iter())
+            .filter_map(|op| match op {
+                DrawOp::Text(t) if !t.text.contains(" / ") => Some(t.text.matches('x').count()),
+                _ => None,
+            })
+            .sum();
+        assert_eq!(kept, n, "n={n}：内容必须逐字保留");
+    }
+}

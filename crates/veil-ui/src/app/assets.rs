@@ -9,10 +9,23 @@ impl App {
     /// 旧文档的在途请求回包后也会按旧 id 写进新文档。因此换文档与换主题一样，
     /// 必须清空位图、失败记忆、去重集合与在途队列。
     pub(crate) fn clear_mermaid_session(&mut self) {
-        self.cache.mermaid_imgs.clear();
+        self.cache.clear_mermaid_all();
         self.cache.mermaid_failed.clear();
         self.mermaid_auto_requested.clear();
         self.pending_mermaid_auto.clear();
+    }
+
+    /// 导出结束：把为「三端同源」临时 pin 的位图压回聚合预算内（保留当前视口）。
+    pub(crate) fn trim_mermaid_cache(&mut self) {
+        let pinned: std::collections::HashSet<BlockId> = {
+            let visible = self.visible_index_range();
+            self.index
+                .blocks
+                .get(visible)
+                .map(|s| s.iter().map(|g| g.id).collect())
+                .unwrap_or_default()
+        };
+        self.cache.trim_mermaid(&pinned);
     }
 
     /// 该 Mermaid 块是否处于「已排队 / 渲染中」：请求已投递、尚未回包且还没有位图。
@@ -38,7 +51,19 @@ impl App {
         /// 同一源码连续失败 N 次后永久禁用自动预览，直到源码变化或主题切换。
         const MAX_MERMAID_FAIL_COUNT: u8 = 3;
 
-        for (block_id, kind, range) in session.blocks() {
+        // 视口驱动：只对可见区间（含上下各一屏 overscan）内的 Mermaid 块投递。
+        // 旧实现遍历全文，200 个图块的文档在打开瞬间就排队 199 次渲染并全部驻留内存；
+        // 现在滚动到附近时才请求，配合位图聚合预算（见 Cache::insert_mermaid）形成
+        // 「视口工作集」上界。导出/打印仍走各自的同步补齐路径，不受此处影响。
+        let visible = self.visible_index_range();
+        let candidates: Vec<(BlockId, veil_core::BlockKind, veil_core::Range)> = self
+            .index
+            .blocks
+            .get(visible)
+            .map(|s| s.iter().map(|g| (g.id, g.kind.clone(), g.range)).collect())
+            .unwrap_or_default();
+
+        for (block_id, kind, range) in candidates {
             if kind != veil_core::BlockKind::Mermaid {
                 continue;
             }
@@ -131,6 +156,15 @@ impl App {
 
         // —— 管线 2：Mermaid 本地渲染 + resvg 光栅化 ——
         let mermaid_results = self.ports.mermaid.poll();
+        // 当前可见块（含 overscan）：位图逐出时保留它们，避免「逐出→重渲」抖动。
+        let pinned: std::collections::HashSet<BlockId> = {
+            let visible = self.visible_index_range();
+            self.index
+                .blocks
+                .get(visible)
+                .map(|s| s.iter().map(|g| g.id).collect())
+                .unwrap_or_default()
+        };
         let mut mermaid_changed = false;
         // Mermaid 专属失败原因（裁剪后进状态栏）：与普通远程图片失败区分，符合 AC-7
         let mut mermaid_err: Option<String> = None;
@@ -147,7 +181,7 @@ impl App {
                         // 成功渲染后清除失败记忆：同一源码下次变更（key 变了）自然重新计时
                         self.cache.mermaid_failed.remove(&key);
                         self.mermaid_auto_requested.remove(&key);
-                        self.cache.mermaid_imgs.insert(pending.block_id, bitmap);
+                        self.cache.insert_mermaid(pending.block_id, bitmap, &pinned);
                         mermaid_changed = true;
                     }
                     Err(e) => {

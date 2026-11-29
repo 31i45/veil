@@ -11,13 +11,13 @@
 | 类型 | 条数 | 说明 |
 |---|---|---|
 | 性能 | 13 | 只有 release 优化级别下的数字有参考意义，保留 `#[ignore]`，由 probe-gate 覆盖 |
-| 病态 | 4 | 病态输入/超大单块：要求不 panic、不挂起、往返一致；保留 `#[ignore]` 以避开 debug 耗时与内存压力 |
+| 病态 | 5 | 病态输入/超大单块：要求不 panic、不挂起、往返一致；保留 `#[ignore]` 以避开 debug 耗时与内存压力 |
 | 诊断 | 1 | `mindmap_viewbox_debug` 已**晋级**为常规断言（不再 ignore），详见证件 |
 | 证据 | 1 | CJK PDF 证据生成：依赖真实系统字体，保留 `#[ignore]` 但改为 probe-gate **必跑**，缺字体记 SKIP |
 
-当前 `#[ignore]` 计数：**18**（19 条源码测试中 `mindmap_viewbox_debug` 已晋级；Task 5 新增
-`perf_5000_headings` / `perf_history_5000` 两条性能探针）。
-`pathological_eval_child` 在门禁中由测试自身以 `loop` / `microtask` 两种模式各拉起一次子进程；门禁整体按 cargo 退出码判定，不再逐条统计判定行。
+当前 `#[ignore]` 计数：**19**（20 条源码测试中 `mindmap_viewbox_debug` 已晋级；Task 5 新增
+`perf_5000_headings` / `perf_history_5000` 两条性能探针；2026-11-29 新增 `pathological_oom_child`）。
+`pathological_eval_child` / `pathological_oom_child` 在门禁中由测试自身以环境变量拉起子进程；门禁整体按 cargo 退出码判定，不再逐条统计判定行。
 
 ## 判定方式：测试内断言 + 上限值
 
@@ -55,9 +55,10 @@
 | 14 | `perf_huge_block` | `crates/veil-ui/src/app_tests/render.rs:2179`（fn :2180） | 病态 | 1/2/10 MB 单块只排前缀的保护验证，3 档合计内存占用高 | 同上 | 退出码 0（断言 `truncated`、排版文本 ≤ `MAX_BLOCK_BYTES`、序列化长度一致）；首键/文末插入 p95 测试内断言 ≤ **70 / 80 / 200 ms**（1 / 2 / 10 MB，回归上限） | probe-gate 必跑 |
 | 15 | `perf_peak_breakdown` | `crates/veil-ui/src/app_tests/view.rs:2305`（fn :2306） | 性能 | 500 帧峰值定位（apply / after_edit / paint 拆分），release 专用 | 同上 | 诊断：断言 apply+after+paint = 峰值帧总耗时、paint 阶段非零；**不设时间上限** | probe-gate 必跑 |
 | 16 | `perf_after_edit_breakdown` | `crates/veil-ui/src/app_tests/view.rs:2366`（fn :2367） | 性能 | `after_edit` 6 个子步骤拆分，500 次迭代 | 同上 | 诊断：断言内部子步骤之和 = 峰值帧总耗时、`refresh_index` 阶段非零；**不设时间上限** | probe-gate 必跑 |
-| 17 | `generate_wave4_sample_pdf` | `crates/veil/src/platform/pdf_layout.rs:4247`（fn :4248） | 证据 | 需要真实系统 CJK 字体与 `.trae/specs/wave4-pdf-fidelity/evidence/sample.md`，非 CI 通用环境 | Windows；系统存在 CJK 字体；`cargo test -p veil --lib -- --ignored` | 退出码 0；`target/wave4-sample.pdf` 存在且非空；`PROBE pages ≥ 3`、`bytes > 0`、`outline ≥ 1`；缺字体记 SKIP 并写明原因 | probe-gate 必跑（缺字体 SKIP） |
+| 17 | `generate_wave4_sample_pdf` | `crates/veil/src/platform/pdf_layout.rs:4247`（fn :4248） | 证据 | 需要真实系统 CJK 字体与版本化夹具 `crates/veil/tests/fixtures/wave4-sample.md`，非 CI 通用环境 | Windows；系统存在 CJK 字体；`cargo test -p veil --lib -- --ignored` | 退出码 0；`target/wave4-sample.pdf` 存在且非空；`PROBE pages ≥ 3`、`bytes > 0`、`outline ≥ 1`；缺字体记 SKIP 并写明原因 | probe-gate 必跑（缺字体 SKIP） |
 | 18 | `perf_5000_headings` | `crates/veil-ui/src/app_tests/perf_task5.rs`（Task 5） | 性能 | 5000 标题文档的解析/索引/首帧与 300 步滚动，release 专用 | `cargo test -p veil-ui --release --lib -- --ignored` | `PROBE headings = 5000`；打开取 3 次 **p50 ≤ 200 ms**、滚动 `scroll_p95_ms` ≤ **2.5 ms**（回归上限） | probe-gate 必跑 |
 | 19 | `perf_history_5000` | `crates/veil-ui/src/app_tests/perf_task5.rs`（Task 5） | 性能 | 版本历史面板 5000 快照的打开/滚动/关闭，headless 真实面板路径 | 同上 | `PROBE entries = 5000`；打开/关闭取 3 次 **p50 ≤ 25 ms / 1.2 ms**、滚动 `scroll_p95_ms` ≤ **7 ms**（回归上限） | probe-gate 必跑 |
+| 20 | `pathological_oom_child` | `crates/veil-mermaid-offline/src/tests/mod.rs`（2026-11-29） | 病态 | 子进程探针：8 MiB 堆下渲染失败 → 恢复 512 MiB 后同一 Runtime 必须自愈；单独运行无意义 | `VEIL_PATHOLOGICAL_OOM=1`，release 或 debug 均可 | 退出码 0；OOM 后 `render` 成功（SVG 含 `<svg>`）、`21*2=42`；常规门禁由父测试 `pathological_oom_does_not_poison_runtime` 以 20 s 超时拉起 | probe-gate 必跑 |
 
 ## 晋级与保留
 
@@ -65,10 +66,11 @@
   临时 SVG 落盘改为 `VEIL_MINDMAP_DUMP=1` 显式开关，避免常规测试写临时目录。
 - **门禁必跑但保留 ignore**：`generate_wave4_sample_pdf` —— 依赖系统字体，常规 `cargo test` 在无字体环境会假失败；
   改由 probe-gate 运行，字体缺失时明确 SKIP。
-- **保留 ignore 且门禁覆盖**：其余 17 条性能/病态探针。原因见上表；probe-gate 一次性运行全部 ignored 探针，
+- **保留 ignore 且门禁覆盖**：其余 18 条性能/病态探针。原因见上表；probe-gate 一次性运行全部 ignored 探针，
   任一失败即整体非零退出。
 - `pathological_eval_child` 是子进程机制，常规门禁由未 ignore 的
   `pathological_single_eval_has_a_real_deadline` 拉起；probe-gate 另以两种模式直接执行以防“父测试被跳过”时无人发现。
+- `pathological_oom_child` 同样由父测试 `pathological_oom_does_not_poison_runtime` 以环境变量拉起；probe-gate 直接执行时无环境变量会立即返回，真实判定来自常规门禁中的父测试（20 s 超时 + 非零退出码）。
 
 ## 机器可读指标
 

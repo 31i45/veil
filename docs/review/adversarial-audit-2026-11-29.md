@@ -97,10 +97,19 @@
 | G5-03 | G5 | P1 | 单个超长代码行换行后整组越出页面，PDF 静默丢内容 | 代码块含 9000 字符单行 | 实际：底色 `h=1546` 越出 841pt 页高，约一半代码不可见；期望：按视觉行分页、零丢失 | 单个源码行的全部视觉行被当作一个原子组，只 `ensure` 一次 | 组高 > 一页时按剩余高度分块绘制；测试 `overlong_single_code_line_paginates_inside_content_area` | CLOSED |
 | G5-04 | G5 | P2 | `parse_hex_color` 非 ASCII 切片可 panic（当前不可达） | `parse_hex_color("#中文字")` | 实际：`&hex[0..2]` 可能非字符边界；期望：安全解析 | 解析器假定上游只给 ASCII `RRGGBB` | 可达性核查：仅 3 处 `include_bytes!` 捆绑 tmTheme 调用；重开判据：新增用户 tmTheme/色值入口 | ACCEPTED |
 | G5-05 | G5 | P3 | 导出图片预算存在 TOCTOU（元数据与读取非原子） | 需在 `metadata()` 与 `read()` 间并发追加文件 | 实际：推理可能下溢/回绕；期望：按实读字节校验 | 先按 `meta.len()` 校验再读取 | 无可确定性复现，按规则 REJECTED；重开判据：构造稳定并发用例 | REJECTED（证据不足） |
+| G4-01 | G4 | P1 | 剪贴板 HTML 深层嵌套导致进程栈溢出 | `html_to_markdown("<div>"×200000 + "x" + "</div>"×200000)` | 实际：`STATUS_STACK_OVERFLOW (0xC00000FD)` 进程终止；期望：有界且保留正文 | `parse` 语法树无深度上限，`render_blocks`/`render_inline` 与 `Node` 析构均为递归 | `MAX_NESTING=512`，超限起始标签丢弃并同步跳过配对结束标签；测试 `g4_clipboard_deep_nesting_is_bounded`、`g4_clipboard_unicode_no_panic` | CLOSED |
+| G4-02 | G4 | P2 | 导出本地图片可经绝对/UNC 路径绕过 `base_dir`（UNC 触发 SMB 网络 I/O） | Markdown `![x](\\server\share\a.png)` 或 `![x](/etc/a.png)` 后执行 HTML 导出 | 实际：`base_dir.join()` 被整体替换并 `fs::metadata` 访问 UNC 目标；期望：只读 `base_dir` 内相对资产 | `decide_image_src` 未校验路径是否为相对路径 | 新增 `relative_asset_path()`，`has_root()` 一律 `Unavailable`（`../assets` 既有语义保留）；测试 `g4_relative_asset_path_rejects_rooted_and_unc` | CLOSED |
+| G4-03 | G4 | P3 | 书签非空但页面为空时 `page_refs.len() - 1` 下溢 panic | `write_outline(&mut pdf, &items, &[], &mut next_ref)` | 实际：整数下溢 panic；期望：直接返回 `None` | 只判了 `outline.is_empty()`，未判 `page_refs` | `page_refs.is_empty()` 早退；测试 `g4_outline_without_pages_returns_none_without_panic` | CLOSED |
+| G4-04 | G4 | P3 | 核心渲染器输出危险 `<img src>` scheme（G1-01 复核） | `![x](javascript:alert(1))` 走 `render_fragment` | 实际：核心 IR 保留原文；期望：最终产物不含危险 scheme | 核心只做语义渲染，安全处置在产品导出层 `localize_images` | 未改代码（改会破坏金样）；`g4_dangerous_scheme_is_rendered_as_inert_text` + 既有 export 测试；重开判据同 G1-01 | REJECTED（不可达） |
+| G4-05 | G4 | P3 | `parse_hex_color` 非 ASCII 字节切片（G5-04 复核） | `parse_hex_color("中文abcdef")` | 实际：理论可 panic；期望：安全解析 | `hex.len()>=6` 不保证字符边界 | 未改代码：`from_tmtheme_bytes` 为 `pub(crate)`，仅 3 处 `include_bytes!` 捆绑 tmTheme 可达；重开判据：新增用户 tmTheme/色值入口 | ACCEPTED |
+| G4-06 | G4 | P3 | 相对资产 `..` 可读取 `base_dir` 之外文件 | `![x](../assets/a.png)` | 实际：读取并内嵌上级目录图片；期望：与产品既有语义一致 | 产品显式支持 `../assets` 相对资产 | 保留；依据 `docs/qa/syntax-matrix.md:1667` 与 `syntax_matrix.rs:1236` 夹具；重开判据：导出改为处理不可信文档 | ACCEPTED |
+| G4-07 | G4 | P3 | G3 独占文件的 unsafe 注释/不变量缺口（未发现契约违约） | `platform/http.rs` 17 块仅 3 条 SAFETY、`wic.rs` 3 块 0 条、`perf.rs` 1 块 0 条；`paint_table.rs:456`、`view/layout/block.rs:570` | 实际：未发现违约，但存在文档缺口；期望：每块 unsafe 有 SAFETY 说明 | 并行分工约束（G3 独占） | 未改；**移交 G3 复核并补注释** | ACCEPTED（移交） |
+| G4-08 | G4 | P3 | 配置文件/恢复文件无大小上限 | 放入超大 `config.toml` / recovery 文件 | 实际：整文件读入内存，可能高内存；期望：无 panic、无越界 | 上层按文件整体读取 | 未改（需产品内存预算决策）；重开判据：出现 OOM 报告或引入流式读取 | ACCEPTED |
+| G4-09 | G4 | P3 | 打印位图缓冲长度依赖 `Frame` 内部不变量 | `draw_image` 使用 `w*h*4` 的 `bits` | 实际：契约成立（`Frame` 由渲染器生成）；期望：不越界 | 内部不变量 | 未改；`print.rs` SAFETY 注释已说明 | ACCEPTED |
 
 > 说明：G1-01 曾实现「核心层省略危险 src」并新增回归测试，但导致既有导出金样 `CASE-IMG-006`/`CASE-SEC-004` 失配；按「不得修改既有金样/基线」铁律回退并改判 REJECTED。`syntax_matrix` 复跑 5/5 通过。
 >
-> 各组明细（审计面执行记录、先失败输出、验证计数）见 `target/audit/g1.md`、`g2.md`、`g5.md`；Task 8 收口时并入本台账附录。
+> 各组明细（审计面执行记录、先失败输出、验证计数）见 `target/audit/g1.md`、`g2.md`、`g4.md`、`g5.md`；Task 8 收口时并入本台账附录。
 
 ## 4. 对抗复核记录
 

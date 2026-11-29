@@ -20,6 +20,8 @@
 | README / 版本 / NOT RUN | 中英 README 未改；NOT RUN 清单未改 |
 | probe-gate | **FAIL**：`platform::pdf_layout::tests::layout::generate_wave4_sample_pdf` 读取 `.trae/specs/wave4-pdf-fidelity/evidence/sample.md` 失败（`Os { code: 3, kind: NotFound }`），cargo 退出 101；其余 17 条 ignored 探针因 cargo 中止未执行。归档：`docs/qa/probe-gate-2026-11-29.md`。**未改写为 PASS**。 |
 
+> **基线后复跑（2026-11-29 08:25，G5-01 修复后）**：`generate_wave4_sample_pdf` 已通过（`pages=4 outline=8 images=3 bytes=327498`），被阻塞的 17 条 ignored 探针恢复执行并通过；probe-gate 仍 exit 101，唯一失败为性能探针 `app_tests::render::perf_huge_block`（2MB 首键 p95 85.4ms > 80ms，发生于并行审计构建负载下），移交 G3 在空闲环境复跑与处置。归档：`docs/qa/probe-gate-2026-11-29.md`、`target/audit/g5.md`。
+
 ### 0.1 风险站点库存（产品源码；排除 `tests/`、`app_tests/`、`tests.rs`、`*_tests.rs`）
 
 统计口径：按正则计数（`unwrap()`、`expect(`、`unsafe {`、`&ident[..]` 字符串字节切片）。
@@ -79,9 +81,26 @@
 
 | ID | 组 | 严重度 | 标题 | 最小复现 | 实际/期望 | 根因 | 修复与回归测试 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| G5-01 | G5 | P1 | probe-gate 在干净工作区不可运行：证据生成测试依赖被 `.gitignore` 排除的 `.trae/specs/wave4-pdf-fidelity/evidence/sample.md` | `pwsh -NoProfile -File tools/verify/probe-gate.ps1` | 实际：panic（NotFound），exit 101；期望：门禁可运行并给出确定结论 | 测试夹具放在不可版本化的路径；缺失时 panic 而非 SKIP | 待 Task 6 修复 | OPEN |
+| G1-01 | G1 | P2 | Markdown 图片危险 scheme 写入核心输出（可达性证伪） | `render_body(product)` 渲染 `![x](javascript:alert(1))` | 实际：核心输出含 `src="javascript:..."`；期望：最终产物不得含危险 scheme | 核心渲染器未做 scheme 判定；但产品唯一消费者是导出层，`localize_images` 已剥离，屏幕不消费该 HTML | 不改核心（会破坏既有导出金样 `CASE-IMG-006`/`CASE-SEC-004`）；重开判据：出现第二个 `render_body(product)` 消费者 | REJECTED（不可达） |
+| G1-02 | G1 | P1 | 引用式定义行尾孤立反斜杠使 dest 区间越界、链接丢失 | `Session::open("[a][a]\n\n[a]: x\\")` | 实际：url `Range{13,16}` 超出文档长 15，渲染降级为纯文本；期望：`<a href="x%5C">a</a>` | `refs.rs` 裸 dest 扫描 `\` 时 `k += 2` 越过末尾 | 孤反斜杠按字面处理；测试 `g1_ref_def_trailing_backslash_keeps_url_within_document` | CLOSED |
+| G1-03 | G1 | P0 | 深嵌套引用/列表渲染栈溢出，进程中止 | 2000 层 `> ` 或以 `  ` 递进的 800 层列表 → `render_body(product)` | 实际：`STATUS_STACK_OVERFLOW`（0xc00000fd）进程中止；期望：不崩溃且内容保留 | 嵌入子文档与列表树递归无深度上限 | `MAX_NESTING_DEPTH=64`：超限子文档转义进 `<pre>`、列表不再加深；测试 `g1_deep_blockquote_does_not_overflow`、`g1_deep_list_does_not_overflow` | CLOSED |
+| G1-04 | G1 | P2 | 一致性档把 `> [!NOTE]` 渲染成 Callout，偏离 CommonMark 语义 | `render_body(commonmark)` | 实际：`<div class="callout...>`；期望：纯 blockquote 且保留 `[!NOTE]` | 分发与 `render_quote` 未受 `enrich()` 约束 | 一致性档走引用块且不消隐标记；测试 `g1_conformance_tier_renders_admonition_as_blockquote` | CLOSED |
+| G1-05 | G1 | P2 | 缩进的 `---`/`+++` 被误判为 FrontMatter，吞掉文档结构 | `Session::open("  ---\ntitle: x\n  ---\n")` | 实际：首块 `FrontMatter`；期望：分隔线/缩进代码 | `frontmatter_open` 对首行 `trim_start()` | 要求围栏在第 0 列；测试 `g1_indented_frontmatter_fence_is_not_frontmatter` | CLOSED |
+| G1-06 | G1 | P2 | `>` 后紧跟 tab 的缩进口径与 CommonMark 不一致 | `render_body(commonmark)` 渲染 `"> \tfoo\n"` | 实际：被当作缩进代码；期望：普通段落（pulldown 口径） | 剥离子文档时 tab 未按列展开 | 未修复：彻底修复需解析+渲染两处列感知且回归 652 基线风险高；重开判据：一致性语料新增该用例 | ACCEPTED |
+| G1-07 | G1 | P3 | 行内 HTML `<img>` 的 `data:` 位图与块级净化口径不一致 | `<img src="data:image/png;base64,...">` | 实际：被丢弃为 alt-only；期望：与 `sanitize_block_html` 一致 | 行内 `parse_open_tag` 未复用 `is_data_image` | 登记不修；重开判据：产品决定支持行内 data 位图 | ACCEPTED |
+| G2-01 | G2 | P2 | `preprocess_line_breaks` 在 debug 下 usize 下溢 panic | 表格单元格文本 `中<br>文` | 实际：`1 - delta as usize` 下溢；期望：正常替换 | 用减法表达跳过长度的写法错误 | 改为按 pattern 长度推进；测试 `line_break_replacement_skip_length_does_not_underflow` | CLOSED |
+| G2-02 | G2 | P2 | `<br>` 四个大小写/闭合变体分轮扫描时丢弃更早命中 | `<BR/>x\n`（表格内） | 实际：`<BR/>` 未换行；期望：所有变体按文档顺序替换 | 用「上一轮末命中」当重叠守卫 | 全量收集→排序→去重叠；测试 `mixed_line_break_variants_are_all_converted_in_document_order` | CLOSED |
+| G2-03 | G2 | P2 | CRLF 文档空行被缩进，留下尾随空格 | CRLF 文档全选缩进 | 实际：空行变成 `\r` + 两空格；期望：空行不缩进 | 只剥 `\n`，未剥 `\r` | 行尾同时剥 `\r`；测试 `indent_skips_blank_lines_in_crlf_document` | CLOSED |
+| G2-04 | G2 | P1 | CRLF 文档行尾粘贴图片多出空行并混入 LF | 光标在 `abc\r\ndef` 的 `abc` 后粘贴图片 | 实际：图片后多一空行且混入 LF；期望：图片独占一行并沿用 CRLF | 行尾判定只认 `\n`，插入换行恒为 `\n` | 识别 `\r\n` 且插入沿用 `line_ending()`；测试 `paste_image_at_crlf_line_end_keeps_single_line_break`、`paste_image_mid_crlf_line_uses_crlf_breaks` | CLOSED |
+| G5-01 | G5 | P1 | probe-gate 在干净工作区不可运行：证据生成测试依赖被 `.gitignore` 排除的 `.trae/specs/wave4-pdf-fidelity/evidence/sample.md` | `pwsh -NoProfile -File tools/verify/probe-gate.ps1` | 实际：panic（NotFound），exit 101；期望：门禁可运行并给出确定结论 | 测试夹具放在不可版本化的路径；缺失时 panic 而非 SKIP | 版本化夹具 `crates/veil/tests/fixtures/wave4-sample.md`（`include_str!`）；测试 `generate_wave4_sample_pdf` 实跑 pages=4/bytes=327498 | CLOSED |
+| G5-02 | G5 | P2 | 跨页引用/提示块装饰用整块高度绘制：首/中页缺竖条、提示块丢浅底 | 30 段正文后接跨页 `> ` / `> [!NOTE]` | 实际：第 1 页缺竖条、提示块无浅底；期望：每页各画本页范围内装饰 | `Ctx::quote()` 只用整块高度且只向当前页追加 | 新增 `page_last_y`，按页裁剪装饰；测试 `spanning_quote_and_callout_decorations_are_page_clipped` | CLOSED |
+| G5-03 | G5 | P1 | 单个超长代码行换行后整组越出页面，PDF 静默丢内容 | 代码块含 9000 字符单行 | 实际：底色 `h=1546` 越出 841pt 页高，约一半代码不可见；期望：按视觉行分页、零丢失 | 单个源码行的全部视觉行被当作一个原子组，只 `ensure` 一次 | 组高 > 一页时按剩余高度分块绘制；测试 `overlong_single_code_line_paginates_inside_content_area` | CLOSED |
+| G5-04 | G5 | P2 | `parse_hex_color` 非 ASCII 切片可 panic（当前不可达） | `parse_hex_color("#中文字")` | 实际：`&hex[0..2]` 可能非字符边界；期望：安全解析 | 解析器假定上游只给 ASCII `RRGGBB` | 可达性核查：仅 3 处 `include_bytes!` 捆绑 tmTheme 调用；重开判据：新增用户 tmTheme/色值入口 | ACCEPTED |
+| G5-05 | G5 | P3 | 导出图片预算存在 TOCTOU（元数据与读取非原子） | 需在 `metadata()` 与 `read()` 间并发追加文件 | 实际：推理可能下溢/回绕；期望：按实读字节校验 | 先按 `meta.len()` 校验再读取 | 无可确定性复现，按规则 REJECTED；重开判据：构造稳定并发用例 | REJECTED（证据不足） |
 
-（后续各组在此表追加；分组明细见 §3.x。）
+> 说明：G1-01 曾实现「核心层省略危险 src」并新增回归测试，但导致既有导出金样 `CASE-IMG-006`/`CASE-SEC-004` 失配；按「不得修改既有金样/基线」铁律回退并改判 REJECTED。`syntax_matrix` 复跑 5/5 通过。
+>
+> 各组明细（审计面执行记录、先失败输出、验证计数）见 `target/audit/g1.md`、`g2.md`、`g5.md`；Task 8 收口时并入本台账附录。
 
 ## 4. 对抗复核记录
 

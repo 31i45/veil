@@ -17,6 +17,13 @@ Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的
 - 边界守卫新增 6 条门禁（共 13 条）：未类型化错误（`String`/`&str`/`&'static str`）、`pulldown_cmark`、`thiserror`/`anyhow`、全局 1500 行预算、泛化 `Opaque`、语法层不得依赖 HTML 渲染器
 - 阶段评估：`docs/review/evaluation/evaluation-render-ir-errors-2026-11-29.md`
 
+### Fixed
+- 对抗审计 P0/P1：2000 层引用/列表渲染栈溢出、剪贴板 HTML 深嵌套栈溢出、引用定义行尾反斜杠跨行吞正文、CRLF 文档行尾粘贴图片多出空行、长代码块后台高亮回填后布局不更新、超大单图被自身逐出、Mermaid 字体库每次重扫、换文档 Mermaid 位图串档、导出图片预算 TOCTOU 下溢、PDF 超长代码行越出版心、probe-gate 依赖被忽略的 `.trae` 夹具
+- 导出本地图片拒绝带根/UNC 路径（含无源路径的草稿导出），避免打开导出件时隐式访问本地或 SMB 资源
+
+### Docs
+- 新增对抗审计台账 `docs/review/adversarial-audit-2026-11-29.md` 与阶段评估 `docs/review/evaluation/evaluation-adversarial-audit-2026-11-29.md`
+
 ## v3.1.1 — 2026-11-28
 
 ### Added

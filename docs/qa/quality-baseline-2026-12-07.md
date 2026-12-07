@@ -44,11 +44,11 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 |---|---|---|
 | fmt | PASS（exit 0） | `cargo fmt --all -- --check` |
 | 全量测试（基线） | 2342 passed / 0 failed / 19 ignored | Phase 1 改动前的 `cargo test --workspace` |
-| 全量测试（最终） | 2345 passed / 0 failed / 20 ignored | `cargo test --workspace -- --test-threads=1`（串行，exit 0） |
+| 全量测试（Stage 1 后） | 2369 项；串行 exit 0，0 failed；21 ignored | `cargo test --workspace -- --test-threads=1`；`--list` 统计，含新增回归 |
 | clippy（veil-core tests） | PASS（0 warning） | `cargo clippy -p veil-core --tests -- -D warnings` |
 | clippy（workspace） | PASS（0 warning） | `cargo clippy --workspace --all-targets -- -D warnings` |
 | CommonMark 结构 | 652/652 | conformance `A_BLOCK_SEQUENCE` |
-| CommonMark 精确 HTML | 630/652（canonical 631/652） | conformance `B_EXPORT_EXACT` / `B_EXPORT_CANONICAL` |
+| CommonMark 精确 HTML | 640/652（canonical 641/652） | Stage 1 修复后；conformance `B_EXPORT_EXACT` / `B_EXPORT_CANONICAL` |
 | CommonMark 行内 | 650/652 | `C_INLINE_COUNTS` / `D_INLINE_STRUCTURE`；#0611/#0612 为裸 URL 自动成链的已知偏差 |
 | GFM 结构 | 23/23 | gfm_conformance `A` / `C` / `D` |
 | GFM 规范化 | 23/23（exact 0/23） | gfm_conformance `B_EXPORT_CANONICAL`；exact 0 由导出附加 class/属性导致 |
@@ -80,7 +80,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 ## 5. 结论
 
 - **可作为回归门槛**：全量测试 0 failed、clippy 0 warning、fmt clean、AST 21 份 0 diff、短跑 fuzz 10,000 次编辑 0 panic/0 mismatch、CommonMark 结构 652/652、GFM 结构/规范化 23/23、语法矩阵 15036/15036、exe ≤14 MiB、击键 p99 <16 ms、端到端首帧 <100 ms、RSS <300 MB。
-- **仅作观测值**：CommonMark 精确 HTML 630/652（canonical 631/652）、行内 650/652；GFM exact 0/23；全量排版 276.01 ms（未达内部 <100 ms 门禁）。
+- **仅作观测值**：CommonMark 精确 HTML 640/652（canonical 641/652）、行内 650/652；GFM exact 0/23；全量排版 276.01 ms（未达内部 <100 ms 门禁）。
 - **需要登记的问题**：Q-D5-01（见 §6）。本批次不改产品代码，只登记；不通过调整阈值掩盖。
 - **结论**：除 Q-D5-01 外，本批次自动化门禁全绿。Q-D5-01 是既有性能差距；端到端首帧 83.9 ms 与击键 p99 0.282 ms 均达标。Phase 1 可以关闭，Phase 2 的触发条件为 Q-D5-01 完成归因或明确接受该差距。
 

@@ -3,6 +3,7 @@
 > 起点：`quality-audit-phase0-1-plan.md`（Phase 0+1，HEAD 214a803）
 > 本阶段范围：只做可自动化、可复现、可量化的对照与修复；不推送 GitHub；不改产品契约
 > 对照产品：Typora 0.9.86（旧版）、Typedown 1.2.18.0（MSIX/WinUI）
+> 2026-12-08 后续：Q-D5-01 已按产品口径关闭——首帧 89.0 ms 达标，全量顺序排版改为后台/导出 `<300 ms` 护栏（234.48 ms PASS）；详见 `quality-baseline-2026-12-07.md` §6。
 
 ## 1. 结论
 

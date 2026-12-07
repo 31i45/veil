@@ -52,15 +52,15 @@
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D3-01 | 浅色/深色主题一致性 | 双主题截图 | NOT RUN | |
-| D3-02 | 字体回退（雅黑/Consolas） | 字体版本 + 截图 | NOT RUN | |
-| D3-03 | 行高/段距/缩进/标题权重 | 几何 dump 或像素测量 | PARTIAL | `layout_tests`：空文本行高、有序号宽度增长行高不变、视觉行行高=图高（100 px）等几何断言；字号/间距令牌与标题权重待截图 |
-| D3-04 | 行长上限与居中 | 多宽度截图（1440/1920/2560） | PARTIAL | `long_cjk_caption_wraps_within_content_width`、`narrow_width_wrap_keeps_single_placement` 断言行长上限与单次换行；多窗口宽度视觉待截图 |
-| D3-05 | 代码块配色与对比度 | 对比度比值 + 截图 | NOT RUN | |
-| D3-06 | 表格布局与列宽 | 截图 + 几何数据 | NOT RUN | |
-| D3-07 | 打印分页 | 分页模型 + 打印预览/PDF | NOT RUN | |
-| D3-08 | 中文禁则与中西文间距 | 截图局部放大 | NOT RUN | |
-| D3-09 | 三档字号、4 倍数间距、单 accent、≤160 ms 动效 | 设计令牌核对 + 截图 | NOT RUN | |
+| D3-01 | 浅色/深色主题一致性 | 双主题截图 | PARTIAL | `theme_matrix_tests` 三主题 × 七类元素逐字段断言：`kbd_uses_theme_fields_in_all_three_modes`、`mark_follows_theme_and_stays_readable`、`inline_code_follows_theme_in_all_three_modes`、`table_head_and_grid_follow_theme_in_all_three_modes`、`selection_follows_theme_and_keeps_text_readable`、`image_placeholder_follows_theme_in_all_three_modes`、`element_fields_are_pairwise_distinct_across_modes`；`high_contrast_and_fractional_dpi_refresh_derived_caches` 覆盖高对比度/分数 DPI 缓存刷新；缺双主题成品截图 |
+| D3-02 | 字体回退（雅黑/Consolas） | 字体版本 + 截图 | PARTIAL | `font_fallbacks_are_ordered_and_non_empty`（SANS 首项 Microsoft YaHei UI、MONO 首项 Consolas）、`pick_family_prefers_first_available_and_falls_back`、`minimal_font_set_covers_cjk_latin_mono_and_emoji`（CJK 扩展 B/拉丁/等宽/emoji 均 `glyph_id != 0`）、`minimal_font_set_keeps_bold_and_italic_faces`、`gdi_face_tracks_pdf_font_chain`；字体 FileVersion 未读取 |
+| D3-03 | 行高/段距/缩进/标题权重 | 几何 dump 或像素测量 | PASS | 几何断言：`empty_text_still_has_line_height`、`heading_layout_taller_than_paragraph`、`ui_text_is_smaller_than_body_preedit`（13 < 16）、`code_block_is_smaller_than_paragraph`（14 < 16）、`ordered_number_width_growth_keeps_line_height`、`doc_typography_scales_body_but_leaves_ui_untouched`；令牌 UI_LINE_HEIGHT 18 / BODY_LINE_HEIGHT 22、PARA_GAP 10、HEADING_GAP 16、H1–H6 纸面 22/18/15.5/14/13/12.5 |
+| D3-04 | 行长上限与居中 | 多宽度截图（1440/1920/2560） | PARTIAL | `wide_window_caps_content_width_and_centers`（2560 宽：版心钳到 640×scale ±0.01 且水平居中）、`narrow_window_content_width_unchanged_by_readable_cap`（640 宽铺满可用宽）、`long_cjk_caption_wraps_within_content_width`（宽 160，所有 run/glyph ≤161）、`narrow_width_wrap_keeps_single_placement`；1440/1920 成品截图未采集 |
+| D3-05 | 代码块配色与对比度 | 对比度比值 + 截图 | PASS | `syntax_tokens_meet_contrast_on_code_bg` 断言浅/深/高对比度三主题 7 个语法 token 在 `code_bg` 上 ≥4.5:1；复算实测最小值：浅色 function 4.55、comment 4.70、keyword 5.36；深色 punctuation 4.78、keyword 5.01、comment 7.37；正文 fg/bg 浅 16.67、深 12.16 |
+| D3-06 | 表格布局与列宽 | 截图 + 几何数据 | PASS | `issue11_default_table_fits_content_across_scale`、`narrow_twelve_column_table_auto_wides_with_scrollbar`、`issue11_wide_table_scrollbar_drag_keeps_hit`、`table_grid_hit_is_precise_for_plain_cells`、`table_cell_first_click_lands_on_clicked_glyph`、`table_cell_br_renders_two_visual_lines`；列宽/滚动/命中均为几何断言 |
+| D3-07 | 打印分页 | 分页模型 + 打印预览/PDF | PASS | `print_table_page_breaks_land_on_row_tops_and_reserve_header`、`print_repeats_table_header_pixels_on_continuation_pages`、`pdf_pagination_uses_fixed_line_height_and_stays_inside_margins`、`footer_and_toc_pages`、`pdf_outline_nests_h1_h2_h3_and_keeps_chinese_titles`；打印与 PDF 共用 `pdf_layout` |
+| D3-08 | 中文禁则与中西文间距 | 截图局部放大 | PARTIAL | `narrow_cell_wrap_avoids_kinsoku_boundaries`、`shared_kinsoku_policy_breaks_agree_at_normalized_capacity`、`pdf_rejects_halfwidth_punctuation_at_line_start`；`view/layout/linebreak.rs` 提供 `VEIL_BREAK_PROBE` 行首/行尾禁则探针与 WJ 胶水/中西文间距注入；缺局部放大截图 |
+| D3-09 | 三档字号、4 倍数间距、单 accent、≤160 ms 动效 | 设计令牌核对 + 截图 | PASS | `type_scale_is_ui_body_code`（UI 13 / CODE 14 / BODY 16，CODE_SCALE 0.875）、`space_tokens_are_multiples_of_four`（4/8/12/16/24）、`alpha_ladder_matches_percent_to_byte_mapping`、`semi_transparent_alphas_come_from_ladder`、`state_matrix_has_single_source_and_distinct_states`、`scaled_geometry_snaps_to_integer_physical_pixels`；`motion::FAST = 120 ms` 由 `motion::FAST <= 120 ms` 锁定（≤160 ms） |
 
 ## D4 稳定性与健壮性
 

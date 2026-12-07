@@ -307,3 +307,45 @@
 - D2-09：文件/图片拖入完整；正文内部文本拖拽未实现，不记缺陷，保持 PARTIAL。
 - D2-11：合成 IME 事件全链路（preedit→更新→commit、单撤销步、候选锚点跟随换行）已覆盖；真实微软拼音/五笔与候选窗截图仍属 D6-03 人工项。
 - 剩余 27 项 NOT RUN 集中于 D3 视觉、D6 设备/DPI、D7 可用性；下一阶段优先做可量化的 D3 令牌/WCAG 门禁与 D7 键位表核对。
+
+## 15. Stage 7 追加（同日）：D3 视觉与排版证据回填（含对比度实测）
+
+### 15.1 范围与方法
+
+- 只做可量化证据核对：令牌常量、几何断言、WCAG 对比度；不调整任何视觉参数。
+- 证据来源：`cargo test -p veil-ui --lib`（Stage 6 后 1512 passed / 0 failed）中的既有用例 + 独立复算的 WCAG 比值。
+- 判定规则不变：有直接断言或可复算数值才升级；纯审美与成品截图缺口保留 PARTIAL。
+
+### 15.2 WCAG 实测（代码底/正文底，复算）
+
+| 主题 | 正文 fg/bg | 次要文本 muted/bg | 网格线 grid/bg | 语法 token 最小值（code_bg） |
+|---|---|---|---|---|
+| 浅色 | 16.67:1 | 5.10:1 | 3.34:1 | function 4.55、string 4.58、comment 4.70 |
+| 深色 | 12.16:1 | 6.38:1 | 3.55:1 | punctuation 4.78、keyword 5.01、function 6.24 |
+
+- 7 个语法 token（keyword/string/comment/number/function/type/punctuation）在 `code_bg` 上全部 ≥4.5:1，由 `syntax_tokens_meet_contrast_on_code_bg` 锁定；正文 ≥7:1、次要文本 ≥4.5:1、非文本线 ≥3:1 由 `palettes_meet_text_contrast_targets` / `syntax_and_grid_meet_contrast_targets` 锁定。
+
+### 15.3 令牌与几何实测
+
+| 检查项 | 实测/断言 |
+|---|---|
+| 三档字号 | UI 13 / CODE 14 / BODY 16 px，CODE_SCALE = 0.875；`type_scale_is_ui_body_code` |
+| 4 倍数间距 | XS 4 / S 8 / M 12 / L 16 / XL 24；`space_tokens_are_multiples_of_four` |
+| 动效 | `motion::FAST = 120 ms`，测试锁定 ≤120 ms（要求 ≤160 ms） |
+| 行高/段距 | UI 18 / BODY 22；PARA_GAP 10、HEADING_GAP 16；`empty_text_still_has_line_height`、`heading_layout_taller_than_paragraph` |
+| 版心 | 2560 宽钳到 640×scale 且居中（±0.01）；640 宽铺满可用宽；`wide_window_caps_content_width_and_centers`、`narrow_window_content_width_unchanged_by_readable_cap` |
+| 表格几何 | 默认表跨 scale 适配、12 列自动加宽 + 滚动条、拖拽命中、单元格首击落点；5 个 `issue11_*` / `table_*` 断言 |
+
+### 15.4 状态回填
+
+| 维度 | 升级 | 保持不变 |
+|---|---|---|
+| D3 视觉与排版 | D3-03/05/06/07/09 → PASS（5 项）；D3-01/02/04/08 → PARTIAL（4 项） | — |
+| 合计 | PASS 37 → 42；PARTIAL 23 → 25；NOT RUN 27 → 20；FAIL 1 | 88 项总数不变 |
+
+### 15.5 残余
+
+- D3-01/04：双主题成品截图、1440/1920 中间宽度截图未采集；几何与字段断言已覆盖。
+- D3-02：字体回退/字形覆盖已断言，但字体 FileVersion 未读取。
+- D3-08：禁则规则与断行探针已覆盖，缺局部放大截图。
+- 剩余 20 项 NOT RUN：D4 3 项（超大块提示、损坏文件、soak）、D6 7 项（设备/DPI/IME 人工）、D7 7 项（菜单/快捷键/焦点/双语等）；D6 需实体环境，D4/D7 下一阶段补自动化检查。

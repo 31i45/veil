@@ -19,6 +19,37 @@ fn viewport_excludes_menu_and_status() {
     assert_eq!(v.w, 900.0);
 }
 
+/// D7-01：菜单快捷键提示不得把同一组合键指向两个不同动作（提示冲突）。
+/// 只校验可执行项（非分隔线）且提示非空；同一动作重复出现允许。
+#[test]
+fn menu_shortcuts_do_not_conflict_across_actions() {
+    let mut bindings: Vec<(Key, MenuAction)> = Vec::new();
+    for menu in MENUS {
+        for (_, shortcut, action) in menu.items {
+            if *action == MenuAction::Separator || *shortcut == Key::Empty {
+                continue;
+            }
+            if let Some((_, prev)) = bindings.iter().find(|(k, _)| k == shortcut) {
+                assert_eq!(
+                    *prev,
+                    *action,
+                    "快捷键提示 {} 同时指向 {:?} 与 {:?}",
+                    shortcut.id(),
+                    prev,
+                    action
+                );
+            } else {
+                bindings.push((*shortcut, *action));
+            }
+        }
+    }
+    assert!(
+        bindings.len() >= 20,
+        "菜单快捷键提示覆盖过少，仅 {} 条",
+        bindings.len()
+    );
+}
+
 #[test]
 fn action_enabled_only_gates_known_noop_items() {
     let none = MenuFlags::default();

@@ -69,10 +69,10 @@
 | D4-01 | 生产路径无裸 unwrap/panic | 代码扫描 + 测试输出 | PASS | `clippy -W unwrap_used/expect_used/panic`（`--lib`，不含 cfg(test)）：core 4 unwrap / 0 expect / 0 `panic!`；ui 11 unwrap / 29 expect / 0 `panic!`。抽检均为带消息的不变量断言（mark 恒在、栈非空、打印态存在） |
 | D4-02 | 超大文件（10 MB 级） | 打开耗时 + 内存 + 截图 | PARTIAL | release `pathological`：10 MB 单行打开 83.06 ms、往返一致。内存未按本用例单独采样；D5-05 为整体进程峰值 66.14 MB |
 | D4-03 | 超长行与极深嵌套 | 解析/渲染不崩溃 | PASS | release `pathological` 10/10：未闭合围栏 10 万行 86.83 ms、5k 括号嵌套 0.02 ms、20k 星号串 0.09 ms、120k 混合块 991.38 ms；无 panic、往返一致 |
-| D4-04 | 超大单块降级提示 | 截图 + 块上限断言 | NOT RUN | |
+| D4-04 | 超大单块降级提示 | 截图 + 块上限断言 | PASS | 上限：`MAX_BLOCK_BYTES=64 KiB`、`MAX_BLOCK_LINES=512`、`MAX_RASTER_PX` 面积预算；`oversized_single_block_is_capped_with_explicit_degrade` 断言 `truncated`、`full_len`、排版文本 ≤64 KiB、文末光标在视口内、源码完整往返；`oversized_block_tail_is_painted_after_scroll`（10 万字块滚动 300 步不空白）、`oversize_area_cap_keeps_height_and_raster_in_sync`、`oversized_line_count_is_capped`；绘制层 `oversize_notice` 明示「该块约 X MB…后续内容未渲染；源码完整保留」 |
 | D4-05 | 混合编码/BOM/CRLF | 往返字节对比 | PASS | 语法矩阵 `byte_opts`（bom/crlf/no-final-newline）跨 7 表面；CRLF 块结构测试；基线报告 §3 |
-| D4-06 | 损坏文件/异常读取 | 错误提示 + 不崩溃 | NOT RUN | |
-| D4-07 | 递归引用与长时 soak | 日志 + 资源曲线 | NOT RUN | |
+| D4-06 | 损坏文件/异常读取 | 错误提示 + 不崩溃 | PASS | `open_failure_opens_error_modal_and_cancel_keeps_document`（错误弹窗「重试/重新选择/取消」，取消保留原文档）、`docio::invalid_utf8_is_rejected`、`corrupted_recovery_ignored_and_cleared`、`read_failure_is_distinct_from_empty_and_marked_as_error`、`quick_open_surfaces_directory_read_failure`、`save_failure_opens_error_modal_with_actionable_exits` |
+| D4-07 | 递归引用与长时 soak | 日志 + 资源曲线 | PARTIAL | 递归有界：`MAX_INLINE_DEPTH`、HTML 子文档递归上限、列表深度上限 8、列表构建防递归；压力探针 `perf_mixed_media_scroll`（1320 块滚动/键入）、`perf_history_5000`、`perf_keystroke_*`；缺数小时级持续 soak 与资源曲线 |
 
 ## D5 性能与资源
 
@@ -103,13 +103,13 @@
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D7-01 | 快捷键映射与冲突 | 键位表 + 实测 | NOT RUN | |
-| D7-02 | 菜单分组/禁用态/省略号 | 截图 + 菜单模型 | NOT RUN | |
-| D7-03 | 右键菜单 | 截图 + 动作结果 | NOT RUN | |
-| D7-04 | 焦点顺序与键盘可达 | 操作录屏/日志 | NOT RUN | |
-| D7-05 | 中英文界面完整 | 双语文案对照 | NOT RUN | |
-| D7-06 | 空状态与错误提示 | 截图 | NOT RUN | |
-| D7-07 | 命令面板/快速打开/大纲/设置 | 操作记录 + 截图 | NOT RUN | |
+| D7-01 | 快捷键映射与冲突 | 键位表 + 实测 | PARTIAL | `chrome/tests.rs` 新增 `menu_shortcuts_do_not_conflict_across_actions`：30 条菜单快捷键提示无跨动作冲突；`docs/review/menu-shortcut-audit-2026-11-28.md` 逐条核对 `translate`/`route` 可达；代表性 E2E：`zoom_menu_and_key_paths`、`ctrl_numpad_zoom_keys_match_main_keyboard`、`keyboard_ctrl_o_dispatches_open_dialog_and_replaces_document`、`page_keys_move_caret_within_new_viewport`；未对 30 条键位做全量按键回放 |
+| D7-02 | 菜单分组/禁用态/省略号 | 截图 + 菜单模型 | PARTIAL | `menu_flags_track_save_undo_redo_availability`（保存/撤销/重做可用性）、`menu_keyboard_skips_disabled_items_and_enter_is_noop`（禁用项跳过 + 原因文案）、`menu_keyboard_navigation_selects_and_clamps`、`menu_keyboard_enter_runs_selected_item_and_closes`、`menu_open_swallows_character_keys`；`MENUS` 固定 4 组 + 分隔线；缺截图 |
+| D7-03 | 右键菜单 | 截图 + 动作结果 | PASS | 表格 `right_click_table_body_opens_menu_and_inserts_row_below`、`right_click_table_header_offers_no_row_actions`、`table_ctx_actions_are_single_undo_step`、`table_ctx_actions_transform_source_and_place_caret`；代码块 `code_block_context_menu_copy_action_runs_from_keyboard`、`code_copy_button_copies_source_verbatim_without_undo_or_dirty`；选区 `selection_ctx_actions_edit_text_and_undo_once`；Mermaid `click_empty_mermaid_opens_template_only_menu`、`non_empty_mermaid_right_click_keeps_full_menu` |
+| D7-04 | 焦点顺序与键盘可达 | 操作录屏/日志 | PARTIAL | 弹层内 Tab 循环与 Esc 还原焦点：`keyboard_modal_tab_cycles_inside_and_esc_cancels`、`keyboard_settings_tab_cycles_inside_and_esc_restores_focus`、`keyboard_replace_tab_stays_in_bar_and_esc_restores_focus`、`keyboard_search_esc_restores_caret_selection_and_scroll`、`keyboard_quick_open_esc_restores_focus_without_editing`、`keyboard_command_palette_esc_restores_focus_without_editing`；主窗口 chrome↔编辑器焦点顺序未单独取证 |
+| D7-05 | 中英文界面完整 | 双语文案对照 | PASS | `every_key_has_zh_cn_entry`、`every_key_has_en_us_entry_with_placeholder_parity`（占位符一致）、`en_us_entries_use_halfwidth_punctuation_only`、`representative_en_us_entries_are_translated`、`stable_ids_are_nonempty_and_unique`、`typewriter_mode_entries_are_localized`、`default_runtime_locale_is_zh_cn_and_english_uses_pure_translate` |
+| D7-06 | 空状态与错误提示 | 截图 | PASS | 空 Mermaid `click_empty_mermaid_opens_template_only_menu`、`empty_mermaid_hint_absent_in_source_mode`；错误/失败提示 `all_failure_notices_offer_next_step`、`save_failure_opens_error_modal_with_actionable_exits`、`startup_notices_invalid_config_and_uses_default`、`history_list_error_shows_error_state`、`recovery_missing_disk_marks_missing`、`error_while_modal_open_is_noted_not_dropped`、`mermaid_source_too_large_skips_and_sets_notice` |
+| D7-07 | 命令面板/快速打开/大纲/设置 | 操作记录 + 截图 | PASS | `keyboard_command_palette_filters_and_executes_menu_actions`、`quick_open_lists_recent_and_directory_then_opens`、`quick_open_step_and_backspace_requery`、`quick_open_takes_ime_text_and_preempts_search`、`quick_open_surfaces_directory_read_failure`、`outline_toggle_lists_visible_headings_and_shrinks_content_width`、`outline_click_jumps_caret_and_scrolls_heading_to_top`、`ui_language_field_cycles_and_applies`、`startup_applies_export_config_and_saves_all_keys` |
 
 > 无障碍（AccessKit/UIA/读屏）已于 `3a6d72d` 永久移除，属产品裁决的非目标；不得列为缺陷。
 

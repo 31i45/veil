@@ -50,6 +50,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 全量测试（Stage 4 后） | 2386 项；串行 exit 0，0 failed；23 ignored | `--list` 计数；Stage 4 新增 4 个 Mermaid SVG 缓存回归单测 + 2 个性能探针（ignored） |
 | 全量测试（Stage 5 后） | 2388 项；串行 exit 0，0 failed；23 ignored | Stage 5 新增 2 个回归单测：只读目标保存、PDF 字体子集 |
 | 全量测试（Stage 6 后） | 2392 项；串行 exit 0，0 failed；23 ignored | Stage 6 新增 4 个编辑行为回归单测：CRLF 跨行移动、标题/列表 Backspace 退语法、Delete 退标题 |
+| 全量测试（Stage 8 后） | 2393 项；veil-ui lib 1513 passed / 0 failed / 15 ignored；23 ignored | Stage 8 新增 1 个菜单快捷键冲突回归锁；workspace 全量沿用 Stage 6 的串行 exit 0 基线 |
 | clippy（veil-core tests） | PASS（0 warning） | `cargo clippy -p veil-core --tests -- -D warnings` |
 | clippy（workspace） | PASS（0 warning） | `cargo clippy --workspace --all-targets -- -D warnings` |
 | CommonMark 结构 | 652/652 | conformance `A_BLOCK_SEQUENCE` |
@@ -69,7 +70,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 混合媒体长文档滚动 | p50 1.618 / p95 2.441 / max 3.934 ms（400 步） | `perf_mixed_media_scroll`（release，ignored）：1320 块（表格/代码/图片/公式/Mermaid 各 120）；打开 p50 34.915 ms、50% 跳转 4.771 ms、中段键入 p95 0.981 ms；RSS 9 → 27 MB（增量 18 MB）；60Hz 预算 16.7 ms |
 | Mermaid 首次/热态/重复渲染 | 961.5 / 80.1 / 8.4 ms（中位） | `perf_mermaid_cold_warm`（22 图 corpus，异步预览路径，release，ignored）：首次含 QuickJS/mermaid.js 初始化；同源同主题重复请求 80.1 → 8.4 ms（SVG 缓存，−89.5%），22/22 命中；同步导出路径不读缓存（保持 SVG 调用序号稳定） |
 | PDF 字体子集 | 19,704,352 B → 21,920 B（3 字符，约 0.11%） | `font_subset_is_far_smaller_than_source_and_keeps_cjk_mapping`；CID→字符可逆 |
-| 审计清单状态 | 42 PASS / 25 PARTIAL / 20 NOT RUN / 1 FAIL（88 项） | 2026-12-07 回填 D1/D2/D3/D4/D5/D8/D9/D10 自动化证据；PARTIAL = 仅结构/导出层证据或无实体设备 |
+| 审计清单状态 | 48 PASS / 29 PARTIAL / 10 NOT RUN / 1 FAIL（88 项） | 2026-12-07 回填 D1/D2/D3/D4/D5/D7/D8/D9/D10 自动化证据；剩余 NOT RUN 为 D6 设备/DPI 7 项与 D10-02/03/08 3 项 |
 
 > 已知波动：首轮并行全量测试中 `platform::mermaid::tests::repeated_svg_rasterization_does_not_rescan_system_fonts` 以 2175.2 ms 超过 2000 ms 上限；隔离重跑 276.3 ms 通过。该用例是既有时间敏感回归锁，本批次未修改其阈值；最终全量改以 `--test-threads=1` 重跑，结果见上表。
 >

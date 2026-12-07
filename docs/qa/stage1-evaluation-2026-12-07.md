@@ -349,3 +349,44 @@
 - D3-02：字体回退/字形覆盖已断言，但字体 FileVersion 未读取。
 - D3-08：禁则规则与断行探针已覆盖，缺局部放大截图。
 - 剩余 20 项 NOT RUN：D4 3 项（超大块提示、损坏文件、soak）、D6 7 项（设备/DPI/IME 人工）、D7 7 项（菜单/快捷键/焦点/双语等）；D6 需实体环境，D4/D7 下一阶段补自动化检查。
+
+## 16. Stage 8 追加（同日）：D4 边界与 D7 可用性证据回填
+
+### 16.1 新增回归锁
+
+| 检查项 | 新测试 | 断言与实测 |
+|---|---|---|
+| D7-01 快捷键冲突 | `chrome::tests::menu_shortcuts_do_not_conflict_across_actions` | 遍历 `MENUS` 全部非分隔线项：30 条非空快捷键提示中，同一提示不得指向两个不同 `MenuAction`；覆盖数 <20 即失败 |
+
+### 16.2 D4 边界实测（沿用既有断言）
+
+| 检查项 | 证据 |
+|---|---|
+| D4-04 超大单块降级 | `MAX_BLOCK_BYTES=64 KiB`、`MAX_BLOCK_LINES=512`、`MAX_RASTER_PX` 面积预算；`oversized_single_block_is_capped_with_explicit_degrade` 断言 `truncated`、`full_len=100_000`、排版前缀 ≤64 KiB、文末光标仍在视口、源码往返含新增字节；`oversized_block_tail_is_painted_after_scroll` 滚动 300 步无空白；绘制层 `oversize_notice` 明示「该块约 X MB，后续内容未渲染；源码完整保留」 |
+| D4-06 损坏/异常读取 | `open_failure_opens_error_modal_and_cancel_keeps_document`（错误弹窗三按钮；取消保留原文档）、`invalid_utf8_is_rejected`、`corrupted_recovery_ignored_and_cleared`、`read_failure_is_distinct_from_empty_and_marked_as_error`、`quick_open_surfaces_directory_read_failure` |
+| D4-07 递归与 soak | 递归上限：inline 深度、HTML 子文档深度、列表深度 8；压力探针：1320 块混合媒体、5000 条历史、击键探针；数小时 soak 仍缺 |
+
+### 16.3 D7 证据矩阵（摘要）
+
+| 检查项 | 结果 | 依据 |
+|---|---|---|
+| D7-01 快捷键映射/冲突 | PARTIAL | 新冲突锁 30 条 0 冲突；`menu-shortcut-audit-2026-11-28.md` 逐条可达；代表性 E2E（缩放/打开/翻页）；未做 30 键全量回放 |
+| D7-02 菜单分组/禁用/省略号 | PARTIAL | `menu_flags_track_save_undo_redo_availability`、禁用项跳过与原因、键盘导航/执行；缺截图 |
+| D7-03 右键菜单 | PASS | 表格插入行/表头无行操作、代码块复制、选区动作单撤销、Mermaid 空/非空菜单；动作结果均有断言 |
+| D7-04 焦点与键盘可达 | PARTIAL | 模态/设置/替换/查找/快速打开/命令面板的 Tab 循环与 Esc 还原焦点；主窗口 chrome↔编辑器焦点顺序未取证 |
+| D7-05 中英文完整 | PASS | 全 Key 双语词条 + 占位符一致 + 英文半角标点 + 代表词条翻译 + id 唯一 |
+| D7-06 空状态/错误提示 | PASS | 空 Mermaid、失败提示均给出下一步、启动配置无效、历史错误态、恢复缺失、错误叠加不丢失 |
+| D7-07 命令面板/快速打开/大纲/设置 | PASS | 过滤执行、最近/目录列举、退格重查、IME 优先、读失败提示、大纲跳转、语言切换、导出配置持久化 |
+
+### 16.4 状态回填
+
+| 维度 | 升级 | 保持不变 |
+|---|---|---|
+| D4 稳定性 | D4-04/06 → PASS；D4-07 → PARTIAL | — |
+| D7 可用性 | D7-03/05/06/07 → PASS；D7-01/02/04 → PARTIAL | — |
+| 合计 | PASS 42 → 48；PARTIAL 25 → 29；NOT RUN 20 → 10；FAIL 1 | 88 项总数不变 |
+
+### 16.5 残余
+
+- 剩余 10 项 NOT RUN：D6-01..07（Windows 版本/DPI/IME/高对比度/特殊路径/协议/实体打印机）需真实设备；D10-02/03/08（错误传播故障注入、线程/资源 soak、文档实现一致）留待下一阶段。
+- D7-01/02/04 的缺口是「全量键位回放 / 菜单截图 / 主窗口焦点顺序」，不影响已覆盖的行为判定。

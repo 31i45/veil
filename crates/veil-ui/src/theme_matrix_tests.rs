@@ -59,6 +59,16 @@ fn luminance(rgb: [u8; 3]) -> f32 {
     0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2])
 }
 
+/// CIE L*（0–100），用于校验契约 §2 的灰阶登记档位。
+fn l_star(c: [u8; 3]) -> f32 {
+    let y = luminance(c);
+    if y > 0.008_856 {
+        116.0 * y.powf(1.0 / 3.0) - 16.0
+    } else {
+        903.3 * y
+    }
+}
+
 /// WCAG 对比度 `(L1+0.05)/(L2+0.05)`，取值 1.0（同色）~ 21.0（黑白）。
 fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
     let (l1, l2) = (luminance(a), luminance(b));
@@ -394,15 +404,15 @@ fn image_placeholder_follows_theme_in_all_three_modes() {
     );
 }
 
-/// 六类元素的八个主题字段两两可区分（light / dark / high_contrast 不共用同一色）。
+/// 六类元素的九个主题字段两两可区分（light / dark / high_contrast 不共用同一色）。
 ///
 /// 合法共享只发生在「本就应无色/透明」的情形（如 `accent_text` 在 light/dark
-/// 都是纯白 —— 那是强调色填充上的反色文字，不属于本矩阵元素）。本矩阵八个字段
+/// 都是纯白 —— 那是强调色填充上的反色文字，不属于本矩阵元素）。本矩阵九个字段
 /// 都承载可见色，因此任何两个主题共用同一值都视为「主题没真正生效」。
 #[test]
 fn element_fields_are_pairwise_distinct_across_modes() {
     let (l, d, h) = (Theme::light(), Theme::dark(), Theme::high_contrast());
-    let fields: [FieldRow; 8] = [
+    let fields: [FieldRow; 9] = [
         ("kbd_bg", l.kbd_bg, d.kbd_bg, h.kbd_bg),
         (
             "kbd_border",
@@ -425,6 +435,12 @@ fn element_fields_are_pairwise_distinct_across_modes() {
             l.chrome_border,
             d.chrome_border,
             h.chrome_border,
+        ),
+        (
+            "border_strong",
+            l.border_strong,
+            d.border_strong,
+            h.border_strong,
         ),
     ];
     for (name, light, dark, hc) in fields {
@@ -539,5 +555,86 @@ fn syntax_tokens_meet_contrast_on_code_bg() {
                 color[2]
             );
         }
+    }
+}
+
+/// 功能边界（`border_strong`）与装饰边界（`chrome_border`）语义分离：
+/// 前者对所有浮层/卡片底 ≥3:1，后者只按 ≥1.4:1 的可见性验收。
+#[test]
+fn border_strong_splits_from_decorative_border() {
+    for (name, make) in MODES {
+        let t = make();
+        assert_ne!(
+            t.border_strong, t.chrome_border,
+            "{name}: 功能边界与装饰边界不得共用同一色"
+        );
+        let bs = rgb(t.border_strong);
+        for (surface, c) in [
+            ("popup_bg", t.popup_bg),
+            ("modal_bg", t.modal_bg),
+            ("chrome_bg", t.chrome_bg),
+        ] {
+            let ratio = contrast(bs, rgb(c));
+            assert!(
+                ratio >= 3.0,
+                "{name}: border_strong/{surface} 对比度 {ratio:.2} 低于 3:1"
+            );
+        }
+        let deco = contrast(rgb(t.chrome_border), rgb(t.bg));
+        assert!(
+            deco >= 1.4,
+            "{name}: chrome_border/bg 可见性 {deco:.2} 低于 1.4:1"
+        );
+    }
+}
+
+/// `border_strong` 必须落在契约 §2 登记的 L*48–56 区间，且保持中性或冷调
+/// （B 最大、B−R ≤ 19），不得引入暖调或新色相。
+#[test]
+fn border_strong_stays_in_registered_gray_band() {
+    for (name, make) in MODES {
+        let c = rgb(make().border_strong);
+        let l = l_star(c);
+        assert!(
+            (48.0..=56.0).contains(&l),
+            "{name}: border_strong L* {l:.1} 超出 §2 登记区间 48–56"
+        );
+        assert!(
+            c[2] >= c[0] && c[2] >= c[1],
+            "{name}: border_strong 必须为中性或冷调（B 最大）"
+        );
+        assert!(
+            c[2] as i16 - c[0] as i16 <= 19,
+            "{name}: border_strong B−R 超过 19"
+        );
+    }
+}
+
+/// 滚动条分态：闲置 70% 档对轨道 ≥1.5:1，悬停/拖动（`border_strong` 不透明）
+/// 对轨道 ≥3:1；两态共用同一几何，只有颜色变化。
+#[test]
+fn scroll_thumb_states_meet_targets() {
+    for (name, make) in MODES {
+        let t = make();
+        let track = rgb(t.chrome_bg);
+        let idle = over(
+            [
+                t.thumb[0],
+                t.thumb[1],
+                t.thumb[2],
+                crate::tokens::alpha::MARK,
+            ],
+            track,
+        );
+        let idle_ratio = contrast(idle, track);
+        assert!(
+            idle_ratio >= 1.5,
+            "{name}: 滚动条闲置态/轨道 {idle_ratio:.2} 低于 1.5:1"
+        );
+        let active_ratio = contrast(rgb(t.border_strong), track);
+        assert!(
+            active_ratio >= 3.0,
+            "{name}: 滚动条可操作态/轨道 {active_ratio:.2} 低于 3:1"
+        );
     }
 }

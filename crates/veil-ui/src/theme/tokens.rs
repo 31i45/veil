@@ -149,6 +149,7 @@ mod shared_palette {
     pub(super) const GRAY_50: [u8; 3] = [50, 50, 50];
     pub(super) const GRAY_58: [u8; 3] = [58, 58, 58];
     pub(super) const GRAY_110: [u8; 3] = [110, 110, 110];
+    pub(super) const GRAY_130: [u8; 3] = [130, 130, 130];
     pub(super) const GRAY_160: [u8; 3] = [160, 160, 160];
     pub(super) const GRAY_180: [u8; 3] = [180, 180, 180];
     pub(super) const GRAY_190: [u8; 3] = [190, 190, 190];
@@ -163,9 +164,15 @@ mod shared_palette {
     #[allow(dead_code)] // 运行时按名取常量，本表只服务于登记校验
     pub(super) const NEUTRAL_REGISTRY: &[[u8; 3]] = &[
         GRAY_0, GRAY_10, GRAY_15, GRAY_20, GRAY_25, GRAY_30, GRAY_38, GRAY_40, GRAY_42, GRAY_45,
-        GRAY_49, GRAY_50, GRAY_58, GRAY_110, GRAY_160, GRAY_180, GRAY_190, GRAY_200, GRAY_220,
-        GRAY_225, GRAY_245, GRAY_248, GRAY_255,
+        GRAY_49, GRAY_50, GRAY_58, GRAY_110, GRAY_130, GRAY_160, GRAY_180, GRAY_190, GRAY_200,
+        GRAY_220, GRAY_225, GRAY_245, GRAY_248, GRAY_255,
     ];
+
+    /// 功能边界专用档（L* 55.19）：输入框/按钮/滚动条可操作态的强描边。
+    /// 不在既有灰阶登记表内，也不是新色相——沿用冷调偏移族（B−R = 18 ≤ 19）。
+    pub(super) const BORDER_STRONG_LIGHT: [u8; 3] = [125, 133, 143];
+    /// 功能边界专用档（L* 52.61）：深色主题的同一语义槽位（B−R = 16）。
+    pub(super) const BORDER_STRONG_DARK: [u8; 3] = [120, 126, 136];
 
     /// 共享色相锚点（均取自浅色主题既有值）。
     pub(super) const LINK: [u8; 3] = [43, 108, 176];
@@ -249,7 +256,13 @@ pub struct Theme {
     pub table_head_bg: [u8; 4],
     pub grid: [u8; 4],
     pub chrome_bg: [u8; 4],
+    /// 装饰性边界（分隔线/浮层卡片边/图片占位），可见性按 ≥1.4:1 验收；
+    /// 功能控件请用 `border_strong`。
     pub chrome_border: [u8; 4],
+    /// 功能边界强描边（输入框、按钮、复制按钮、滚动条可操作态）。
+    /// 与 `chrome_border`（装饰边界：分隔线、浮层卡片边、图片占位）语义分离；
+    /// 对 `popup_bg` / `modal_bg` / `chrome_bg` ≥3:1，登记在 §2 的 L*48–56 区间。
+    pub border_strong: [u8; 4],
     pub hover: [u8; 4],
     pub popup_bg: [u8; 4],
     pub modal_bg: [u8; 4],
@@ -337,6 +350,7 @@ impl Theme {
             grid: [136, 141, 148, 255],
             chrome_bg: sp::opaque(sp::GRAY_248),
             chrome_border: [208, 213, 221, 255],
+            border_strong: sp::opaque(sp::BORDER_STRONG_LIGHT),
             hover: [228, 236, 246, 255],
             popup_bg: sp::opaque(sp::GRAY_255),
             // modal_bg 必须与 popup_bg 有可感知色差（OKLab ΔE_OK ≈ 0.015，≈ CIELAB ΔE 1.5）：
@@ -372,6 +386,7 @@ impl Theme {
             grid: [112, 116, 122, 255],
             chrome_bg: sp::opaque(sp::GRAY_38),
             chrome_border: [60, 64, 70, 255],
+            border_strong: sp::opaque(sp::BORDER_STRONG_DARK),
             hover: [55, 65, 80, 255],
             popup_bg: sp::opaque(sp::GRAY_45),
             // 深主题靠明度差：modal 比 popup 再亮 3 级，与 popup 有 ΔL ≈ 3.5。
@@ -413,6 +428,7 @@ impl Theme {
             grid: sp::opaque(sp::GRAY_180),
             chrome_bg: sp::opaque(sp::GRAY_15),
             chrome_border: sp::opaque(sp::GRAY_255),
+            border_strong: sp::opaque(sp::GRAY_130),
             hover: sp::opaque(sp::GRAY_50),
             popup_bg: sp::opaque(sp::GRAY_10),
             modal_bg: sp::opaque(sp::GRAY_20),
@@ -577,6 +593,7 @@ mod tests {
         assert_eq!(t.fg, [30, 30, 30]);
         assert_eq!(t.chrome_bg, [248, 248, 248, 255]);
         assert_eq!(t.chrome_border, [208, 213, 221, 255]);
+        assert_eq!(t.border_strong, [125, 133, 143, 255]);
         assert_eq!(t.hover, [228, 236, 246, 255]);
         assert_eq!(t.popup_bg, [255, 255, 255, 255]);
         assert_eq!(t.modal_bg, [249, 250, 252, 255]);
@@ -768,7 +785,7 @@ mod tests {
     fn high_contrast_neutrals_come_from_gray_registry() {
         use shared_palette as sp;
         let hc = Theme::high_contrast();
-        let opaque_fields: [(&str, [u8; 4]); 11] = [
+        let opaque_fields: [(&str, [u8; 4]); 12] = [
             ("bg", hc.bg),
             ("popup_bg", hc.popup_bg),
             ("chrome_bg", hc.chrome_bg),
@@ -780,6 +797,7 @@ mod tests {
             ("thumb", hc.thumb),
             ("kbd_bg", hc.kbd_bg),
             ("chrome_border", hc.chrome_border),
+            ("border_strong", hc.border_strong),
         ];
         let rgb_fields: [(&str, [u8; 3]); 5] = [
             ("kbd_border", hc.kbd_border),

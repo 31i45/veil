@@ -163,7 +163,12 @@ pub(super) fn paint_code_header(
         crate::tokens::palette::surface_popup(theme),
     );
     // 1px 描边：四边各一条，避免引入新的绘制原语。
-    let border = theme.chrome_border;
+    let border = [
+        theme.border_strong[0],
+        theme.border_strong[1],
+        theme.border_strong[2],
+        255,
+    ];
     let (bx, by, bw, bh) = (
         b.x.round() as i32,
         b.y.round() as i32,

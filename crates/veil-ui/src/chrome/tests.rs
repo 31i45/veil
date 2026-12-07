@@ -1548,10 +1548,22 @@ fn scrollbar_thumb_painted_when_overflowing() {
 
     let idle = draw(&mut chrome).get(x, y);
     assert_ne!(idle, palette::surface_card(&theme), "溢出时滑块必须可见");
-    assert_ne!(idle, theme.thumb, "常态滑块为半透明，悬停才满不透明");
+    assert_ne!(
+        idle, theme.thumb,
+        "常态滑块为半透明（70% 档），悬停才不透明"
+    );
 
     chrome.scroll_hover = true;
-    assert_eq!(draw(&mut chrome).get(x, y), theme.thumb, "悬停滑块加亮");
+    assert_eq!(
+        draw(&mut chrome).get(x, y),
+        [
+            theme.border_strong[0],
+            theme.border_strong[1],
+            theme.border_strong[2],
+            255
+        ],
+        "悬停滑块改用功能边界色且不透明"
+    );
 }
 
 // ---- Task 1：状态栏优先级 / 通知降级 / 禁用原因呈现 ----

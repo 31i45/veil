@@ -171,9 +171,9 @@ fn paint_field_control(
         theme.accent
     } else {
         [
-            theme.chrome_border[0],
-            theme.chrome_border[1],
-            theme.chrome_border[2],
+            theme.border_strong[0],
+            theme.border_strong[1],
+            theme.border_strong[2],
         ]
     };
     stroke_frame(frame, c, cr, border_color, palette::surface_popup(theme));
@@ -228,9 +228,9 @@ fn paint_font_picker(
         g.rect,
         cr,
         [
-            theme.chrome_border[0],
-            theme.chrome_border[1],
-            theme.chrome_border[2],
+            theme.border_strong[0],
+            theme.border_strong[1],
+            theme.border_strong[2],
         ],
         palette::surface_popup(theme),
     );
@@ -392,9 +392,9 @@ fn paint_buttons(
                 } else {
                     (
                         [
-                            theme.chrome_border[0],
-                            theme.chrome_border[1],
-                            theme.chrome_border[2],
+                            theme.border_strong[0],
+                            theme.border_strong[1],
+                            theme.border_strong[2],
                         ],
                         theme.text,
                     )
@@ -481,9 +481,9 @@ fn paint_buttonish(
         theme.accent
     } else {
         [
-            theme.chrome_border[0],
-            theme.chrome_border[1],
-            theme.chrome_border[2],
+            theme.border_strong[0],
+            theme.border_strong[1],
+            theme.border_strong[2],
         ]
     };
     stroke_frame(frame, *r, cr, border, bg);

@@ -595,8 +595,9 @@ impl Chrome {
             }
         }
 
-        // 滚动条：胶囊滑块；悬停/拖动时 alpha 由 170 → 255 加亮（深浅主题都可见），
-        // 尺寸不变避免抖动。最小高度由 scroll_thumb 的 THUMB_MIN_H 保证。
+        // 滚动条：胶囊滑块。闲置 70% 档保持安静；悬停/拖动 border_strong 不透明，
+        // 对轨道 ≥3:1。几何全程不变，避免尺寸抖动。最小高度由 scroll_thumb 的
+        // THUMB_MIN_H 保证。
         if let Some((ty, th)) = scroll_thumb(vp, doc_h, scroll, scale) {
             let x = win_w - SCROLL_W * scale;
             frame.fill_rect(
@@ -608,14 +609,28 @@ impl Chrome {
             );
             let tw = ((SCROLL_W - space::XS) * scale).max(1.0);
             let active = self.scroll_hover || self.scroll_drag.is_some();
-            let alpha = if active { 255 } else { 170 };
+            let fill = if active {
+                [
+                    theme.border_strong[0],
+                    theme.border_strong[1],
+                    theme.border_strong[2],
+                    crate::tokens::alpha::OPAQUE,
+                ]
+            } else {
+                [
+                    theme.thumb[0],
+                    theme.thumb[1],
+                    theme.thumb[2],
+                    crate::tokens::alpha::MARK,
+                ]
+            };
             frame.fill_rounded_rect(
                 (x + 2.0 * scale).round() as i32,
                 ty.round() as i32,
                 tw.ceil() as u32,
                 th.max(1.0) as u32,
                 tw / 2.0,
-                [theme.thumb[0], theme.thumb[1], theme.thumb[2], alpha],
+                fill,
             );
         }
 
@@ -744,7 +759,12 @@ impl Chrome {
                     (3.0 * scale).ceil() as u32,
                     thumb_h.max(1.0) as u32,
                     1.5 * scale,
-                    [theme.thumb[0], theme.thumb[1], theme.thumb[2], 170],
+                    [
+                        theme.thumb[0],
+                        theme.thumb[1],
+                        theme.thumb[2],
+                        crate::tokens::alpha::MARK,
+                    ],
                 );
             }
             frame.clear_clip();

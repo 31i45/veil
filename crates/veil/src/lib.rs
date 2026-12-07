@@ -1064,6 +1064,25 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// D6-05 回归锁：含中文、空格、`#`/`&` 与 emoji 的文件名可打开、可保存，
+    /// 且字节逐一致（不因路径编码丢字或改写行尾）。
+    #[test]
+    fn unicode_and_space_filename_roundtrips_bytes() {
+        let dir = temp_dir("unicode-path");
+        let target = dir.join("目录 空格 #1 & 表情😀.md");
+        let bytes = b"# \xe4\xb8\xad\xe6\x96\x87\r\n\r\n- a\r\n";
+        std::fs::write(&target, bytes).unwrap();
+
+        let (text, bom) = load_document(&target).expect("特殊文件名必须可打开");
+        assert!(!bom, "无 BOM 文件不得被识别为 BOM");
+        assert_eq!(text.as_bytes(), bytes, "打开不得改写字节");
+
+        let mut store = Fs;
+        store.save(&target, bytes).expect("特殊文件名必须可保存");
+        assert_eq!(std::fs::read(&target).unwrap(), bytes, "保存后字节不得变化");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn asset_store_writes_unique_pngs_next_to_doc() {
         let dir = temp_dir("save");

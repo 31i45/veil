@@ -91,13 +91,13 @@
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D6-01 | Windows 10/11 x64 启动与基本编辑 | 系统版本 + 截图 | NOT RUN | |
-| D6-02 | DPI 100/125/150/200 首帧与命中 | 截图 + 点击记录 | NOT RUN | |
-| D6-03 | 中英输入法（含五笔） | IME 六步证据 | NOT RUN | |
-| D6-04 | 高对比度 | 截图 | NOT RUN | |
-| D6-05 | 特殊文件名/路径 | 打开/保存记录 | NOT RUN | |
-| D6-06 | 外链/本地图片协议 | 点击/加载记录 | NOT RUN | |
-| D6-07 | 副屏与实体打印机 | 设备记录（无设备则 NOT RUN） | NOT RUN | |
+| D6-01 | Windows 10/11 x64 启动与基本编辑 | 系统版本 + 截图 | PARTIAL | 实机 Windows 11 企业版 10.0.26300 x64：`perf_gate` 端到端首帧 82.4 ms（5 次中位，进程真实启动 + present）；基本编辑/保存由 `app_tests/io.rs` 与 `persist.rs` 全绿覆盖；无 Windows 10 实机 |
+| D6-02 | DPI 100/125/150/200 首帧与命中 | 截图 + 点击记录 | PARTIAL | 合成缩放 1.0/1.25/1.5/2.0：`issue11_default_table_fits_content_across_scale` 逐档断言表宽/墨迹/命中不越版心；`high_contrast_and_fractional_dpi_refresh_derived_caches` 断言 1.25 下缓存键与命中等于强制重算；`table_cell_first_click_lands_on_clicked_glyph`（1.5）、200% 光标测试（`app.rs`）；缺真机逐档窗口截图 |
+| D6-03 | 中英输入法（含五笔） | IME 六步证据 | NOT RUN | 合成 IME 全链路见 D2-11；真实微软拼音/五笔、候选窗位置与高 DPI 组合需人工，本轮未执行 |
+| D6-04 | 高对比度 | 截图 | PARTIAL | `high_contrast_and_fractional_dpi_refresh_derived_caches`：高对比主题改变 base key 与像素、旧光栅不命中、命中值与强制重算一致；`theme::Theme::high_contrast` 由 `theme_matrix_tests` 三模式字段断言覆盖；缺 Windows 高对比度模式截图 |
+| D6-05 | 特殊文件名/路径 | 打开/保存记录 | PASS | 新增 `unicode_and_space_filename_roundtrips_bytes`：`目录 空格 #1 & 表情😀.md` 可 `load_document` 打开（无 BOM、字节不变）并可 `Fs::save` 保存（字节一致）；覆盖中文/空格/`#`/`&`/emoji |
+| D6-06 | 外链/本地图片协议 | 点击/加载记录 | PARTIAL | 外链：`ctrl_click_link_opens_without_touching_document`、`plain_click_link_moves_caret_and_does_not_open`、`normalize_link_url_adds_http_for_bare_www`、`right_click_dangerous_link_shows_link_items_and_visible_hint`；安全：`security_tests` 拒绝 `file://`/`javascript:` 等危险 scheme；本地图片：`image_loads_relative_to_document_and_caches`、`local_image_path` 拒绝远程 URL；缺真实浏览器/协议处理器点击记录 |
+| D6-07 | 副屏与实体打印机 | 设备记录（无设备则 NOT RUN） | NOT RUN | 无副屏与实体打印机；打印分页模型/PDF 见 D3-07、D9-04，不替代实机 |
 
 ## D7 交互与可用性
 
@@ -147,7 +147,7 @@
 | D10-02 | 错误传播与可见性 | 代码审查 + 故障注入 | PASS | 故障注入链路：`save_failure_opens_error_modal_with_actionable_exits`、`open_failure_opens_error_modal_and_cancel_keeps_document`、`autosave_failure_stays_in_status_bar_without_modal`、`failed_backup_aborts_save_without_overwrite`、`snapshot_failure_is_visible_and_does_not_lose_data`、`error_while_modal_open_is_noted_not_dropped`、`export_diagnostics_cancel_and_failure_do_not_leave_files`、`mermaid_source_too_large_skips_and_sets_notice`、`startup_notices_invalid_config_and_uses_default`；错误均可见且给出下一步，不静默丢弃 |
 | D10-03 | 线程安全与资源释放 | 代码审查 + soak | PARTIAL | 线程生命周期：`background_threads_exit_on_sender_drop`（sender drop 后 worker 退出）、`highlight_bg` 单 worker 有界队列；缓存释放：`switching_documents_drops_mermaid_bitmaps_and_requests_new_image`、`prune_alive_drops_mermaid_bitmaps_of_dead_blocks`、`clear_remote_drops_entries_and_tracking`；资源曲线：`perf_mixed_media_scroll` RSS 9→27 MB；缺数小时 soak |
 | D10-04 | 巨型模块与 stringly 错误 | 代码统计 | PASS | 最大生产模块 `html/entities.rs` 2162 行；其余 >1500 行文件均为 `app_tests/*` 与 `layout*_tests` 测试；生产代码无单文件 >2200 行 |
-| D10-05 | 测试集中度与覆盖 | 测试统计 | PASS | 2393 项：core 503 / ui 1541 / veil 317 / mermaid 32；23 ignored（长跑/诊断）；`cargo test --workspace -- --list` 实测 |
+| D10-05 | 测试集中度与覆盖 | 测试统计 | PASS | 2394 项：core 503 / ui 1541 / veil 318 / mermaid 32；23 ignored（长跑/诊断）；`cargo test --workspace -- --list` 实测 |
 | D10-06 | 依赖/许可证审计 | `cargo deny check` | PARTIAL | `cargo deny check licenses bans sources`：`bans ok, licenses ok, sources ok`；advisories 需拉取 RustSec 数据库，GitHub 连接被重置未能验证 |
 | D10-07 | panic 可复现性 | fuzz/日志 | PASS | `fuzz_roundtrip::short_roundtrip_matrix`：200 seeds×50 edits=10,000 次编辑，每步断言 serialize 与参考文本一致、undo/redo 逐态一致；`short_adversarial_inputs_do_not_panic` 覆盖空/空白/长星号串/未闭合围栏等 |
 | D10-08 | 文档与实现一致 | 文档核对 | PARTIAL | `docs_policy` 6 项：必备文档存在且非空、禁止「已实测零出站」类断言、`PRIVACY.md` 覆盖生产签名/SmartScreen/真实抓包/远端 Actions 且保留 NOT RUN、双语 README 列出外部 NOT RUN 并链接隐私文档、第三方许可证覆盖内置资产、README 链接策略文档；缺全量功能文档与实现逐条比对 |

@@ -428,3 +428,36 @@
 ### 17.5 残余
 
 - 仅剩 D6-01..07 为 NOT RUN：Windows 10 实机、100/125/150/200% DPI、真实中英/五笔 IME、高对比度、特殊文件名、外链/本地图片协议、副屏与实体打印机。这些需要真实设备/人工操作，不能用合成事件替代。
+
+## 18. Stage 10 追加（同日）：D6 兼容证据回填与特殊文件名回归锁
+
+### 18.1 新增回归锁
+
+| 检查项 | 新测试 | 断言与实测 |
+|---|---|---|
+| D6-05 特殊文件名/路径 | `unicode_and_space_filename_roundtrips_bytes` | `目录 空格 #1 & 表情😀.md`：`load_document` 打开成功、BOM=false、`text.as_bytes()` 与源字节一致；`Fs::save` 写回后磁盘字节仍一致 |
+
+### 18.2 D6 证据矩阵
+
+| 检查项 | 结果 | 依据 |
+|---|---|---|
+| D6-01 Win10/11 x64 启动与编辑 | PARTIAL | Windows 11 10.0.26300 x64 实机：端到端首帧 82.4 ms（5 次中位，真实进程 + present）；编辑/保存由 app_tests 覆盖；无 Win10 实机 |
+| D6-02 DPI 100/125/150/200 | PARTIAL | `issue11_default_table_fits_content_across_scale` 逐档 1.0/1.25/1.5/2.0 断言表宽/墨迹/命中；`high_contrast_and_fractional_dpi_refresh_derived_caches` 断言 1.25 缓存键与命中重算一致；缺真机逐档截图 |
+| D6-03 真实 IME | NOT RUN | 合成 IME 已覆盖（D2-11）；微软拼音/五笔 + 候选窗需人工 |
+| D6-04 高对比度 | PARTIAL | `high_contrast_and_fractional_dpi_refresh_derived_caches`：base key/像素变化、旧光栅不命中、命中=强制重算；三模式字段由 `theme_matrix_tests` 锁定；缺系统高对比度截图 |
+| D6-05 特殊文件名 | PASS | 新增回归锁（中文/空格/`#`/`&`/emoji），打开与保存均字节一致 |
+| D6-06 外链/本地图片协议 | PARTIAL | 外链点击/危险 scheme/裸 www 规范化、`security_tests` 拒绝 `file://` 等危险协议、相对路径图片加载；缺真实协议处理器记录 |
+| D6-07 副屏与实体打印机 | NOT RUN | 无设备；打印分页模型/PDF 已由 D3-07/D9-04 覆盖，不替代实机 |
+
+### 18.3 状态回填
+
+| 维度 | 升级 | 保持不变 |
+|---|---|---|
+| D6 跨平台与兼容 | D6-05 → PASS；D6-01/02/04/06 → PARTIAL | D6-03/07 仍 NOT RUN |
+| 合计 | PASS 49 → 50；PARTIAL 31 → 35；NOT RUN 7 → 2；FAIL 1 | 88 项总数不变 |
+
+### 18.4 审计收口
+
+- 88 项：50 PASS / 35 PARTIAL / 2 NOT RUN / 1 FAIL。
+- 唯一 FAIL：Q-D5-01（5005 块全量排版 222.26 ms vs 内部门禁 <100 ms），保持登记、不调阈值。
+- 唯一未运行的自动化可行项已全部清零；剩余两项均依赖真实设备/人工输入（IME 候选窗、副屏与实体打印机）。

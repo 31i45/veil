@@ -47,6 +47,14 @@ jobs:
       - name: 全量测试
         run: cargo test --workspace
 
+      # 结构回归：AST/行内金样与确定性 fuzz 本来也会被全量测试跑到；
+      # 单独列出是为了失败时快速定位，不改变门禁语义。
+      - name: AST 结构金样
+        run: cargo test -p veil-core --test ast_snapshot -- --nocapture
+
+      - name: 确定性 fuzz（短跑）
+        run: cargo test -p veil-core --test fuzz_roundtrip -- --nocapture
+
       - name: Clippy（零警告）
         run: cargo clippy --workspace --all-features --all-targets -- -D warnings
 

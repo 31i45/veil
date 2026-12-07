@@ -22,6 +22,8 @@ struct ItemInfo {
     marker: ListMarker,
     task: Option<bool>,
     fragment: String,
+    /// 无标记续块（懒续/缩进续行）：按文档顺序渲染在子列表之后。
+    tail: Vec<String>,
     loose_internal: bool,
     separated: bool,
     literal_setext: bool,
@@ -38,6 +40,7 @@ struct ListItemNode {
     task: Option<bool>,
     fragment: String,
     children: Vec<ListNode>,
+    tail: Vec<String>,
     literal_setext: bool,
 }
 
@@ -50,7 +53,24 @@ impl super::Renderer<'_> {
             let Some(text) = self.s.text_slice(*range) else {
                 continue;
             };
+            let separated = prev_end
+                .and_then(|p| self.s.text_slice(Range::new(p, range.start)))
+                .is_some_and(|gap| gap.contains('\n'));
+            prev_end = Some(range.end);
             let Some(marker) = list_marker(&text) else {
+                // 无标记续块：归属缩进上能容纳它的最深项（子列表闭合后的外层续行
+                // 属外层项，不能挂到最近的内层项上），内容不丢。
+                let indent = leading_cols(&text);
+                let idx = infos
+                    .iter()
+                    .rposition(|i| i.marker.content_col <= indent)
+                    .or_else(|| infos.len().checked_sub(1));
+                if let Some(last) = idx.and_then(|k| infos.get_mut(k)) {
+                    last.tail.push(continuation_fragment(&text, &last.marker));
+                    if separated {
+                        last.loose_internal = true;
+                    }
+                }
                 continue;
             };
             let task = match kind {
@@ -61,21 +81,20 @@ impl super::Renderer<'_> {
             if task.is_some() {
                 fragment = strip_task_marker(&fragment);
             }
-            let loose = fragment_is_loose(&fragment);
             let literal_setext = item_has_lazy_line(&text);
-            let separated = prev_end
-                .and_then(|p| self.s.text_slice(Range::new(p, range.start)))
-                .is_some_and(|gap| gap.contains('\n'));
-            prev_end = Some(range.end);
             let _ = id;
             infos.push(ItemInfo {
                 marker,
                 task,
                 fragment,
-                loose_internal: loose,
+                tail: Vec::new(),
+                loose_internal: false,
                 separated,
                 literal_setext,
             });
+        }
+        for info in &mut infos {
+            info.loose_internal |= fragment_is_loose(&info.fragment);
         }
         let roots = build_list_tree(&infos);
         for list in &roots {
@@ -141,6 +160,19 @@ impl super::Renderer<'_> {
             self.write(&content);
             for child in &item.children {
                 self.render_list(child);
+            }
+            // 子列表之后的续块：沿用本项紧凑口径，按文档顺序输出。
+            for seg in &item.tail {
+                let start_at_line = self.end_newline;
+                let tail = self.render_sub_with(
+                    seg,
+                    !list.loose,
+                    start_at_line,
+                    true,
+                    literal_link_defs,
+                    item.literal_setext,
+                );
+                self.write(&tail);
             }
             self.write("</li>\n");
         }
@@ -211,7 +243,9 @@ fn list_marker(line: &str) -> Option<ListMarker> {
     if i < b.len() && spaces == 0 && !matches!(b[i], b'\r' | b'\n') {
         return None;
     }
-    let blank = line[i..].trim().is_empty();
+    // 空内容只看首行：块文本含后续行时，`-\n  baz` 仍是空内容标记（内容列 = 标记+1）。
+    let line_end = i + line[i..].find('\n').unwrap_or(line.len() - i);
+    let blank = line[i..line_end].trim().is_empty();
     let content_col = if blank || spaces >= 5 {
         indent + marker_len + 1
     } else {
@@ -228,16 +262,67 @@ fn list_marker(line: &str) -> Option<ListMarker> {
 }
 
 /// 列表项内容（首行从 content_byte 起；续行剥至多 content_col 列缩进）。
+///
+/// 首行标记后的空白若超过内容列（CommonMark：N ≥ 5 时内容列取 标记+1），超出部分
+/// 属于内容本身（常为缩进代码），必须补回等量空格；续行缩进不足内容列时是懒续行，
+/// 保留原缩进以免子文档把它误判成新的块结构（如 4 空格后的 `- e` 仍是段落文本）。
 fn item_fragment(text: &str, m: &ListMarker) -> String {
     let mut out = String::with_capacity(text.len());
     for (idx, line) in text.split_inclusive('\n').enumerate() {
         if idx == 0 {
-            out.push_str(&line[m.content_byte.min(line.len())..]);
+            let at = m.content_byte.min(line.len());
+            let excess = column_at(line, at).saturating_sub(m.content_col);
+            out.push_str(&" ".repeat(excess));
+            out.push_str(&line[at..]);
+        } else if leading_cols(line) < m.content_col {
+            out.push_str(line);
         } else {
-            out.push_str(strip_columns(line, m.content_col));
+            out.push_str(&strip_columns(line, m.content_col));
         }
     }
     out
+}
+
+/// 无标记续块（懒续行/子列表后的续行）并入所属项的内容：逐行按内容列去缩进。
+fn continuation_fragment(text: &str, m: &ListMarker) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if leading_cols(line) < m.content_col {
+            out.push_str(line);
+        } else {
+            out.push_str(&strip_columns(line, m.content_col));
+        }
+    }
+    out
+}
+
+/// 行首前导空白列宽（tab 按 4 列制表位展开）。
+fn leading_cols(line: &str) -> usize {
+    let mut col = 0usize;
+    for ch in line.chars() {
+        match ch {
+            ' ' => col += 1,
+            '\t' => col += 4 - col % 4,
+            _ => break,
+        }
+    }
+    col
+}
+
+/// 字节偏移处的原始列（tab 按 4 列制表位展开；非空白字符按 1 列计）。
+fn column_at(line: &str, byte: usize) -> usize {
+    let mut col = 0usize;
+    for (i, ch) in line.char_indices() {
+        if i >= byte {
+            break;
+        }
+        match ch {
+            ' ' => col += 1,
+            '\t' => col += 4 - col % 4,
+            _ => col += 1,
+        }
+    }
+    col
 }
 
 /// 列表项是否含懒续行（首行之后存在顶格非空行）：这类行在旧导出中只是段落
@@ -382,6 +467,7 @@ fn build_list_tree(infos: &[ItemInfo]) -> Vec<ListNode> {
                         .iter()
                         .map(|&c| build(c, lists, items, infos))
                         .collect(),
+                    tail: info.tail.clone(),
                     literal_setext: info.literal_setext,
                 }
             })

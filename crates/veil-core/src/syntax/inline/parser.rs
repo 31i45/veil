@@ -723,10 +723,10 @@ impl<'a> InlineParser<'a> {
         // 分支 2：`][label]` full / `][]` collapsed（查无定义即纯文本，不再试 shortcut）
         if self.s[text_end..].starts_with("][") {
             let ls = text_end + 2;
-            let rel = self.s[ls..].find(']')?;
+            let rel = scan_ref_label(&self.s[ls..])?;
             let le = ls + rel;
-            // label 不可含 `[`、长度 ≤999；空 label（collapsed）取链接文本
-            if self.s[ls..le].contains('[') || le - ls > 999 {
+            // label 不含未转义 `[`（`\[` 合法）、长度 ≤999；空 label 取链接文本
+            if le - ls > 999 {
                 return None;
             }
             let label_src = if le == ls {
@@ -779,11 +779,11 @@ impl<'a> InlineParser<'a> {
         }
         if after.starts_with('[') {
             let ls = p + 2;
-            let Some(rel) = self.s[ls..].find(']') else {
+            let Some(rel) = scan_ref_label(&self.s[ls..]) else {
                 return false;
             };
             let le = ls + rel;
-            if self.s[ls..le].contains('[') || le - ls > 999 {
+            if le - ls > 999 {
                 return false;
             }
             let src = if le == ls {
@@ -850,9 +850,9 @@ impl<'a> InlineParser<'a> {
         // 分支 2：`][label]` / `][]`
         if self.s[alt_end..].starts_with("][") {
             let ls = alt_end + 2;
-            let rel = self.s[ls..].find(']')?;
+            let rel = scan_ref_label(&self.s[ls..])?;
             let le = ls + rel;
-            if self.s[ls..le].contains('[') || le - ls > 999 {
+            if le - ls > 999 {
                 return None;
             }
             let label_src = if le == ls {
@@ -891,4 +891,22 @@ impl<'a> InlineParser<'a> {
         n.title = title;
         Some(n)
     }
+}
+
+/// 扫描引用标签 `s`（`[` 之后的内容）：返回结束 `]` 的相对字节偏移。
+///
+/// 反斜杠转义的 ASCII 标点（如 `\[` / `\]`）不计入括号语义，因此标签里允许出现
+/// 转义方括号（Example 549：`[ref\[]: /uri`）；未转义 `[` 终止判定（非法标签）。
+fn scan_ref_label(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut i = 0usize;
+    while i < b.len() {
+        match b[i] {
+            b'\\' if i + 1 < b.len() && b[i + 1].is_ascii_punctuation() => i += 2,
+            b'[' => return None,
+            b']' => return Some(i),
+            _ => i += 1,
+        }
+    }
+    None
 }

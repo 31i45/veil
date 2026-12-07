@@ -54,6 +54,9 @@ fn list_commonmark_b_residuals() {
             canon_fail += 1;
         }
         ids.push(id.to_string());
+        if std::env::var("VEIL_RESIDUAL_DUMP").ok().as_deref() == Some(id) {
+            println!("--- #{id} expected ---\n{exp_html}--- actual ---\n{body_html}--- end ---");
+        }
         let (ln, a, b) = first_diff(&canonical(&exp_html), &canonical(&body_html));
         println!(
             "=== #{id} [{section}] canon={} line={ln}",

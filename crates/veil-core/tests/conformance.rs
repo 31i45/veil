@@ -44,12 +44,15 @@ use veil_core::Session;
 /// - 2026-12-07 Stage 1：跨行行内 raw HTML 原样输出、图片 alt 保留节点间空白、
 ///   跨行无效 title 回退为无 title 定义、列表项内链接定义按一致性档不输出；
 ///   B 精确/规范化基线由 630/631 上调到实测 640/641。
+/// - 2026-12-07 Stage 2：列表几何补齐（制表位部分展开、首行多余缩进归入内容、
+///   无标记续块并入所属项、懒续行保留缩进）、引用内制表位与懒续行穿透容器、
+///   引用标签允许转义方括号、块级 HTML 容器内另起一行；B 达到 652/652。
 const BASELINE_A: usize = 652;
-const BASELINE_B_EXACT: usize = 640;
-const BASELINE_B_CANON: usize = 641;
+const BASELINE_B_EXACT: usize = 652;
+const BASELINE_B_CANON: usize = 652;
 const BASELINE_C: usize = 650;
 /// 条件基线（仅 A 通过时统计）。
-const BASELINE_B_EXACT_WHEN_A: usize = 640;
+const BASELINE_B_EXACT_WHEN_A: usize = 652;
 const BASELINE_C_WHEN_A: usize = 650;
 /// Suite D 基线（行内结构签名；与 C 同源参照）。
 const BASELINE_D: usize = 650;

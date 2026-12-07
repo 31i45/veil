@@ -440,6 +440,9 @@ impl<'a> Renderer<'a> {
                         } else {
                             text
                         };
+                        // 块级 HTML 是独立块：容器内（列表项/引用）须另起一行，
+                        // 与 cmark 的 `<li>\n<div>` 序列化一致。
+                        self.ensure_line_start();
                         self.write(&safe);
                         if !safe.is_empty() && !self.end_newline {
                             self.write("\n");
@@ -690,6 +693,62 @@ mod tests {
         let html = render_cm("- a\n- b\n\n  [ref]: /url\n- d\n");
         assert!(!html.contains("[ref]"), "定义行不应出现在一致性档: {html}");
         assert!(html.contains("<p>d</p>"), "后续列表项应保留: {html}");
+    }
+
+    #[test]
+    fn list_partial_tab_indent_expands_to_spaces() {
+        let html = render_cm("- foo\n\n\t\tbar\n");
+        assert!(
+            html.contains("<pre><code>  bar\n"),
+            "列表续行的两个制表位应展开为 8 列，剥 2 列容器缩进与 4 列代码缩进后余 2 空格: {html}"
+        );
+    }
+
+    #[test]
+    fn nested_quote_tab_after_marker_expands_to_spaces() {
+        let html = render_cm(">\t\tfoo\n");
+        assert!(
+            html.contains("<pre><code>  foo\n"),
+            "引用标记后的 tab 按单空格消费，其余按制表位展开: {html}"
+        );
+    }
+
+    #[test]
+    fn list_continuation_after_nested_list_is_rendered() {
+        let html = render_cm("* foo\n  * bar\n\n  baz\n");
+        assert!(
+            html.contains("<p>foo</p>")
+                && html.contains("<li>bar</li>")
+                && html.contains("<p>baz</p>"),
+            "子列表后的续行不能丢失，且外层列表因空行变松: {html}"
+        );
+    }
+
+    #[test]
+    fn list_lazy_line_keeps_literal_text() {
+        let html = render_cm("- a\n - b\n  - c\n   - d\n    - e\n");
+        assert!(
+            html.contains("<li>d\n- e</li>"),
+            "缩进 4 列的 `- e` 不构成新项，应作为项 d 的段落懒续行文本: {html}"
+        );
+    }
+
+    #[test]
+    fn escaped_bracket_in_reference_label_resolves() {
+        let html = render_cm("[foo][ref\\[]\n\n[ref\\[]: /uri\n");
+        assert!(
+            html.contains("<a href=\"/uri\">foo</a>"),
+            "引用标签允许转义方括号: {html}"
+        );
+    }
+
+    #[test]
+    fn html_block_in_list_starts_on_new_line() {
+        let html = render_cm("- <div>\n- foo\n");
+        assert!(
+            html.contains("<li>\n<div>\n"),
+            "块级 HTML 在列表项内应另起一行: {html}"
+        );
     }
 
     #[test]

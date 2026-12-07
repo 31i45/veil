@@ -1,6 +1,7 @@
 use crate::buffer::Buffer;
 use crate::syntax::model::BlockKind;
 
+use super::container::strip_containers;
 use super::frontmatter::math_marker;
 use super::scan::{
     atx_level, col_to_byte, fence_close, fence_open, indent_info, interrupts_paragraph,
@@ -311,13 +312,17 @@ fn classify_content(content: &str) -> (bool, Option<(u8, usize)>) {
     if let Some((ch, len, _)) = fence_open(t) {
         return (false, Some((ch, len)));
     }
-    if atx_level(t).is_some()
-        || math_marker(content.trim()).is_some()
-        || is_thematic_break(t)
-        || t.starts_with('>')
-        || list_mark(content).is_some()
-    {
+    if atx_level(t).is_some() || math_marker(content.trim()).is_some() || is_thematic_break(t) {
         return (false, None);
+    }
+    // 容器性内容按最内层判定：`> Blockquote` 的最内层是段落，后续无 `>` 的懒续行
+    // 仍可续段落（Example 292/293）；`> ``` ` 等最内层为围栏则非段落。
+    if t.starts_with('>') || list_mark(content).is_some() {
+        let inner = strip_containers(content);
+        if inner.len() == content.len() {
+            return (false, None); // 防御：未剥动时按容器处理，避免递归
+        }
+        return classify_content(inner);
     }
     (true, None)
 }

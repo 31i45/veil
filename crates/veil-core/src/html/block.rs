@@ -85,7 +85,7 @@ impl super::Renderer<'_> {
             if is_closing_fence(line, fence_ch, fence_len) {
                 break;
             }
-            body.push_str(strip_columns(line, indent));
+            body.push_str(&strip_columns(line, indent));
         }
         if !body.is_empty() && !body.ends_with('\n') {
             body.push('\n');
@@ -287,10 +287,15 @@ fn strip_container_line(line: &str, quote_depth: u8, list_indent: u8) -> String 
 }
 
 /// 剥除行首至多 `cols` 列缩进（tab 按 4 列展开；遇非空白即停）。
-pub(super) fn strip_columns(line: &str, cols: usize) -> &str {
+///
+/// tab 跨越剥离边界时按 CommonMark 制表位语义物化为空格：被消费的 tab 只取
+/// `cols` 内的列，剩余列以空格保留；其后前导空白按原始列宽一并展开（剥除列数
+/// 非 4 的倍数时，剩余 tab 在剥离后的字符串里列相位已改变，不展开会少算缩进）。
+pub(super) fn strip_columns(line: &str, cols: usize) -> std::borrow::Cow<'_, str> {
     let b = line.as_bytes();
     let mut i = 0usize;
     let mut col = 0usize;
+    let mut partial = false;
     while i < b.len() && col < cols {
         match b[i] {
             b' ' => {
@@ -298,13 +303,49 @@ pub(super) fn strip_columns(line: &str, cols: usize) -> &str {
                 i += 1;
             }
             b'\t' => {
-                col += 4 - (col % 4);
+                let adv = 4 - (col % 4);
+                if col + adv > cols {
+                    partial = true;
+                    i += 1;
+                    break;
+                }
+                col += adv;
                 i += 1;
             }
             _ => break,
         }
     }
-    &line[i..]
+    let rest = &line[i..];
+    let lead = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+    if !partial && (cols.is_multiple_of(4) || !rest[..lead].contains('\t')) {
+        return std::borrow::Cow::Borrowed(rest);
+    }
+    let mut out = String::with_capacity(line.len() - i + 8);
+    if partial {
+        // 该 tab 原宽 = 自 `col` 起至下一制表位；只消费到 `cols`，其余补空格。
+        let width = 4 - col % 4;
+        out.push_str(&" ".repeat(width - (cols - col)));
+        col += width;
+    }
+    let mut j = i;
+    while j < b.len() {
+        match b[j] {
+            b' ' => {
+                out.push(' ');
+                col += 1;
+                j += 1;
+            }
+            b'\t' => {
+                let adv = 4 - col % 4;
+                out.push_str(&" ".repeat(adv));
+                col += adv;
+                j += 1;
+            }
+            _ => break,
+        }
+    }
+    out.push_str(&line[j..]);
+    std::borrow::Cow::Owned(out)
 }
 
 /// 缩进代码块：逐行剥除 4 列缩进（tab 按 4 列展开），保留行尾换行。
@@ -315,7 +356,7 @@ pub(super) fn dedent_code(text: &str) -> String {
             Some(b) => (b, true),
             None => (line, false),
         };
-        out.push_str(strip_columns(body, 4));
+        out.push_str(&strip_columns(body, 4));
         if nl {
             out.push('\n');
         }
@@ -392,11 +433,38 @@ fn strip_quote_prefix(text: &str) -> String {
             j += 1;
         }
         if j < b.len() && b[j] == b'>' {
-            let mut rest = &line[j + 1..];
-            if rest.starts_with(' ') {
-                rest = &rest[1..];
+            let rest = &line[j + 1..];
+            if let Some(tail) = rest.strip_prefix(' ') {
+                out.push_str(tail);
+            } else if rest.starts_with('\t') {
+                // 标记后的 tab 视为单个空格（CommonMark §2.2）：只消费 1 列，其余列
+                // 物化为空格；后续前导空白按原始列宽展开，保证引用内缩进不变。
+                let col = j + 1; // `>` 之后的列（`>` 前只可能是空格）
+                let width = 4 - col % 4;
+                out.push_str(&" ".repeat(width - 1));
+                let mut c = col + width;
+                let mut k = 1usize;
+                let rb = rest.as_bytes();
+                while k < rb.len() {
+                    match rb[k] {
+                        b' ' => {
+                            out.push(' ');
+                            c += 1;
+                            k += 1;
+                        }
+                        b'\t' => {
+                            let adv = 4 - c % 4;
+                            out.push_str(&" ".repeat(adv));
+                            c += adv;
+                            k += 1;
+                        }
+                        _ => break,
+                    }
+                }
+                out.push_str(&rest[k..]);
+            } else {
+                out.push_str(rest);
             }
-            out.push_str(rest);
         } else {
             out.push_str(line);
         }

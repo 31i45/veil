@@ -16,19 +16,19 @@
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D1-01 | ATX 标题层级与锚点 | 解析 dump + 渲染截图 + HTML 导出 | NOT RUN | |
-| D1-02 | Setext 标题层级与锚点 | 解析 dump + 渲染截图 | NOT RUN | |
-| D1-03 | 强调/加粗/删除线/高亮/上下标 | 行内节点 dump + 截图 | NOT RUN | |
-| D1-04 | 有序/无序/任务/嵌套列表 | 块 dump + 截图 | NOT RUN | |
-| D1-05 | 引用与嵌套引用 | 块 dump + 截图 | NOT RUN | |
-| D1-06 | 表格对齐、列宽、单元格行内格式 | 表格 dump + 截图 | NOT RUN | |
-| D1-07 | 围栏代码/缩进代码、语言标签、复制按钮 | 块 dump + 截图 + 复制结果 | NOT RUN | |
-| D1-08 | 链接/图片/引用定义/裸 URL/脚注 | 行内 dump + HTML 导出 | NOT RUN | |
-| D1-09 | YAML Front Matter 卡片 | 块 dump + 截图 | NOT RUN | |
-| D1-10 | 行内 HTML 白名单与 `<details>` | 行内 dump + 三表面核对 | NOT RUN | |
-| D1-11 | LaTeX 行内/块级公式 | dump + 截图 + PDF | NOT RUN | |
-| D1-12 | Mermaid 卡片与源码 | dump + 截图 + 导出 | NOT RUN | |
-| D1-13 | `[TOC]` 目录与跳转 | 截图 + 跳转记录 | NOT RUN | |
+| D1-01 | ATX 标题层级与锚点 | 解析 dump + 渲染截图 + HTML 导出 | PARTIAL | conformance「ATX headings」18/18 精确 HTML；视觉权重待 D3 |
+| D1-02 | Setext 标题层级与锚点 | 解析 dump + 渲染截图 | PARTIAL | conformance「Setext headings」27/27 精确 HTML；视觉待 D3 |
+| D1-03 | 强调/加粗/删除线/高亮/上下标 | 行内节点 dump + 截图 | PARTIAL | conformance「Emphasis and strong emphasis」132/132；GFM 删除线规范化 23/23；高亮/上下标见语法矩阵 |
+| D1-04 | 有序/无序/任务/嵌套列表 | 块 dump + 截图 | PARTIAL | conformance「Lists」26/26 +「List items」48/48 精确 HTML；任务列表 GFM 规范化 23/23 |
+| D1-05 | 引用与嵌套引用 | 块 dump + 截图 | PARTIAL | conformance「Block quotes」25/25 精确 HTML（含懒续行/嵌套） |
+| D1-06 | 表格对齐、列宽、单元格行内格式 | 表格 dump + 截图 | PARTIAL | GFM 表格规范化 23/23（精确 0/23 因产品附加 class）；`tests/core.rs` 对齐/转义管道/dump |
+| D1-07 | 围栏代码/缩进代码、语言标签、复制按钮 | 块 dump + 截图 + 复制结果 | PARTIAL | conformance「Fenced code blocks」29/29 +「Indented code blocks」12/12；语言标签与复制按钮待 D2/D3 |
+| D1-08 | 链接/图片/引用定义/裸 URL/脚注 | 行内 dump + HTML 导出 | PARTIAL | conformance「Links」90/90 +「Images」22/22 +「Link reference definitions」27/27；裸 URL 行内 650/652（#0611/#0612 已登记） |
+| D1-09 | YAML Front Matter 卡片 | 块 dump + 截图 | PARTIAL | 语法矩阵含 Front Matter 用例（2148 用例 / 15036 断言全通过）；卡片视觉待 D3 |
+| D1-10 | 行内 HTML 白名单与 `<details>` | 行内 dump + 三表面核对 | PARTIAL | conformance「Raw HTML」20/20 +「HTML blocks」44/44；白名单/Callout 容器见语法矩阵 ADJC |
+| D1-11 | LaTeX 行内/块级公式 | dump + 截图 + PDF | PARTIAL | 语法矩阵 Math 单元覆盖行内/块级与 CJK 降级源码；PDF 标签可见性由 `pdf_text` 断言 |
+| D1-12 | Mermaid 卡片与源码 | dump + 截图 + 导出 | PARTIAL | 语法矩阵 CASE-EXT-001..009 注入真实离线引擎，断言 `<svg` 且不残留源码围栏；卡片视觉待 D3 |
+| D1-13 | `[TOC]` 目录与跳转 | 截图 + 跳转记录 | PARTIAL | `html/mod.rs` 与 `app_tests/render.rs` 含 TOC 渲染/布局路径；跳转与视觉待手测 |
 | D1-14 | 畸形/残缺语法、非法字符、AB/BA 相邻组合 | 语法矩阵报告 + 新增相邻用例 | PASS | 语法矩阵 2148 用例 / 15036 断言全通过；`docs/qa/syntax-matrix.md` |
 
 ## D2 WYSIWYG 编辑行为
@@ -54,8 +54,8 @@
 |---|---|---|---|---|
 | D3-01 | 浅色/深色主题一致性 | 双主题截图 | NOT RUN | |
 | D3-02 | 字体回退（雅黑/Consolas） | 字体版本 + 截图 | NOT RUN | |
-| D3-03 | 行高/段距/缩进/标题权重 | 几何 dump 或像素测量 | NOT RUN | |
-| D3-04 | 行长上限与居中 | 多宽度截图（1440/1920/2560） | NOT RUN | |
+| D3-03 | 行高/段距/缩进/标题权重 | 几何 dump 或像素测量 | PARTIAL | `layout_tests`：空文本行高、有序号宽度增长行高不变、视觉行行高=图高（100 px）等几何断言；字号/间距令牌与标题权重待截图 |
+| D3-04 | 行长上限与居中 | 多宽度截图（1440/1920/2560） | PARTIAL | `long_cjk_caption_wraps_within_content_width`、`narrow_width_wrap_keeps_single_placement` 断言行长上限与单次换行；多窗口宽度视觉待截图 |
 | D3-05 | 代码块配色与对比度 | 对比度比值 + 截图 | NOT RUN | |
 | D3-06 | 表格布局与列宽 | 截图 + 几何数据 | NOT RUN | |
 | D3-07 | 打印分页 | 分页模型 + 打印预览/PDF | NOT RUN | |
@@ -66,9 +66,9 @@
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D4-01 | 生产路径无裸 unwrap/panic | 代码扫描 + 测试输出 | NOT RUN | |
-| D4-02 | 超大文件（10 MB 级） | 打开耗时 + 内存 + 截图 | NOT RUN | |
-| D4-03 | 超长行与极深嵌套 | 解析/渲染不崩溃 | NOT RUN | |
+| D4-01 | 生产路径无裸 unwrap/panic | 代码扫描 + 测试输出 | PASS | `clippy -W unwrap_used/expect_used/panic`（`--lib`，不含 cfg(test)）：core 4 unwrap / 0 expect / 0 `panic!`；ui 11 unwrap / 29 expect / 0 `panic!`。抽检均为带消息的不变量断言（mark 恒在、栈非空、打印态存在） |
+| D4-02 | 超大文件（10 MB 级） | 打开耗时 + 内存 + 截图 | PARTIAL | release `pathological`：10 MB 单行打开 83.06 ms、往返一致。内存未按本用例单独采样；D5-05 为整体进程峰值 66.14 MB |
+| D4-03 | 超长行与极深嵌套 | 解析/渲染不崩溃 | PASS | release `pathological` 10/10：未闭合围栏 10 万行 86.83 ms、5k 括号嵌套 0.02 ms、20k 星号串 0.09 ms、120k 混合块 991.38 ms；无 panic、往返一致 |
 | D4-04 | 超大单块降级提示 | 截图 + 块上限断言 | NOT RUN | |
 | D4-05 | 混合编码/BOM/CRLF | 往返字节对比 | PASS | 语法矩阵 `byte_opts`（bom/crlf/no-final-newline）跨 7 表面；CRLF 块结构测试；基线报告 §3 |
 | D4-06 | 损坏文件/异常读取 | 错误提示 + 不崩溃 | NOT RUN | |
@@ -143,13 +143,13 @@
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D10-01 | 端口 trait 与单向依赖 | `cargo tree` + 代码审查 | NOT RUN | |
+| D10-01 | 端口 trait 与单向依赖 | `cargo tree` + 代码审查 | PASS | `cargo tree --depth 1`：veil-core 仅 xi-rope/serde/serde_json；veil-ui→veil-core；veil→veil-ui/veil-core/mermaid。依赖单向无环，core 不含 UI 依赖 |
 | D10-02 | 错误传播与可见性 | 代码审查 + 故障注入 | NOT RUN | |
 | D10-03 | 线程安全与资源释放 | 代码审查 + soak | NOT RUN | |
-| D10-04 | 巨型模块与 stringly 错误 | 代码统计 | NOT RUN | |
-| D10-05 | 测试集中度与覆盖 | 测试统计 | NOT RUN | |
-| D10-06 | 依赖/许可证审计 | `cargo deny check` | NOT RUN | |
-| D10-07 | panic 可复现性 | fuzz/日志 | NOT RUN | |
+| D10-04 | 巨型模块与 stringly 错误 | 代码统计 | PASS | 最大生产模块 `html/entities.rs` 2162 行；其余 >1500 行文件均为 `app_tests/*` 与 `layout*_tests` 测试；生产代码无单文件 >2200 行 |
+| D10-05 | 测试集中度与覆盖 | 测试统计 | PASS | 2375 项：core 503 / ui 1530 / veil 310 / mermaid 32；21 ignored（长跑/诊断） |
+| D10-06 | 依赖/许可证审计 | `cargo deny check` | PARTIAL | `cargo deny check licenses bans sources`：`bans ok, licenses ok, sources ok`；advisories 需拉取 RustSec 数据库，GitHub 连接被重置未能验证 |
+| D10-07 | panic 可复现性 | fuzz/日志 | PASS | `fuzz_roundtrip::short_roundtrip_matrix`：200 seeds×50 edits=10,000 次编辑，每步断言 serialize 与参考文本一致、undo/redo 逐态一致；`short_adversarial_inputs_do_not_panic` 覆盖空/空白/长星号串/未闭合围栏等 |
 | D10-08 | 文档与实现一致 | 文档核对 | NOT RUN | |
 
 ---

@@ -61,6 +61,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 端到端首帧（进程启动→首次 present） | 83.9 ms（5 次中位） | 5 次 81.6 / 96.2 / 110.7 / 83.9 / 79.3 ms；门禁 <100 ms → PASS |
 | 常驻内存（峰值 RSS） | 66.14 MB | 10 s / 100 次采样；门禁 <300 MB → PASS；Private 峰值 46.48 MB（参考） |
 | 击键 p99 | 0.282 ms（p50 0.075 / p95 0.105 / max 0.432） | 5005 块 / 1000 次单字符 apply；门禁 <16 ms → PASS |
+| 审计清单状态 | 12 PASS / 17 PARTIAL / 58 NOT RUN / 1 FAIL（88 项） | 2026-12-07 回填 D1/D3/D4/D10 自动化证据；PARTIAL = 仅结构/导出层证据，视觉与交互待手测 |
 
 > 已知波动：首轮并行全量测试中 `platform::mermaid::tests::repeated_svg_rasterization_does_not_rescan_system_fonts` 以 2175.2 ms 超过 2000 ms 上限；隔离重跑 276.3 ms 通过。该用例是既有时间敏感回归锁，本批次未修改其阈值；最终全量改以 `--test-threads=1` 重跑，结果见上表。
 
@@ -75,6 +76,8 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 真实打印机分页 | 无实体打印机 |
 | 生产签名 / SmartScreen / 跨机信任 | 外部依赖，保持既有 NOT RUN |
 | 真实网络抓包 | 本批次不涉及出站行为验证 |
+| RustSec advisories | `cargo deny check` 拉取 advisory-db 时 GitHub 连接被重置；licenses/bans/sources 已通过 |
+| D1/D3 视觉截图项 | 不以像素/OCR 作硬门禁；已用 HTML 导出、几何 dump 与布局单测覆盖结构层，视觉项保持 PARTIAL |
 
 ---
 

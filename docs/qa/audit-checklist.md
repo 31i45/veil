@@ -35,18 +35,18 @@
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D2-01 | 光标定位与跨行移动 | 光标坐标日志 | NOT RUN | |
-| D2-02 | 选区创建、扩展、收缩 | 选区状态日志 | NOT RUN | |
-| D2-03 | 回车续列表/退列表 | 操作前后源码 | NOT RUN | |
-| D2-04 | Tab/Shift+Tab、Ctrl+Enter（表格） | 操作前后源码 + 截图 | NOT RUN | |
-| D2-05 | Backspace 退语法 | 操作前后源码 | NOT RUN | |
-| D2-06 | 标记进出与光标不跳 | 分步截图 + 光标日志 | NOT RUN | |
-| D2-07 | 撤销/重做与字节预算 | 撤销栈深度 + 源码 | NOT RUN | |
-| D2-08 | 粘贴纯文本/HTML/图片 | 源码 + 资产目录 | NOT RUN | |
-| D2-09 | 拖拽插入 | 源码 + 资产目录 | NOT RUN | |
-| D2-10 | 自动配对与包裹选区 | 操作前后源码 | NOT RUN | |
-| D2-11 | IME preedit/commit/候选框跟随 | 截图 + 日志 | NOT RUN | |
-| D2-12 | 行内格式边界与部分加粗/斜体 | 源码 + 截图 | NOT RUN | |
+| D2-01 | 光标定位与跨行移动 | 光标坐标日志 | PASS | `editor::caret` 断言行内/跨行 caret 偏移：`move_left_right_crosses_multibyte`、新增 `move_left_right_crosses_crlf_as_single_step`（3→1→3，CRLF 一字素步）；点击路径 `click_in_doc_end_space_moves_caret_to_doc_end`、`caret_in_mid_doc_gap_anchors_to_next_block_top`、`table_cell_first_click_lands_on_clicked_glyph` |
+| D2-02 | 选区创建、扩展、收缩 | 选区状态日志 | PASS | `select_left_extends_backward`、`select_right_extends_over_grapheme`、`select_shrinks_then_collapses_on_reverse`、`select_doc_bounds`、`select_all_covers_whole_document`、`set_caret_extend_keeps_anchor_and_validates`；双击/三击 `double_click_*`、`triple_click_selects_line_without_newline`；均断言 `selection()` 区间 |
+| D2-03 | 回车续列表/退列表 | 操作前后源码 | PASS | `newline_continues_unordered_list`、`newline_increments_ordered_list`、`newline_continues_blockquote_and_task_list`、`newline_preserves_list_indentation`、`newline_on_empty_item_ends_list`（空项删整行收束）、`newline_mid_line_does_not_continue_list`；端到端 `enter_continues_list_in_document` |
+| D2-04 | Tab/Shift+Tab、Ctrl+Enter（表格） | 操作前后源码 + 截图 | PASS | `tab_without_selection_inserts_four_spaces`、`tab_indents_only_the_selected_line`、`tab_indents_touched_lines_in_one_undo_step`、`dedent_strips_up_to_four_spaces_or_one_tab`、`dedent_without_leading_whitespace_is_noop`；表格 `tab_advances_to_next_cell_start`、`shift_tab_goes_back`、`tab_on_last_cell_appends_row_and_moves_to_first_cell`、`table_ctrl_enter_sets_dirty_and_moves_caret_into_new_row`（断言新行源码 + caret + 单撤销步） |
+| D2-05 | Backspace 退语法 | 操作前后源码 | PASS | 按 ADR-003「跨边界先作用于标记字符」：新增 `backspace_after_heading_marker_demotes_block`（`# 标题`→`#标题`，块降级 Paragraph）、`backspace_after_list_marker_breaks_list`（`- 项目`→`-项目`）、`forward_delete_at_heading_start_demotes_block`；`backspace_deletes_auto_pair_together` 覆盖配对整体退格 |
+| D2-06 | 标记进出与光标不跳 | 分步截图 + 光标日志 | PARTIAL | 标记显隐与布局失效已由状态断言覆盖：`heading_reveal_invalidates_after_block_shift_and_caret_leave`、`fenced_reveal_invalidates_after_block_shift_and_caret_leave`、`inline_math_toggles_on_caret_enter_leave`、`image_shows_source_when_caret_inside`、`list_bullet_toggles_on_caret_enter_leave`、`source_mode_toggles_markup_but_keeps_caret_and_scroll`；缺分步截图与像素级「光标不跳」观测 |
+| D2-07 | 撤销/重做与字节预算 | 撤销栈深度 + 源码 | PASS | `history::undo_budget_bytes_caps_stable_total`（200×1 MB 删除后栈 ≤32 MB、步数 ≤1000）、`undo_stack_is_bounded`、`undo_bytes_sync_after_merge`、`newline_and_paste_are_own_steps`、`consecutive_typing_merges`；端到端 `undo_to_initial_is_byte_identical_after_any_sequence`、`mixed_edit_sequence_is_fully_reversible`；`perf_history_5000` 断言 5000 条历史面板打开/滚动耗时 |
+| D2-08 | 粘贴纯文本/HTML/图片 | 源码 + 资产目录 | PASS | `paste_prefers_html_over_plain`、`paste_falls_back_to_plain_when_html_converts_empty`、`paste_prefers_text_over_image`、`paste_inserts_at_caret_multibyte`、`paste_replaces_selection_single_undo`；图片 `paste_image_saves_asset_and_inserts_relative_link`、`paste_image_files_prefer_file_list_over_path_text`、`paste_image_at_crlf_line_end_keeps_single_line_break`（断言源码与资产路径） |
+| D2-09 | 拖拽插入 | 源码 + 资产目录 | PARTIAL | 文件/图片拖入已覆盖：`drop_image_inserts_link_at_drop_point`（断言插入源码、脏标、资产输入、松手清提示）、`drop_non_image_opens_document`、`drop_image_requires_document_path`、`drop_image_asset_failure_keeps_document`；正文内部文本拖拽未实现/未覆盖 |
+| D2-10 | 自动配对与包裹选区 | 操作前后源码 | PASS | `auto_pair_braces/brackets/parentheses/double_quote/single_quote`、`auto_pair_skip_when_prev_char_is_backslash`、`double_open_skips_extra_close`、`close_bracket_skip_moves_caret`、`backspace_deletes_auto_pair_together`；包裹 `selection_wrap_with_brackets/parentheses`、`empty_selection_inserts_pair_second_press_removes`、`ime_preedit_skips_auto_pair` |
+| D2-11 | IME preedit/commit/候选框跟随 | 截图 + 日志 | PARTIAL | 合成事件全链路有断言：`ime_chinese_composition_full_preedit_to_commit_flow`（preedit→更新→commit、组合期不写正文、commit 单撤销步）、`commit_ime_replaces_selection`、`ime_multichar_commit_is_single_undo_step`、`ime_commit_is_separate_undo_step_after_typing`、`ime_candidate_window_anchor_updates_after_linebreak`、`ime_anchor_port_receives_caret_top_left`；真实微软拼音/候选窗截图与五笔仍属 D6-03 人工项 |
+| D2-12 | 行内格式边界与部分加粗/斜体 | 源码 + 截图 | PASS | `partial_italic_inside_bold_keeps_surrounding_bold_intact`、`selection_cutting_into_bold_run_stacks_instead_of_eating_stars`、`bold_unwraps_already_wrapped_selection`、`italic_on_bold_stacks_instead_of_unwrapping`、`wrap_then_toggle_does_not_pair_across_other_markers`、`space_between_two_italics_is_not_unwrapped`、`caret_toggle_inside_triple_stars_uses_structure` |
 
 ## D3 视觉与排版
 

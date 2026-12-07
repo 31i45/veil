@@ -317,6 +317,51 @@ mod tests {
         assert_eq!(e.caret(), 1);
     }
 
+    /// D2-05 / ADR-003：Backspace 跨语法边界时先作用于标记字符。标题内容前退格
+    /// 删掉 `#` 后的空格，块在增量重解析后立即降级为段落（源码与结构同步变化）。
+    #[test]
+    fn backspace_after_heading_marker_demotes_block() {
+        let mut e = ed("# 标题", 2); // 光标在 "# " 之后、正文之前
+        e.apply(Intent::DeleteBackward).unwrap();
+        assert_eq!(e.session().serialize(), "#标题");
+        let blocks = e.session().blocks();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].1, BlockKind::Paragraph, "空标记不再是标题");
+        assert!(e.is_dirty());
+    }
+
+    /// D2-05：列表标记后的空格同样可退格删除，块降级为段落。
+    #[test]
+    fn backspace_after_list_marker_breaks_list() {
+        let mut e = ed("- 项目", 2);
+        e.apply(Intent::DeleteBackward).unwrap();
+        assert_eq!(e.session().serialize(), "-项目");
+        let blocks = e.session().blocks();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].1, BlockKind::Paragraph, "缺空白的 '-' 不是列表");
+    }
+
+    /// D2-05：正向 Delete 在标记起点删除标记字符，同样使块降级。
+    #[test]
+    fn forward_delete_at_heading_start_demotes_block() {
+        let mut e = ed("# 标题", 0);
+        e.apply(Intent::DeleteForward).unwrap();
+        assert_eq!(e.session().serialize(), " 标题");
+        let blocks = e.session().blocks();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].1, BlockKind::Paragraph);
+    }
+
+    /// D2-01：跨行左右移动以换行序列为一个字素步（CRLF 不拆成两步）。
+    #[test]
+    fn move_left_right_crosses_crlf_as_single_step() {
+        let mut e = ed("a\r\nb", 3); // 第二行行首（'b' 之前）
+        e.apply(Intent::MoveLeft).unwrap();
+        assert_eq!(e.caret(), 1, "CRLF 一步跨到上一行行尾，不先停在 \\r 之后");
+        e.apply(Intent::MoveRight).unwrap();
+        assert_eq!(e.caret(), 3, "CRLF 一步回到下一行行首");
+    }
+
     #[test]
     fn newline_splits_and_returns_dirty() {
         let mut e = ed("ab", 1);

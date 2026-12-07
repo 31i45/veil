@@ -390,3 +390,41 @@
 
 - 剩余 10 项 NOT RUN：D6-01..07（Windows 版本/DPI/IME/高对比度/特殊路径/协议/实体打印机）需真实设备；D10-02/03/08（错误传播故障注入、线程/资源 soak、文档实现一致）留待下一阶段。
 - D7-01/02/04 的缺口是「全量键位回放 / 菜单截图 / 主窗口焦点顺序」，不影响已覆盖的行为判定。
+
+## 17. Stage 9 追加（同日）：D10 工程质量证据回填
+
+### 17.1 D10-02 错误传播（故障注入）
+
+| 路径 | 测试 | 行为 |
+|---|---|---|
+| 手动保存失败 | `save_failure_opens_error_modal_with_actionable_exits` | 弹窗 + 重试/另存/取消，文档保持脏态 |
+| 打开失败 | `open_failure_opens_error_modal_and_cancel_keeps_document` | 弹窗「重试/重新选择/取消」，取消保留原文档 |
+| 自动保存失败 | `autosave_failure_stays_in_status_bar_without_modal` | 状态栏提示，不打断输入 |
+| 备份失败 | `failed_backup_aborts_save_without_overwrite` | 中止保存，绝不覆盖外部版本 |
+| 快照失败 | `snapshot_failure_is_visible_and_does_not_lose_data` | 可见错误，不丢内存内容 |
+| 模态叠加 | `error_while_modal_open_is_noted_not_dropped` | 错误排队可见，不静默丢弃 |
+| 导出失败 | `export_diagnostics_cancel_and_failure_do_not_leave_files` | 不留下半成品文件 |
+| 超大 Mermaid | `mermaid_source_too_large_skips_and_sets_notice` | 跳过渲染并给出说明 |
+
+### 17.2 D10-03 线程与资源（部分）
+
+- `background_threads_exit_on_sender_drop`：后台高亮 worker 在 sender 释放后退出；
+- `switching_documents_drops_mermaid_bitmaps_and_requests_new_image`、`prune_alive_drops_mermaid_bitmaps_of_dead_blocks`、`clear_remote_drops_entries_and_tracking`：文档切换/块回收/远端清理时释放位图与跟踪表；
+- `perf_mixed_media_scroll`：1320 块文档进程 RSS 9 → 27 MB（增量 18 MB）；
+- 缺数小时 soak 与句柄曲线，保持 PARTIAL。
+
+### 17.3 D10-08 文档一致性（部分）
+
+- `docs_policy` 6 项全绿：必备文档存在且非空、禁止「已实测零出站」类结论、隐私文档覆盖四项外部验证并保留 NOT RUN、双语 README 列出外部 NOT RUN 且链接隐私文档、第三方许可证覆盖内置资产、README 链接策略文档；
+- 未做全量功能文档与实现逐条比对，保持 PARTIAL。
+
+### 17.4 状态回填
+
+| 维度 | 升级 | 保持不变 |
+|---|---|---|
+| D10 工程质量 | D10-02 → PASS；D10-03/08 → PARTIAL | D10-05 计数更新为 2393 项（core 503 / ui 1541 / veil 317 / mermaid 32，23 ignored） |
+| 合计 | PASS 48 → 49；PARTIAL 29 → 31；NOT RUN 10 → 7；FAIL 1 | 88 项总数不变 |
+
+### 17.5 残余
+
+- 仅剩 D6-01..07 为 NOT RUN：Windows 10 实机、100/125/150/200% DPI、真实中英/五笔 IME、高对比度、特殊文件名、外链/本地图片协议、副屏与实体打印机。这些需要真实设备/人工操作，不能用合成事件替代。

@@ -144,13 +144,13 @@
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
 | D10-01 | 端口 trait 与单向依赖 | `cargo tree` + 代码审查 | PASS | `cargo tree --depth 1`：veil-core 仅 xi-rope/serde/serde_json；veil-ui→veil-core；veil→veil-ui/veil-core/mermaid。依赖单向无环，core 不含 UI 依赖 |
-| D10-02 | 错误传播与可见性 | 代码审查 + 故障注入 | NOT RUN | |
-| D10-03 | 线程安全与资源释放 | 代码审查 + soak | NOT RUN | |
+| D10-02 | 错误传播与可见性 | 代码审查 + 故障注入 | PASS | 故障注入链路：`save_failure_opens_error_modal_with_actionable_exits`、`open_failure_opens_error_modal_and_cancel_keeps_document`、`autosave_failure_stays_in_status_bar_without_modal`、`failed_backup_aborts_save_without_overwrite`、`snapshot_failure_is_visible_and_does_not_lose_data`、`error_while_modal_open_is_noted_not_dropped`、`export_diagnostics_cancel_and_failure_do_not_leave_files`、`mermaid_source_too_large_skips_and_sets_notice`、`startup_notices_invalid_config_and_uses_default`；错误均可见且给出下一步，不静默丢弃 |
+| D10-03 | 线程安全与资源释放 | 代码审查 + soak | PARTIAL | 线程生命周期：`background_threads_exit_on_sender_drop`（sender drop 后 worker 退出）、`highlight_bg` 单 worker 有界队列；缓存释放：`switching_documents_drops_mermaid_bitmaps_and_requests_new_image`、`prune_alive_drops_mermaid_bitmaps_of_dead_blocks`、`clear_remote_drops_entries_and_tracking`；资源曲线：`perf_mixed_media_scroll` RSS 9→27 MB；缺数小时 soak |
 | D10-04 | 巨型模块与 stringly 错误 | 代码统计 | PASS | 最大生产模块 `html/entities.rs` 2162 行；其余 >1500 行文件均为 `app_tests/*` 与 `layout*_tests` 测试；生产代码无单文件 >2200 行 |
-| D10-05 | 测试集中度与覆盖 | 测试统计 | PASS | 2375 项：core 503 / ui 1530 / veil 310 / mermaid 32；21 ignored（长跑/诊断） |
+| D10-05 | 测试集中度与覆盖 | 测试统计 | PASS | 2393 项：core 503 / ui 1541 / veil 317 / mermaid 32；23 ignored（长跑/诊断）；`cargo test --workspace -- --list` 实测 |
 | D10-06 | 依赖/许可证审计 | `cargo deny check` | PARTIAL | `cargo deny check licenses bans sources`：`bans ok, licenses ok, sources ok`；advisories 需拉取 RustSec 数据库，GitHub 连接被重置未能验证 |
 | D10-07 | panic 可复现性 | fuzz/日志 | PASS | `fuzz_roundtrip::short_roundtrip_matrix`：200 seeds×50 edits=10,000 次编辑，每步断言 serialize 与参考文本一致、undo/redo 逐态一致；`short_adversarial_inputs_do_not_panic` 覆盖空/空白/长星号串/未闭合围栏等 |
-| D10-08 | 文档与实现一致 | 文档核对 | NOT RUN | |
+| D10-08 | 文档与实现一致 | 文档核对 | PARTIAL | `docs_policy` 6 项：必备文档存在且非空、禁止「已实测零出站」类断言、`PRIVACY.md` 覆盖生产签名/SmartScreen/真实抓包/远端 Actions 且保留 NOT RUN、双语 README 列出外部 NOT RUN 并链接隐私文档、第三方许可证覆盖内置资产、README 链接策略文档；缺全量功能文档与实现逐条比对 |
 
 ---
 

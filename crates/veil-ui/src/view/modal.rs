@@ -358,7 +358,7 @@ pub(crate) fn paint(
     let mut title_x = card.x + p;
     if spec.kind == ModalKind::Error {
         let icon = icon_rect(card, scale);
-        paint_error_icon(frame, icon, theme);
+        paint_error_icon(frame, icon, theme, scale);
         title_x += surface::dialog_icon_size(scale) + surface::dialog_icon_gap(scale);
     }
     let title_color = if spec.kind == ModalKind::Error {
@@ -395,30 +395,40 @@ pub(crate) fn paint(
     paint_buttons(frame, scale, theme, spec, state, layout, text);
 }
 
-/// 错误徽标：危险色实心圆 + 反色感叹号（纯像素原语，与卡片同源，不引入图标依赖）。
-fn paint_error_icon(frame: &mut Frame, icon: Rect, theme: &Theme) {
+/// 错误徽标：单色线稿——`danger` 外环 + 所在表面底色镂空 + `danger` 感叹号。
+///
+/// 环厚取契约 §四 caret 档（2px@100%，随 scale 取整，至少 1px）。全部坐标先整数化
+/// 再填充，1.0 / 1.5 / 2.0 三档都不会退化成实心块；不引入图标资产或第二种徽标形态。
+fn paint_error_icon(frame: &mut Frame, icon: Rect, theme: &Theme, scale: f32) {
     let x = icon.x.round() as i32;
     let y = icon.y.round() as i32;
-    let w = icon.w.round().max(2.0) as u32;
-    let h = icon.h.round().max(2.0) as u32;
-    let r = (w.min(h) as f32) * 0.5;
-    frame.fill_rounded_rect(
-        x,
-        y,
-        w,
-        h,
-        r,
-        [theme.danger[0], theme.danger[1], theme.danger[2], 255],
-    );
-    let mark = theme.accent_text;
-    let bar_w = (w as f32 * 0.11).round().max(2.0) as u32;
-    let bar_h = (h as f32 * 0.42).round().max(3.0) as u32;
-    let cx = x + (w / 2) as i32 - (bar_w / 2) as i32;
-    let top = y + (h as f32 * 0.22).round() as i32;
-    frame.fill_rect(cx, top, bar_w, bar_h, [mark[0], mark[1], mark[2], 255]);
-    let dot = (w as f32 * 0.12).round().max(2.0) as u32;
-    let dot_y = top + bar_h as i32 + (h as f32 * 0.10).round() as i32;
-    frame.fill_rect(cx, dot_y, dot, dot, [mark[0], mark[1], mark[2], 255]);
+    let size = icon.w.min(icon.h).round().max(2.0) as u32;
+    let ring = ((2.0 * scale).round().max(1.0) as u32).min(size / 2);
+    let danger = [theme.danger[0], theme.danger[1], theme.danger[2], 255];
+    // 外环：先铺满 danger 圆，再用所在表面底色（modal 档）填回内圆，形成等厚环。
+    frame.fill_rounded_rect(x, y, size, size, size as f32 * 0.5, danger);
+    let inner = size.saturating_sub(2 * ring);
+    if inner > 0 {
+        frame.fill_rounded_rect(
+            x + ring as i32,
+            y + ring as i32,
+            inner,
+            inner,
+            inner as f32 * 0.5,
+            palette::surface_modal(theme),
+        );
+    }
+    // 感叹号：竖条与圆点同宽（= 环厚），水平居中，整体落在镂空区内。
+    let bar_w = ring.max(1);
+    let bar_x = x + (size as i32 - bar_w as i32) / 2;
+    let inner_h = inner as f32;
+    let top_gap = (inner_h * 0.14).round() as u32;
+    let bar_h = (inner_h * 0.48).round().max(1.0) as u32;
+    let bar_y = y + ring as i32 + top_gap as i32;
+    frame.fill_rect(bar_x, bar_y, bar_w, bar_h, danger);
+    let dot_gap = (inner_h * 0.14).round().max(1.0) as u32;
+    let dot_y = bar_y + bar_h as i32 + dot_gap as i32;
+    frame.fill_rect(bar_x, dot_y, bar_w, bar_w, danger);
 }
 
 /// 卡片：8px 圆角 + High 档投影（7 层，模态专用） + 1px 边框；不复用固定 6px 的 `fill_surface_card`。
@@ -1312,15 +1322,19 @@ mod tests {
         let mut paint_text = FakeText::new();
         paint(&mut frame, vp, 1.0, &theme, &spec, &st, &l, &mut paint_text);
 
-        // 徽标在卡片内且为危险色实心圆（采样圆内左上区域，避开反色感叹号）。
+        // 徽标在卡片内且为危险色线稿（采样外环左缘内侧，避开环心镂空与感叹号；
+        // 最外像素受圆角抗锯齿影响，取环内第一个满覆盖像素）。
         let icon = icon_rect(l.card, 1.0);
         assert!(icon.x >= l.card.x && icon.x + icon.w <= l.card.x + l.card.w);
         assert!(icon.y >= l.card.y && icon.y + icon.h <= l.card.y + l.card.h);
-        let px = frame.get(icon.x as u32 + 3, icon.y as u32 + 3);
+        let ix = icon.x.round() as u32;
+        let iy = icon.y.round() as u32;
+        let n = icon.w.round() as u32;
+        let px = frame.get(ix + 1, iy + n / 2);
         assert_eq!(
             [px[0], px[1], px[2]],
             theme.danger,
-            "错误徽标必须引用主题危险色"
+            "错误徽标外环必须引用主题危险色"
         );
         // 标题色 = 危险色；且标题起点在徽标右侧（不压徽标）。
         assert!(
@@ -1332,6 +1346,109 @@ mod tests {
             + surface::dialog_icon_size(1.0)
             + surface::dialog_icon_gap(1.0);
         assert!(title_x >= icon.x + icon.w, "标题必须让出徽标横向空间");
+    }
+
+    /// A4：错误徽标为单色线稿——外环厚度恰为 `2px@100%`、环心镂空、中心为 danger
+    /// 感叹号；1.0 / 1.5 / 2.0 三档都不出现实心块，也不引入反色/第三色。
+    #[test]
+    fn error_badge_is_monochrome_line_art() {
+        let theme = Theme::light();
+        let bg = palette::surface_modal(&theme);
+        let danger = [theme.danger[0], theme.danger[1], theme.danger[2], 255];
+        for scale in [1.0f32, 1.5, 2.0] {
+            let size = surface::dialog_icon_size(scale);
+            let icon = Rect {
+                x: 7.0,
+                y: 5.0,
+                w: size,
+                h: size,
+            };
+            let mut frame = Frame::new(64, 64, bg);
+            paint_error_icon(&mut frame, icon, &theme, scale);
+
+            let x0 = icon.x.round() as u32;
+            let y0 = icon.y.round() as u32;
+            let n = size.round() as u32;
+            let ring = (2.0 * scale).round().max(1.0) as u32;
+            assert!(n > 2 * ring + 2, "图标空间不足: size={n} ring={ring}");
+
+            // 圆角/圆形原语在弧线极值处按覆盖率抗锯齿：最外圈像素是 danger 与底色的
+            // 过渡（以 danger 为主），内圈第一像素同理以底色为主；其余环像素必须精确。
+            let near = |got: [u8; 4], want: [u8; 4], tol: i32| {
+                (0..3).all(|c| (got[c] as i32 - want[c] as i32).abs() <= tol)
+            };
+
+            // 垂直中线横向扫描：左环 → 镂空/感叹号 → 右环，环厚恰为 ring。
+            let row = y0 + n / 2;
+            for i in 0..ring {
+                let left = frame.get(x0 + i, row);
+                let right = frame.get(x0 + n - 1 - i, row);
+                if i == 0 {
+                    assert!(
+                        near(left, danger, 10),
+                        "scale={scale} 左环外缘应以 danger 为主: {left:?}"
+                    );
+                    assert!(
+                        near(right, danger, 10),
+                        "scale={scale} 右环外缘应以 danger 为主: {right:?}"
+                    );
+                } else {
+                    assert_eq!(left, danger, "scale={scale} 左环第 {i} 像素应为 danger");
+                    assert_eq!(right, danger, "scale={scale} 右环第 {i} 像素应为 danger");
+                }
+            }
+            // 环内侧相邻像素必须是镂空底色（环没有向内侵占）。
+            assert!(
+                near(frame.get(x0 + ring, row), bg, 10),
+                "scale={scale} 左环内侧应为表面底色"
+            );
+            assert!(
+                near(frame.get(x0 + n - 1 - ring, row), bg, 10),
+                "scale={scale} 右环内侧应为表面底色"
+            );
+            assert_eq!(
+                frame.get(x0 + ring + 1, row),
+                bg,
+                "scale={scale} 镂空内部应为表面底色"
+            );
+            // 正中心为 danger 感叹号竖条。
+            assert_eq!(
+                frame.get(x0 + n / 2, row),
+                danger,
+                "scale={scale} 正中心应为 danger 竖条"
+            );
+
+            // 整图只有 danger 与表面底色（圆弧边缘允许两者的抗锯齿过渡；
+            // 不允许 accent_text 反色或任何第三种颜色）。
+            for y in y0..y0 + n {
+                for x in x0..x0 + n {
+                    let p = frame.get(x, y);
+                    let px = [p[0], p[1], p[2]];
+                    for c in 0..3 {
+                        let (lo, hi) = if danger[c] <= bg[c] {
+                            (danger[c], bg[c])
+                        } else {
+                            (bg[c], danger[c])
+                        };
+                        assert!(
+                            px[c] >= lo && px[c] <= hi,
+                            "scale={scale} 徽标出现第三种颜色: px={px:?} danger={:?} bg={:?}",
+                            &danger[..3],
+                            &bg[..3]
+                        );
+                    }
+                    assert_ne!(
+                        px,
+                        [
+                            theme.accent_text[0],
+                            theme.accent_text[1],
+                            theme.accent_text[2]
+                        ],
+                        "scale={scale} 不得使用反色感叹号"
+                    );
+                }
+            }
+        }
     }
 
     /// 错误弹窗的按钮层级：主操作/取消/危险三种角色都来自同一组令牌与主题色。

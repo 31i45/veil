@@ -2852,6 +2852,8 @@ mod io;
 
 mod media;
 
+mod overlay;
+
 mod perf_task5;
 
 mod persist;

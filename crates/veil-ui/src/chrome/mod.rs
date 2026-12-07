@@ -953,5 +953,29 @@ pub(crate) fn action_enabled(action: MenuAction, flags: MenuFlags) -> bool {
     !matches!(action, MenuAction::Separator) && disabled_reason(action, flags).is_none()
 }
 
+/// 测试用：通知浮层实际绘制矩形（与绘制路径同源：同一折行/行数收缩/夹取）。
+///
+/// 只供回归测试核对「浮层矩形之外的像素不受影响」，不参与产品绘制。
+#[cfg(test)]
+pub(crate) fn notice_overlay_card(
+    engine: &mut crate::view::LayoutEngine,
+    text: &str,
+    win_w: f32,
+    win_h: f32,
+    scale: f32,
+) -> crate::geometry::Rect {
+    let inner =
+        (win_w - 2.0 * crate::tokens::space::M * scale - 2.0 * crate::tokens::space::S * scale)
+            .max(1.0);
+    let lines = paint::wrap_notice(engine, text, inner);
+    let layout = paint::notice_overlay_layout(lines.len(), win_w, win_h, scale);
+    crate::geometry::Rect {
+        x: layout.x,
+        y: layout.y,
+        w: layout.w,
+        h: layout.h,
+    }
+}
+
 #[cfg(test)]
 mod tests;

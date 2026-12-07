@@ -1,0 +1,4 @@
+block[0] FrontMatter("title: 测试\n\ntags:\n\n  - a\n\n  - b\n") bytes=0..40 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..6
+  text: "---\ntitle: 测试\ntags:\n  - a\n  - b\n---\n"
+block[1] AtxHeading(1) bytes=41..50 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=7..8
+  text: "# 正文\n"

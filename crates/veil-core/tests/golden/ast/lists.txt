@@ -1,0 +1,14 @@
+block[0] ListItem { ordered: false, depth: 0, task: None } bytes=0..12 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  text: "- 无序一\n"
+block[1] ListItem { ordered: false, depth: 0, task: None } bytes=12..24 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=1..2
+  text: "- 无序二\n"
+block[2] ListItem { ordered: false, depth: 1, task: None } bytes=24..35 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..3
+  text: "  - 嵌套\n"
+block[3] ListItem { ordered: true, depth: 0, task: None } bytes=36..49 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=4..5
+  text: "1. 有序一\n"
+block[4] ListItem { ordered: true, depth: 0, task: None } bytes=49..62 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=5..6
+  text: "2. 有序二\n"
+block[5] ListItem { ordered: false, depth: 0, task: Some(false) } bytes=63..79 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=7..8
+  text: "- [ ] 未完成\n"
+block[6] ListItem { ordered: false, depth: 0, task: Some(true) } bytes=79..95 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=8..9
+  text: "- [x] 已完成\n"

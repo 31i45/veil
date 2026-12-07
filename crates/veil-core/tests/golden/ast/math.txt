@@ -1,0 +1,5 @@
+block[0] Paragraph bytes=0..29 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  inline[0] Math bytes=7..18 content=8..17 url=None title=None text="$x^2 + y^2$"
+  text: "行内 $x^2 + y^2$ 公式。\n"
+block[1] Math bytes=30..50 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..5
+  text: "$$\n\\int_0^1 x dx\n$$\n"

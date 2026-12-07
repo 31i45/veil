@@ -1,0 +1,8 @@
+block[0] Paragraph bytes=0..55 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  inline[0] Strong bytes=0..10 content=2..8 url=None title=None text="**加粗**"
+  inline[1] Emph bytes=11..19 content=12..18 url=None title=None text="*斜体*"
+  inline[2] Strikethrough bytes=20..30 content=22..28 url=None title=None text="~~删除~~"
+  inline[3] Highlight bytes=31..41 content=33..39 url=None title=None text="==高亮=="
+  inline[4] Emph bytes=42..54 content=43..53 url=None title=None text="***粗斜***"
+    inline[4.0] Strong bytes=43..53 content=45..51 url=None title=None text="**粗斜**"
+  text: "**加粗** *斜体* ~~删除~~ ==高亮== ***粗斜***\n"

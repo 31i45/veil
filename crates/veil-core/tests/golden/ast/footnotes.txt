@@ -1,0 +1,8 @@
+block[0] Paragraph bytes=0..32 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  inline[0] FootnoteRef bytes=12..16 content=14..15 url=None title=None text="[^1]"
+  inline[1] FootnoteRef bytes=21..28 content=23..27 url=None title=None text="[^note]"
+  text: "脚注引用[^1] 与 [^note]。\n"
+block[1] FootnoteDef bytes=33..49 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..3
+  text: "[^1]: 第一条\n"
+block[2] FootnoteDef bytes=49..68 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=3..4
+  text: "[^note]: 第二条\n"

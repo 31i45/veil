@@ -1,0 +1,2 @@
+block[0] Mermaid bytes=0..38 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..4
+  text: "```mermaid\nflowchart LR\n  A --> B\n```\n"

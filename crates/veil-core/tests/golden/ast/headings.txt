@@ -1,0 +1,7 @@
+block[0] AtxHeading(1) bytes=0..15 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  text: "# 一级标题\n"
+block[1] SetextHeading(2) bytes=16..34 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..4
+  text: "二级 Setext\n---\n"
+block[2] AtxHeading(3) bytes=35..60 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=5..6
+  inline[0] Code bytes=46..52 content=47..51 url=None title=None text="`code`"
+  text: "### 三级 `code` 标题\n"

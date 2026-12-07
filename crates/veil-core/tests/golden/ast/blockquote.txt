@@ -1,0 +1,2 @@
+block[0] BlockQuote bytes=0..42 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..4
+  text: "> 引用一\n> > 嵌套引用\n>\n> - 列表\n"

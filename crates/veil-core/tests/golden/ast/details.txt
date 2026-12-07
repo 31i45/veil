@@ -1,0 +1,7 @@
+block[0] Details { summary: "展开", open_default: false } bytes=0..36 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..2
+  inline[0] HtmlLiteral bytes=0..36 content=0..36 url=None title=None text="<details>\n<summary>展开</summary>\n"
+  text: "<details>\n<summary>展开</summary>\n"
+block[1] AtxHeading(2) bytes=37..53 container=BlockContainer { quote_depth: 0, list_indent: 0, details: true, details_depth: 1 } lines=3..4
+  text: "## 内部标题\n"
+block[2] Paragraph bytes=54..61 container=BlockContainer { quote_depth: 0, list_indent: 0, details: true, details_depth: 1 } lines=5..6
+  text: "内容\n"

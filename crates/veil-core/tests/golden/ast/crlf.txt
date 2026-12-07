@@ -1,0 +1,6 @@
+block[0] AtxHeading(1) bytes=0..10 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  text: "# 标题\r\n"
+block[1] Paragraph bytes=12..34 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..4
+  text: "第一段\r\n第二行\r\n"
+block[2] ListItem { ordered: false, depth: 0, task: None } bytes=36..46 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=5..6
+  text: "- 项目\r\n"

@@ -1,0 +1,6 @@
+block[0] Paragraph bytes=0..89 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  text: "中文与 English 混排，标点。全角逗号，句号。数字 123 与 emoji 😀。\n"
+block[1] Paragraph bytes=90..139 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..3
+  inline[0] Strong bytes=106..122 content=108..120 url=None title=None text="**粗体中文**"
+  inline[1] Code bytes=127..135 content=128..134 url=None title=None text="`代码`"
+  text: "第二段包含 **粗体中文** 和 `代码`。\n"

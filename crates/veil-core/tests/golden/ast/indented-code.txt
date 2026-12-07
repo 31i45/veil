@@ -1,0 +1,4 @@
+block[0] Paragraph bytes=0..13 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  text: "普通段落\n"
+block[1] IndentedCode bytes=14..46 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..4
+  text: "    indented code\n    第二行\n"

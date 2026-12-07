@@ -1,0 +1,7 @@
+block[0] Paragraph bytes=0..67 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  inline[0] Link bytes=0..38 content=1..7 url=Some((9, 28)) title=Some((30, 36)) text="[文本](https://example.com \"标题\")"
+  inline[1] Image bytes=39..54 content=41..44 url=Some((46, 53)) title=None text="![alt](img.png)"
+  inline[2] Link bytes=55..66 content=56..62 url=Some((73, 92)) title=Some((94, 106)) text="[引用][r]"
+  text: "[文本](https://example.com \"标题\") ![alt](img.png) [引用][r]\n"
+block[1] LinkRefDef bytes=68..108 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..3
+  text: "[r]: https://example.org \"引用标题\"\n"

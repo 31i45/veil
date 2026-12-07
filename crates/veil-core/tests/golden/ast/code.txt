@@ -1,0 +1,6 @@
+block[0] Paragraph bytes=0..37 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  inline[0] Code bytes=7..19 content=8..18 url=None title=None text="`let x = 1;`"
+  inline[1] Code bytes=24..33 content=26..31 url=None title=None text="``a ` b``"
+  text: "行内 `let x = 1;` 与 ``a ` b``。\n"
+block[1] FencedCode(Some("rust")) bytes=38..80 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..5
+  text: "```rust\nfn main() { println!(\"hi\"); }\n```\n"

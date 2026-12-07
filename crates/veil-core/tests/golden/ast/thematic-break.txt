@@ -1,0 +1,10 @@
+block[0] Paragraph bytes=0..4 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..1
+  text: "上\n"
+block[1] ThematicBreak bytes=5..9 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=2..3
+  text: "---\n"
+block[2] Paragraph bytes=10..14 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=4..5
+  text: "下\n"
+block[3] ThematicBreak bytes=15..19 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=6..7
+  text: "***\n"
+block[4] ThematicBreak bytes=20..24 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=8..9
+  text: "___\n"

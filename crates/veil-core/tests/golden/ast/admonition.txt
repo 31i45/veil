@@ -1,0 +1,4 @@
+block[0] Admonition(Note) bytes=0..34 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=0..2
+  text: "> [!NOTE]\n> 这是一条提示。\n"
+block[1] Admonition(Warning) bytes=35..73 container=BlockContainer { quote_depth: 0, list_indent: 0, details: false, details_depth: 0 } lines=3..5
+  text: "> [!WARNING] 注意\n> 危险操作。\n"

@@ -477,6 +477,36 @@ fn high_contrast_meets_readability_floor() {
     );
 }
 
+/// 三主题正文 / 菜单文字 / 次要文字 / 链接的可读性门禁（契约 §7）：
+/// 正文 ≥ 7:1，次要文字与链接 ≥ 4.5:1，底色取各自页面底 `bg`。
+#[test]
+fn body_secondary_and_link_meet_contrast_in_all_modes() {
+    for (name, make) in MODES {
+        let t = make();
+        let bg = rgb(t.bg);
+        assert!(
+            contrast(t.fg, bg) >= 7.0,
+            "{name}: 正文/底色 {:.2} 低于 7:1",
+            contrast(t.fg, bg)
+        );
+        assert!(
+            contrast(t.text, bg) >= 7.0,
+            "{name}: 菜单文字/底色 {:.2} 低于 7:1",
+            contrast(t.text, bg)
+        );
+        assert!(
+            contrast(t.muted, bg) >= 4.5,
+            "{name}: 次要文字/底色 {:.2} 低于 4.5:1",
+            contrast(t.muted, bg)
+        );
+        assert!(
+            contrast(t.link, bg) >= 4.5,
+            "{name}: 链接/底色 {:.2} 低于 4.5:1",
+            contrast(t.link, bg)
+        );
+    }
+}
+
 /// 语法高亮 7 个 token 在各自代码块底色（`theme.code_bg`）上的可读性门禁。
 ///
 /// 真实缺陷来源：浅色色板原先直接采用 Nord 的极光色，而那是为深底（#2E3440）设计的

@@ -370,8 +370,15 @@ pub struct PopupLayout {
     pub x: f32,
     pub y: f32,
     pub w: f32,
+    /// 可见卡片高度（不超过窗口）；完整内容高见 `content_h`。
     pub h: f32,
-    /// (项下标, x, y, w, h)；Separator 项不进 hit rect
+    /// 完整内容高度（含被滚动到卡片外的项）。
+    pub content_h: f32,
+    /// 当前滚动量（0..=max_scroll）。
+    pub scroll: f32,
+    pub max_scroll: f32,
+    /// (项下标, x, y, w, h)；Separator 项不进 hit rect。
+    /// 滚动后项可能位于卡片外，绘制与命中需再按卡片边界裁切。
     pub items: Vec<(usize, f32, f32, f32, f32)>,
 }
 
@@ -382,7 +389,21 @@ const POPUP_MIN_W: f32 = 150.0;
 /// 弹出菜单与窗口右缘的最小外边距（1.0× 基准）。
 const POPUP_RIGHT_MARGIN: f32 = 8.0;
 
+#[cfg(test)]
 pub fn popup_layout(open: usize, scale: f32, recent: &[String], win_w: f32) -> PopupLayout {
+    popup_layout_bounded(open, scale, recent, win_w, f32::INFINITY, 0.0)
+}
+
+/// 弹出菜单布局（带窗口高度与滚动约束）：自然高度放不下时先整体上移；
+/// 仍高于窗口则固定卡片高度并提供滚动量，任何项都不会落到窗口外不可达。
+pub fn popup_layout_bounded(
+    open: usize,
+    scale: f32,
+    recent: &[String],
+    win_w: f32,
+    win_h: f32,
+    scroll: f32,
+) -> PopupLayout {
     let rows = menu_rows(open, recent);
     if rows.is_empty() {
         return PopupLayout {
@@ -390,9 +411,38 @@ pub fn popup_layout(open: usize, scale: f32, recent: &[String], win_w: f32) -> P
             y: 0.0,
             w: 0.0,
             h: 0.0,
+            content_h: 0.0,
+            scroll: 0.0,
+            max_scroll: 0.0,
             items: Vec::new(),
         };
     }
+    let item_h = crate::theme::surface::row_height(scale);
+    // 分组只用间距，不画分隔线（S3）：8px 落在 4pt 网格上。
+    let sep_h = space::S * scale;
+    let top_pad = 4.0 * scale;
+    let content_h = rows.iter().fold(2.0 * top_pad, |h, (_, _, a)| {
+        h + if matches!(a, MenuAction::Separator) {
+            sep_h
+        } else {
+            item_h
+        }
+    });
+
+    let menu_y = MENU_H * scale;
+    // 放得下就保持贴菜单栏；下缘越界但整体放得下就上移；仍放不下则从菜单栏下方
+    // 开始并滚动。min 保证卡片不越过窗口底边。
+    let y = if menu_y + content_h <= win_h + 0.5 {
+        menu_y
+    } else if content_h <= win_h + 0.5 {
+        (win_h - content_h).max(0.0)
+    } else {
+        menu_y
+    };
+    let card_h = content_h.min((win_h - y).max(0.0));
+    let max_scroll = (content_h - card_h).max(0.0);
+    let scroll = scroll.clamp(0.0, max_scroll);
+
     let x = menu_bar_rects(scale)
         .into_iter()
         .find(|&(i, _, _)| i == open)
@@ -423,14 +473,10 @@ pub fn popup_layout(open: usize, scale: f32, recent: &[String], win_w: f32) -> P
     let win_limit = (win_w - x - POPUP_RIGHT_MARGIN * scale).max(POPUP_MIN_W * scale);
     let cap = POPUP_MAX_W * scale;
     let w = content_w.min(win_limit).min(cap).max(POPUP_MIN_W * scale);
-    let item_h = crate::theme::surface::row_height(scale);
-    // 分组只用间距，不画分隔线（S3）：8px 落在 4pt 网格上。
-    let sep_h = space::S * scale;
-    let top_pad = 4.0 * scale;
-    let y = MENU_H * scale;
-    let mut cur_y = top_pad;
+
+    let mut cur_y = top_pad - scroll;
     let mut items = Vec::new();
-    for (i, (_label, _sc, action)) in rows.iter().enumerate() {
+    for (i, (_, _, action)) in rows.iter().enumerate() {
         if matches!(action, MenuAction::Separator) {
             cur_y += sep_h;
         } else {
@@ -442,12 +488,21 @@ pub fn popup_layout(open: usize, scale: f32, recent: &[String], win_w: f32) -> P
         x,
         y,
         w,
-        h: cur_y + top_pad,
+        h: card_h,
+        content_h,
+        scroll,
+        max_scroll,
         items,
     }
 }
 
+/// 菜单内容的可滚动量（0 表示完全放得下）。
+pub fn popup_max_scroll(open: usize, scale: f32, recent: &[String], win_w: f32, win_h: f32) -> f32 {
+    popup_layout_bounded(open, scale, recent, win_w, win_h, 0.0).max_scroll
+}
+
 /// 弹出菜单内命中项下标。
+#[cfg(test)]
 pub fn hit_popup_item(
     x: f32,
     y: f32,
@@ -456,14 +511,32 @@ pub fn hit_popup_item(
     recent: &[String],
     win_w: f32,
 ) -> Option<usize> {
-    popup_layout(open, scale, recent, win_w)
-        .items
+    hit_popup_item_bounded(x, y, open, scale, recent, win_w, f32::INFINITY, 0.0)
+}
+
+#[allow(clippy::too_many_arguments)] // 命中测试需与布局同源参数
+pub fn hit_popup_item_bounded(
+    x: f32,
+    y: f32,
+    open: usize,
+    scale: f32,
+    recent: &[String],
+    win_w: f32,
+    win_h: f32,
+    scroll: f32,
+) -> Option<usize> {
+    let p = popup_layout_bounded(open, scale, recent, win_w, win_h, scroll);
+    if x < p.x || x >= p.x + p.w || y < p.y || y >= p.y + p.h {
+        return None;
+    }
+    p.items
         .into_iter()
         .find(|&(_, ix, iy, iw, ih)| x >= ix && x < ix + iw && y >= iy && y < iy + ih)
         .map(|(i, _, _, _, _)| i)
 }
 
 /// 点是否落在弹出菜单矩形内（含内边距；用于「点在菜单内但不在项上」时吞掉点击）。
+#[cfg(test)]
 pub fn popup_contains(
     x: f32,
     y: f32,
@@ -472,7 +545,21 @@ pub fn popup_contains(
     recent: &[String],
     win_w: f32,
 ) -> bool {
-    let p = popup_layout(open, scale, recent, win_w);
+    popup_contains_bounded(x, y, open, scale, recent, win_w, f32::INFINITY, 0.0)
+}
+
+#[allow(clippy::too_many_arguments)] // 命中测试需与布局同源参数
+pub fn popup_contains_bounded(
+    x: f32,
+    y: f32,
+    open: usize,
+    scale: f32,
+    recent: &[String],
+    win_w: f32,
+    win_h: f32,
+    scroll: f32,
+) -> bool {
+    let p = popup_layout_bounded(open, scale, recent, win_w, win_h, scroll);
     x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h
 }
 
@@ -694,6 +781,8 @@ pub struct Chrome {
     pub hover_menu: Option<usize>,
     /// (菜单下标, 项下标)
     pub hover_item: Option<(usize, usize)>,
+    /// 弹出菜单滚动量（仅当菜单高于窗口时非 0）。
+    pub popup_scroll: f32,
     pub notice: String,
     /// `notice` 的语义类别，与 `notice_kind_text` 配对；文本被直接替换时失效为 Info。
     pub notice_kind: NoticeKind,
@@ -744,6 +833,7 @@ impl Chrome {
     pub fn close(&mut self) {
         self.open = None;
         self.hover_item = None;
+        self.popup_scroll = 0.0;
         if let Some(saved) = self.saved_notice.take() {
             self.notice = saved;
         }
@@ -755,6 +845,7 @@ impl Chrome {
         } else {
             self.open = Some(menu);
             self.hover_item = None;
+            self.popup_scroll = 0.0;
         }
     }
 

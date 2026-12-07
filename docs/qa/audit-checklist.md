@@ -147,7 +147,7 @@
 | D10-02 | 错误传播与可见性 | 代码审查 + 故障注入 | PASS | 故障注入链路：`save_failure_opens_error_modal_with_actionable_exits`、`open_failure_opens_error_modal_and_cancel_keeps_document`、`autosave_failure_stays_in_status_bar_without_modal`、`failed_backup_aborts_save_without_overwrite`、`snapshot_failure_is_visible_and_does_not_lose_data`、`error_while_modal_open_is_noted_not_dropped`、`export_diagnostics_cancel_and_failure_do_not_leave_files`、`mermaid_source_too_large_skips_and_sets_notice`、`startup_notices_invalid_config_and_uses_default`；错误均可见且给出下一步，不静默丢弃 |
 | D10-03 | 线程安全与资源释放 | 代码审查 + soak | PARTIAL | 线程生命周期：`background_threads_exit_on_sender_drop`（sender drop 后 worker 退出）、`highlight_bg` 单 worker 有界队列；缓存释放：`switching_documents_drops_mermaid_bitmaps_and_requests_new_image`、`prune_alive_drops_mermaid_bitmaps_of_dead_blocks`、`clear_remote_drops_entries_and_tracking`；资源曲线：`perf_mixed_media_scroll` RSS 9→27 MB；缺数小时 soak |
 | D10-04 | 巨型模块与 stringly 错误 | 代码统计 | PASS | 最大生产模块 `html/entities.rs` 2162 行；其余 >1500 行文件均为 `app_tests/*` 与 `layout*_tests` 测试；生产代码无单文件 >2200 行 |
-| D10-05 | 测试集中度与覆盖 | 测试统计 | PASS | 2394 项：core 503 / ui 1541 / veil 318 / mermaid 32；23 ignored（长跑/诊断）；`cargo test --workspace -- --list` 实测 |
+| D10-05 | 测试集中度与覆盖 | 测试统计 | PASS | 2403 项：core 503 / ui 1547 / veil 318 / mermaid 35；2380 passed / 0 failed / 23 ignored（长跑/诊断）；`cargo test --workspace -- --test-threads=1` 实测 |
 | D10-06 | 依赖/许可证审计 | `cargo deny check` | PARTIAL | `cargo deny check licenses bans sources`：`bans ok, licenses ok, sources ok`；advisories 需拉取 RustSec 数据库，GitHub 连接被重置未能验证 |
 | D10-07 | panic 可复现性 | fuzz/日志 | PASS | `fuzz_roundtrip::short_roundtrip_matrix`：200 seeds×50 edits=10,000 次编辑，每步断言 serialize 与参考文本一致、undo/redo 逐态一致；`short_adversarial_inputs_do_not_panic` 覆盖空/空白/长星号串/未闭合围栏等 |
 | D10-08 | 文档与实现一致 | 文档核对 | PARTIAL | `docs_policy` 6 项：必备文档存在且非空、禁止「已实测零出站」类断言、`PRIVACY.md` 覆盖生产签名/SmartScreen/真实抓包/远端 Actions 且保留 NOT RUN、双语 README 列出外部 NOT RUN 并链接隐私文档、第三方许可证覆盖内置资产、README 链接策略文档；缺全量功能文档与实现逐条比对 |
@@ -163,7 +163,7 @@
 | B-03 | D6-07：副屏与实体打印机 | D6-07 NOT RUN；分页模型见 D3-07/D9-04 | 真实设备/人工项，只登记，不处理 |
 | B-04 | D6-02/D6-04 真机 100/125/150/200% DPI 与系统高对比度截图 | 35 项 PARTIAL 的一部分 | 按需补证，不阻塞 |
 | B-05 | Issue #12「需要关闭自动保存」 | 标题；正文空、0 评论；自动保存五条件 + 冲突备份为产品设计（`autosave.rs`） | 偏好/新功能，非缺陷；默认不改 |
-| B-06 | Issue #13「最近打开文件列表应该是二级菜单」 | 标题；正文空、0 评论；当前为 File 菜单平铺（最多 10 条） | 二级菜单属偏好；但 File 菜单高度无垂直钳制（满 10 条约 628×scale px，200% 时 1316 px），存在鼠标不可达风险 → 只把「垂直溢出」列为候选缺陷，不按偏好重构 |
+| B-06 | Issue #13「最近打开文件列表应该是二级菜单」 | 标题；正文空、0 评论；当前为 File 菜单平铺（最多 10 条） | **已修复（Stage 11）**：二级菜单仍属偏好，不按 issue 重构；只修垂直溢出——全菜单统一走 `popup_layout_bounded`，卡片始终不越窗口底边，内容仍高于窗口时支持滚轮/键盘滚动、命中与绘制按卡片裁切，并画细滚动条。量化：满 10 条最近文件自然高 628×scale，200% 下 1316 px > 720 px 窗口，现卡片高 660 px、`max_scroll=656 px`，首尾项均可达。回归：`popup_scrolls_all_items_inside_window_at_high_dpi`、`tall_static_menu_scrolls_to_last_item`、`menu_keyboard_navigation_scrolls_selected_item_into_view`、`menu_wheel_scrolls_popup_not_document`；veil-ui lib 1519 passed |
 
 ## 使用建议
 

@@ -179,6 +179,8 @@ impl App {
         let scale = self.input_state.scale;
         let vp = self.viewport();
         let win_w = vp.w;
+        // 弹出菜单按整个窗口高度约束（绘制同样以帧高为准），不能用正文视口高。
+        let win_h = self.win_size().1 as f32;
         // 版本历史（B8a）：左侧列表 + 正文区只读预览；面板内外点击都不落正文光标
         if self.ui_state.history.open {
             let l = self.history_layout();
@@ -207,7 +209,16 @@ impl App {
         }
         if let Some(open) = self.ui_state.chrome.open {
             let recent = self.recent_labels();
-            if let Some(item) = chrome::hit_popup_item(mx, my, open, scale, &recent, win_w) {
+            if let Some(item) = chrome::hit_popup_item_bounded(
+                mx,
+                my,
+                open,
+                scale,
+                &recent,
+                win_w,
+                win_h,
+                self.ui_state.chrome.popup_scroll,
+            ) {
                 if let Some(action) = chrome::action_at(open, item, &recent) {
                     // 禁用项：吞掉点击、菜单保持打开（与原生菜单一致）
                     if !chrome::action_enabled(action, self.menu_flags()) {
@@ -219,7 +230,16 @@ impl App {
                 self.ui_state.chrome.close();
                 return false;
             }
-            if chrome::popup_contains(mx, my, open, scale, &recent, win_w) {
+            if chrome::popup_contains_bounded(
+                mx,
+                my,
+                open,
+                scale,
+                &recent,
+                win_w,
+                win_h,
+                self.ui_state.chrome.popup_scroll,
+            ) {
                 return false; // 弹窗内边距：吞掉点击
             }
             self.ui_state.chrome.close();
@@ -505,15 +525,19 @@ impl App {
             self.ui_state.chrome.scroll_hover = false;
         }
         let menu = chrome::hit_menu_bar(x, y, self.input_state.scale);
+        let popup_scroll = self.ui_state.chrome.popup_scroll;
         let item = self.ui_state.chrome.open.and_then(|open| {
             let recent = self.recent_labels();
-            chrome::hit_popup_item(
+            let (win_w, win_h) = self.win_size();
+            chrome::hit_popup_item_bounded(
                 x,
                 y,
                 open,
                 self.input_state.scale,
                 &recent,
-                self.viewport().w,
+                win_w as f32,
+                win_h as f32,
+                popup_scroll,
             )
             .map(|i| (open, i))
         });

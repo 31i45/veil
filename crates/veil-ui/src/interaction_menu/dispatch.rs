@@ -58,13 +58,27 @@ impl App {
         };
         let recent = self.recent_labels();
         let rows = chrome::menu_rows(open, &recent);
-        // 可停靠项：跳过分隔线与禁用项（二者无命中反馈、不可执行）
+        let (win_w, win_h) = self.win_size();
+        let popup = chrome::popup_layout_bounded(
+            open,
+            self.input_state.scale,
+            &recent,
+            win_w as f32,
+            win_h as f32,
+            self.ui_state.chrome.popup_scroll,
+        );
+        // 可停靠项：跳过分隔线与禁用项（二者无命中反馈、不可执行）；
+        // 屏幕外但可滚动到的项仍参与导航。
         let flags = self.menu_flags();
-        let nav: Vec<usize> = rows
+        let nav: Vec<usize> = popup
+            .items
             .iter()
-            .enumerate()
-            .filter(|(_, (_, _, a))| chrome::action_enabled(*a, flags))
-            .map(|(i, _)| i)
+            .map(|(i, _, _, _, _)| *i)
+            .filter(|&i| {
+                rows.get(i)
+                    .map(|(_, _, a)| chrome::action_enabled(*a, flags))
+                    .unwrap_or(false)
+            })
             .collect();
         if nav.is_empty() {
             return;
@@ -81,7 +95,19 @@ impl App {
             None if d < 0 => nav.len() - 1,
             None => 0,
         };
-        self.ui_state.chrome.hover_item = Some((open, nav[i]));
+        let chosen = nav[i];
+        // 键盘可达：选中项滚出卡片时同步滚动，保证上/下键永远能看到当前项。
+        if let Some((_, _, iy, _, ih)) = popup.items.iter().find(|(idx, _, _, _, _)| *idx == chosen)
+        {
+            let mut s = popup.scroll;
+            if *iy < popup.y {
+                s -= popup.y - *iy;
+            } else if *iy + *ih > popup.y + popup.h {
+                s += (*iy + *ih) - (popup.y + popup.h);
+            }
+            self.ui_state.chrome.popup_scroll = s.clamp(0.0, popup.max_scroll);
+        }
+        self.ui_state.chrome.hover_item = Some((open, chosen));
         self.request_redraw();
     }
     /// 主菜单左右切换（Left/Right）：右键菜单打开时不切换主菜单。
@@ -97,6 +123,7 @@ impl App {
         self.ui_state.chrome.open = Some(next);
         self.ui_state.chrome.hover_item = None;
         self.ui_state.chrome.hover_menu = Some(next);
+        self.ui_state.chrome.popup_scroll = 0.0;
         self.request_redraw();
     }
     /// 菜单键盘执行（C1）：只执行有选中项的动作；无选中时不做任何事（不误编辑文档）。

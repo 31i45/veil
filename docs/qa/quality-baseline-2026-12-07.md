@@ -52,6 +52,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 全量测试（Stage 6 后） | 2392 项；串行 exit 0，0 failed；23 ignored | Stage 6 新增 4 个编辑行为回归单测：CRLF 跨行移动、标题/列表 Backspace 退语法、Delete 退标题 |
 | 全量测试（Stage 8 后） | 2393 项；veil-ui lib 1513 passed / 0 failed / 15 ignored；23 ignored | Stage 8 新增 1 个菜单快捷键冲突回归锁；workspace 全量沿用 Stage 6 的串行 exit 0 基线 |
 | 全量测试（Stage 10 后） | 2394 项；串行 exit 0，0 failed；23 ignored | Stage 10 新增 1 个特殊文件名打开/保存往返回归锁；`cargo test --workspace -- --test-threads=1` 实测 2374 passed / 23 ignored |
+| 全量测试（Stage 11 后） | 2403 项；串行 exit 0，0 failed；23 ignored；veil-ui lib 1519 passed / 15 ignored | Stage 11 修复 #13 菜单垂直溢出（通用滚动）：新增 2 个布局单测 + 2 个交互单测；`cargo test --workspace -- --test-threads=1` 实测 2380 passed / 0 failed / 23 ignored |
 | clippy（veil-core tests） | PASS（0 warning） | `cargo clippy -p veil-core --tests -- -D warnings` |
 | clippy（workspace） | PASS（0 warning） | `cargo clippy --workspace --all-targets -- -D warnings` |
 | CommonMark 结构 | 652/652 | conformance `A_BLOCK_SEQUENCE` |

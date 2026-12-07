@@ -1017,6 +1017,79 @@ fn menu_keyboard_navigation_selects_and_clamps() {
     assert_eq!(a.ui_state.chrome.hover_item, Some((0, n - 1)));
 }
 
+/// #13：高 DPI 下菜单高于窗口时，键盘选到屏幕外项必须自动滚动到可见。
+#[test]
+fn menu_keyboard_navigation_scrolls_selected_item_into_view() {
+    let store = MemStore::default();
+    let mut a = app("ab\n", None, false, &store);
+    a.input_state.scale = 2.0;
+    a.persist_state.recent = (0..10)
+        .map(|i| PathBuf::from(format!("C:/tmp/d{i}.md")))
+        .collect();
+    a.ui_state.chrome.open = Some(0);
+    a.ui_state.chrome.popup_scroll = 0.0;
+    let recent = a.recent_labels();
+    let (win_w, win_h) = a.win_size();
+    assert!(
+        chrome::popup_max_scroll(0, 2.0, &recent, win_w as f32, win_h as f32) > 0.0,
+        "高 DPI 满最近文件时必须可滚动"
+    );
+
+    // 无选中时 ↑ 选末项（退出），应自动滚到底部。
+    a.route_key(Key::Up);
+    let (_, last) = a.ui_state.chrome.hover_item.expect("应选中末项");
+    let scroll = a.ui_state.chrome.popup_scroll;
+    assert!(scroll > 0.0, "选末项后应滚动");
+    let p = chrome::popup_layout_bounded(0, 2.0, &recent, win_w as f32, win_h as f32, scroll);
+    let rect = p
+        .items
+        .iter()
+        .find(|(i, _, _, _, _)| *i == last)
+        .copied()
+        .expect("末项矩形应存在");
+    assert!(
+        rect.2 >= p.y && rect.2 + rect.4 <= p.y + p.h + 0.5,
+        "键盘选中项必须落在卡片内"
+    );
+    assert!(p.y + p.h <= win_h as f32 + 0.5, "菜单卡片不得越出窗口");
+}
+
+/// #13：菜单打开时滚轮只滚菜单，不滚正文；两端均钳位。
+#[test]
+fn menu_wheel_scrolls_popup_not_document() {
+    let store = MemStore::default();
+    let text = "line\n".repeat(200);
+    let mut a = app(&text, None, false, &store);
+    a.input_state.scale = 2.0;
+    a.persist_state.recent = (0..10)
+        .map(|i| PathBuf::from(format!("C:/tmp/d{i}.md")))
+        .collect();
+    a.ui_state.chrome.open = Some(0);
+    a.ui_state.chrome.popup_scroll = 0.0;
+    let (win_w, win_h) = a.win_size();
+    let recent = a.recent_labels();
+    let max = chrome::popup_max_scroll(0, 2.0, &recent, win_w as f32, win_h as f32);
+    assert!(max > 0.0);
+    let doc_before = a.window_state.scroll_y;
+
+    a.on_wheel(-1.0);
+    assert!(a.ui_state.chrome.popup_scroll > 0.0, "滚轮应滚动菜单");
+    assert_eq!(a.window_state.scroll_y, doc_before, "不得滚动正文");
+
+    for _ in 0..50 {
+        a.on_wheel(-5.0);
+    }
+    assert!(
+        (a.ui_state.chrome.popup_scroll - max).abs() < 0.01,
+        "向下滚动钳位在 max_scroll"
+    );
+    for _ in 0..50 {
+        a.on_wheel(5.0);
+    }
+    assert_eq!(a.ui_state.chrome.popup_scroll, 0.0, "向上滚动钳位在 0");
+    assert_eq!(a.window_state.scroll_y, doc_before);
+}
+
 #[test]
 fn menu_keyboard_enter_runs_selected_item_and_closes() {
     let store = MemStore::default();

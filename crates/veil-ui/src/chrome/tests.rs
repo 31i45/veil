@@ -245,6 +245,195 @@ fn file_menu_injects_recent_before_quit() {
     assert_eq!(menu_rows(0, &[]).len(), static_len);
 }
 
+fn ten_recent_labels() -> Vec<String> {
+    (0..10).map(|i| format!("文档{i}.md · C:/tmp")).collect()
+}
+
+/// #13 回归：高 DPI/矮窗口下菜单卡片不得越过窗口底边；内容高于卡片时可滚动，
+/// 滚动到任意位置都能命中对应项，顶部与底部项最终均可到达。
+#[test]
+fn popup_scrolls_all_items_inside_window_at_high_dpi() {
+    let recent = ten_recent_labels();
+    let (scale, win_w, win_h) = (2.0, 1040.0, 720.0);
+    let p0 = popup_layout_bounded(0, scale, &recent, win_w, win_h, 0.0);
+    assert!(p0.y >= 0.0, "菜单不得从窗口上方开始: y={}", p0.y);
+    assert!(
+        p0.y + p0.h <= win_h + 0.5,
+        "菜单卡片越界: bottom={:.1} > {win_h}",
+        p0.y + p0.h
+    );
+    assert!(p0.x + p0.w <= win_w + 0.5, "菜单右侧越界");
+    assert!(p0.max_scroll > 0.5, "满 10 条最近文件时必须可滚动");
+    assert_eq!(
+        p0.items.len(),
+        menu_rows(0, &recent)
+            .iter()
+            .filter(|(_, _, a)| !matches!(a, MenuAction::Separator))
+            .count(),
+        "滚动不能丢项"
+    );
+
+    // 卡片在所有滚动位置都不越过窗口。
+    for scroll in [0.0, p0.max_scroll / 2.0, p0.max_scroll] {
+        let p = popup_layout_bounded(0, scale, &recent, win_w, win_h, scroll);
+        assert!(p.y + p.h <= win_h + 0.5);
+        assert!(p.scroll >= 0.0 && p.scroll <= p.max_scroll + 0.01);
+    }
+
+    // 滚到底：最后一项（退出）可见且可命中。
+    let pb = popup_layout_bounded(0, scale, &recent, win_w, win_h, p0.max_scroll);
+    let quit = pb
+        .items
+        .iter()
+        .find(|(i, _, _, _, _)| action_at(0, *i, &recent) == Some(MenuAction::Quit))
+        .copied()
+        .expect("退出项必须存在");
+    assert!(quit.2 >= pb.y && quit.2 + quit.4 <= pb.y + pb.h + 0.5);
+    assert_eq!(
+        hit_popup_item_bounded(
+            quit.1 + quit.3 / 2.0,
+            quit.2 + quit.4 / 2.0,
+            0,
+            scale,
+            &recent,
+            win_w,
+            win_h,
+            p0.max_scroll
+        ),
+        Some(quit.0)
+    );
+
+    // 顶部项在 scroll=0 可命中；滚到底后离开卡片、不可命中。
+    let new = p0
+        .items
+        .iter()
+        .find(|(i, _, _, _, _)| action_at(0, *i, &recent) == Some(MenuAction::New))
+        .copied()
+        .unwrap();
+    assert_eq!(
+        hit_popup_item_bounded(
+            new.1 + new.3 / 2.0,
+            new.2 + new.4 / 2.0,
+            0,
+            scale,
+            &recent,
+            win_w,
+            win_h,
+            0.0
+        ),
+        Some(new.0)
+    );
+    let new_scrolled = pb
+        .items
+        .iter()
+        .find(|(i, _, _, _, _)| action_at(0, *i, &recent) == Some(MenuAction::New))
+        .copied()
+        .unwrap();
+    assert!(
+        new_scrolled.2 + new_scrolled.4 <= pb.y + 0.5,
+        "顶部项应滚出卡片: bottom={:.1}, card_top={:.1}",
+        new_scrolled.2 + new_scrolled.4,
+        pb.y
+    );
+    assert_eq!(
+        hit_popup_item_bounded(
+            new_scrolled.1 + new_scrolled.3 / 2.0,
+            new_scrolled.2 + new_scrolled.4 / 2.0,
+            0,
+            scale,
+            &recent,
+            win_w,
+            win_h,
+            p0.max_scroll
+        ),
+        None,
+        "滚出卡片的项不得被命中"
+    );
+
+    assert!(popup_contains_bounded(
+        p0.x + 1.0,
+        p0.y + p0.h - 1.0,
+        0,
+        scale,
+        &recent,
+        win_w,
+        win_h,
+        0.0
+    ));
+    assert!(!popup_contains_bounded(
+        p0.x + 1.0,
+        p0.y + p0.h + 1.0,
+        0,
+        scale,
+        &recent,
+        win_w,
+        win_h,
+        0.0
+    ));
+}
+
+/// 无最近文件的静态长菜单（编辑菜单）在最小窗口高度下同样可滚动到底。
+#[test]
+fn tall_static_menu_scrolls_to_last_item() {
+    let (scale, win_w, win_h) = (1.0, 520.0, 360.0);
+    let p0 = popup_layout_bounded(1, scale, &[], win_w, win_h, 0.0);
+    assert!(p0.max_scroll > 0.5, "编辑菜单在 360px 高窗口必须可滚动");
+    assert!(p0.y + p0.h <= win_h + 0.5);
+    let pb = popup_layout_bounded(1, scale, &[], win_w, win_h, p0.max_scroll);
+    let last = pb
+        .items
+        .iter()
+        .find(|(i, _, _, _, _)| action_at(1, *i, &[]) == Some(MenuAction::InsertImage))
+        .copied()
+        .expect("末项应存在");
+    assert!(last.2 >= pb.y && last.2 + last.4 <= pb.y + pb.h + 0.5);
+    assert_eq!(
+        hit_popup_item_bounded(
+            last.1 + last.3 / 2.0,
+            last.2 + last.4 / 2.0,
+            1,
+            scale,
+            &[],
+            win_w,
+            win_h,
+            p0.max_scroll
+        ),
+        Some(last.0)
+    );
+}
+
+/// 自然高度放得下但贴菜单栏下缘会越界：整体上移，不折叠任何项。
+#[test]
+fn popup_shifts_up_without_folding_when_it_fits() {
+    let recent = ten_recent_labels();
+    let p = popup_layout_bounded(0, 1.0, &recent, 1000.0, 650.0, 0.0);
+    assert!(p.y < MENU_H, "应上移: y={}", p.y);
+    assert!(p.y + p.h <= 650.0 + 0.5);
+    let shown_recent = p
+        .items
+        .iter()
+        .filter(|(i, _, _, _, _)| {
+            matches!(action_at(0, *i, &recent), Some(MenuAction::OpenRecent(_)))
+        })
+        .count();
+    assert_eq!(shown_recent, recent.len(), "放得下时不得折叠");
+}
+
+#[test]
+fn popup_unbounded_layout_keeps_all_recent_items() {
+    let recent = ten_recent_labels();
+    let p = popup_layout(0, 1.0, &recent, 1000.0);
+    assert_eq!(p.y, MENU_H);
+    let shown_recent = p
+        .items
+        .iter()
+        .filter(|(i, _, _, _, _)| {
+            matches!(action_at(0, *i, &recent), Some(MenuAction::OpenRecent(_)))
+        })
+        .count();
+    assert_eq!(shown_recent, recent.len());
+}
+
 #[test]
 fn popup_width_capped_for_long_recent_label() {
     // 模拟超长最近文件标签：菜单宽度不应超过 420px（1.0×）
@@ -1050,13 +1239,13 @@ fn paint_caches_status_fit_across_frames() {
 #[test]
 fn paint_draws_menu_status_and_popup() {
     let mut engine = LayoutEngine::new();
-    let mut frame = Frame::new(300, 260, [255, 255, 255, 255]);
+    let mut frame = Frame::new(300, 400, [255, 255, 255, 255]);
     let theme = Theme::light();
     let mut chrome = Chrome {
         open: Some(0),
         ..Default::default()
     };
-    let v = viewport(300, 260, 1.0);
+    let v = viewport(300, 400, 1.0);
     chrome.paint(
         &mut frame,
         &mut engine,
@@ -1076,13 +1265,13 @@ fn paint_draws_menu_status_and_popup() {
         MenuFlags::default(),
     );
     assert_eq!(frame.get(0, 0), palette::surface_card(&theme), "菜单栏底色");
-    let status_y = 260 - STATUS_H as i32;
+    let status_y = 400 - STATUS_H as i32;
     assert_eq!(
         frame.get(299, (status_y + 5) as u32),
         palette::surface_card(&theme),
         "状态栏底色（采样点避开弹层投影）"
     );
-    let p = popup_layout(0, 1.0, &[], 1000.0);
+    let p = popup_layout_bounded(0, 1.0, &[], 300.0, 400.0, 0.0);
     assert_eq!(
         frame.get((p.x + p.w / 2.0) as u32, (p.y + p.h / 2.0) as u32),
         palette::surface_popup(&theme),
@@ -1197,12 +1386,12 @@ fn toggle_rows_report_and_paint_checked_state() {
 
     // 像素级：视图菜单「专注模式/打字机模式」行开启后多出右侧「当前」像素
     let theme = Theme::light();
-    let v = viewport(300, 400, 1.0);
-    let p = popup_layout(2, 1.0, &[], 1000.0);
+    let v = viewport(300, 560, 1.0);
+    let p = popup_layout_bounded(2, 1.0, &[], 300.0, 560.0, 0.0);
     let shot = |row: usize, flags: MenuFlags| {
         let (_, ix, iy, iw, ih) = p.items[row];
         let mut engine = LayoutEngine::new();
-        let mut frame = Frame::new(300, 400, [255, 255, 255, 255]);
+        let mut frame = Frame::new(300, 560, [255, 255, 255, 255]);
         let mut chrome = Chrome {
             open: Some(2),
             ..Default::default()

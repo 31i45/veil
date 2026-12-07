@@ -99,6 +99,25 @@ impl App {
         if self.ui_state.ctx.open {
             return;
         }
+        // 主菜单打开：滚轮只滚菜单（高 DPI/矮窗口下可滚动），不滚背后的正文。
+        if let Some(open) = self.ui_state.chrome.open {
+            let recent = self.recent_labels();
+            let (win_w, win_h) = self.win_size();
+            let max = chrome::popup_max_scroll(
+                open,
+                self.input_state.scale,
+                &recent,
+                win_w as f32,
+                win_h as f32,
+            );
+            if max > 0.0 {
+                let step = d * crate::theme::surface::row_height(self.input_state.scale) * 3.0;
+                self.ui_state.chrome.popup_scroll =
+                    (self.ui_state.chrome.popup_scroll - step).clamp(0.0, max);
+            }
+            self.request_redraw();
+            return;
+        }
         if self.ui_state.quick.open {
             let n = self.ui_state.quick.filtered.len();
             let max = n.saturating_sub(quick_open::MAX_VISIBLE);

@@ -167,7 +167,7 @@
 | B-07 | 全量排版并行批处理架构（Q-D5-01 后续，架构级） | B-01；`stage1-evaluation-2026-12-07.md` §11；2026-12-08 实测 5005 块：layout 190.65 ms（代码冷解析 109.45 + 非代码 76.80），零高亮硬下限约 145 ms | **仅登记，暂不实施**。**目的**：若未来必须让“全量顺序排版”进入 100 ms，用多线程并行 shaping 压缩 190.65 ms，服务后台索引/导出等批处理路径。**原因**：单线程顺序路径已到 cosmic-text 塑形硬下限，微优化无法达标；可行前提是新增批量 API，并为每个 worker 提供独立的 `FontSystem`/`SwashCache`/高亮上下文（或做线程安全共享），同时处理字体库常驻内存、缓存一致性、块顺序回填与结果确定性。产品首帧只排可视区、不依赖该路径，收益不落到当前用户路径，故不阻塞 Phase 1。**验收建议**：批处理结果与顺序路径逐块一致（高度/命中/样式），5005 块 layout p50 <100 ms，且峰值内存增量有明确上限 |
 | B-08 | 视觉契约清偿（A1–A4/B1）后的真机 150% 视觉走查：滚动条悬停/拖动、设置输入框、复制按钮、错误对话框、菜单/搜索/提示 | `repair-visual-contract-debts` Task 4.2b；属 B-04 的 DPI 人工项子集 | **NOT RUN（2026-12-08）**：执行环境不适合接管桌面与切换系统显示缩放。替代证据：`error_badge_is_monochrome_line_art`（1.0/1.5/2.0）、`scroll_thumb_states_meet_targets`、`border_strong_splits_from_decorative_border`、`overlays_do_not_shift_body_pixels`、`outline_dock_keeps_blocks_and_scroll`，release 构建成功。待人工补证，不阻塞 |
 | B-09 | 高对比主题滚动条可操作态对比度 4.99:1，低于其闲置合成态 6.08:1 | 阶段 3 评估；`scroll_thumb_states_meet_targets` | **仅登记，暂不改**：数值门禁 ≥3:1 达标；HC 下「激活更醒目」弱于浅/深色，属观感微调。可选方向：HC 单独提高可操作态亮度（需先修订 §2 的 L*48–56 登记区间与其 3:1 门禁的关系），或接受现状 |
-| B-10 | `paint_clear_stub` 占位 alpha 48 不在 §5 alpha 阶梯 | 阶段 2 评估；`view/settings/paint.rs::paint_clear_stub` | **仅登记**：视觉契约 §5 规则 1 的既有欠账（48 ≈ 18.8%，最近档 20% = 51）；归位会轻微改变占位可见度，需单独确认，不并入本次清偿 |
+| B-10 | `paint_clear_stub` 占位 alpha 48 不在 §5 alpha 阶梯 | 阶段 2 评估；`view/settings/paint.rs::paint_clear_stub` | **已关闭（2026-12-08）**：裸值 48 改为 `tokens::alpha::AlphaStep::P20.byte()`（51，20% 档），视觉差异不可见；§5 规则 1 在该调用点成立。回归：`cargo test -p veil-ui` 1526 passed、`cargo fmt --check` OK |
 
 ## 使用建议
 

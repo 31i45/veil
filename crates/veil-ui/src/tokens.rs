@@ -8,7 +8,7 @@
 /// 字节值 = `round(percent × 255 / 100)`。散落的 80/110/120/170/180/210 一律就近
 /// 收敛到本阶梯（`sel` / `mark_bg` / 遮罩 / 焦点底），不得再写裸数字。
 /// 阴影层（`surface::SHADOW_LAYERS`）是叠层累积值，不属本阶梯。
-#[allow(dead_code)] // 阶梯需完整暴露：当前消费 SELECT/SCRIM/MARK/OPAQUE，其余档位留给后续半透明色
+#[allow(dead_code)] // 阶梯需完整暴露：当前消费 SELECT/SCRIM/MARK/OPAQUE 与 P20（设置占位块），其余档位留给后续半透明色
 pub(crate) mod alpha {
     /// 阶梯档位（百分比 → alpha 字节）。
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

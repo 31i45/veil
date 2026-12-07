@@ -228,11 +228,30 @@ struct BlockMemo {
     lang: &'static str,
     lines: Vec<LineMemo>,
     tick: u64,
+    /// 整块文本长度 + FNV-1a 指纹：整块命中时直接复用 `flat`，
+    /// 跳过逐行 ParseState 深拷贝（大文档全量重排时的主要开销）。
+    text_len: usize,
+    text_hash: u64,
+    /// 该块合并后的 token 段（块相对字节区间）。
+    flat: Vec<(usize, usize, TokenKind)>,
 }
 
-/// 缓存上限：可见文档通常只有少量代码块；超限按最久未用回收，保证内存有界。
-const MAX_BLOCKS: usize = 64;
-const MAX_LINES: usize = 2048;
+/// 缓存上限：按「块数 + 总行数」双上限回收，保证内存有界。
+/// 块数是常见文档里代码块数量的上界（64 会让百余个代码块的文档整轮重解析），
+/// 总行数才是真正的内存约束——空行也占一行，故块数上调不会突破行数界。
+const MAX_BLOCKS: usize = 1024;
+const MAX_LINES: usize = 8192;
+
+/// FNV-1a 64 位指纹：整块命中判定用，仅需长度与指纹一致即可复用 spans
+/// （再叠加区间合法性检查，碰撞最坏退化为重解析，不会产出越界区间）。
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100_0000_01b3);
+    }
+    h
+}
 
 /// 长代码块阈值：超限块首次渲染跳过高亮，后台 parse 后回填颜色。
 pub const LONG_CODE_THRESHOLD_LINES: usize = 200;
@@ -284,7 +303,22 @@ impl Highlighter {
         let Some(syntax) = ss.find_syntax_by_name(name) else {
             return Vec::new();
         };
-        self.tick += 1;
+        self.tick = self.tick.wrapping_add(1);
+        let tick = self.tick;
+        // 整块命中：文本未变且语言一致时直接返回上次的合并结果。
+        // 逐行路径每次命中都要克隆行首/行尾 ParseState 并重建行文本，
+        // 在数百代码块的文档里是纯浪费；指纹仅用于判定，越界段一律回落重解析。
+        let text_hash = fnv1a(text.as_bytes());
+        if let Some(m) = self.blocks.get_mut(&key) {
+            if m.lang == name
+                && m.text_len == text.len()
+                && m.text_hash == text_hash
+                && m.flat.iter().all(|s| s.0 <= s.1 && s.1 <= text.len())
+            {
+                m.tick = tick;
+                return m.flat.clone();
+            }
+        }
         let old_lines = self
             .blocks
             .remove(&key)
@@ -355,7 +389,10 @@ impl Highlighter {
             BlockMemo {
                 lang: name,
                 lines: next,
-                tick: self.tick,
+                tick,
+                text_len: text.len(),
+                text_hash,
+                flat: out.clone(),
             },
         );
         self.prune();
@@ -464,6 +501,40 @@ mod tests {
                 "end={end} 非字符边界（text={text:?}）"
             );
         }
+    }
+
+    #[test]
+    fn memo_hit_returns_same_spans_and_reparses_when_text_changes() {
+        let mut h = Highlighter::default();
+        let a = "fn a() {}\n";
+        let b = "let b = 1;\n";
+        let s1 = h.highlight(42, "rust", a);
+        let s2 = h.highlight(42, "rust", a);
+        assert_eq!(s1, s2, "同文本重复高亮必须给出相同 spans");
+        assert_eq!(color_at(&s2, 0), Some(TokenKind::Keyword)); // fn
+        let s3 = h.highlight(42, "rust", b);
+        assert_eq!(color_at(&s3, 0), Some(TokenKind::Keyword)); // let
+        assert_eq!(color_at(&s3, 8), Some(TokenKind::Number)); // 1
+
+        // 切回旧文本必须重新给出旧结果，不能因指纹缓存命中新文本的 spans。
+        let s4 = h.highlight(42, "rust", a);
+        assert_eq!(s4, s1);
+    }
+
+    #[test]
+    fn code_blocks_beyond_sixty_four_keep_their_parse_memo() {
+        // 旧上限 64 会让「代码块数 > 64」的文档整轮重解析（每次全量重排约 160 µs/块）。
+        // 80 个不同 key 必须全部驻留；超出总行数上限时仍由 prune 回收。
+        let mut h = Highlighter::default();
+        for i in 0..80usize {
+            let text = format!("fn f{i}() -> u32 {{ {i} }}\n");
+            let sp = h.highlight(i, "rust", &text);
+            assert_eq!(color_at(&sp, 0), Some(TokenKind::Keyword));
+        }
+        assert_eq!(h.blocks.len(), 80, "80 个代码块块级记忆不应被逐出");
+        let again = h.highlight(0, "rust", "fn f0() -> u32 { 0 }\n");
+        assert_eq!(color_at(&again, 0), Some(TokenKind::Keyword));
+        assert_eq!(color_at(&again, 3), Some(TokenKind::Function));
     }
 
     #[test]

@@ -439,6 +439,26 @@ impl LayoutEngine {
         )
     }
 
+    /// 围栏代码块交给高亮器的区间（块相对字节）：首行开围栏与末行闭围栏会被
+    /// `fenced_subs` 消隐，送进 syntect 只会白解析两行——短代码块的解析量有 2/3
+    /// 花在不可见围栏行上。未闭合围栏时末行属于源码，保留。
+    fn code_inner_range(body: &str) -> std::ops::Range<usize> {
+        let first_line_end = body.find('\n').unwrap_or(body.len());
+        let Some(ch) = fence_open_char(&body[..first_line_end]) else {
+            return 0..body.len(); // 防御：首行不是围栏，保持整块高亮
+        };
+        let start = first_line_end + (first_line_end < body.len()) as usize;
+        let without_tail = body.trim_end_matches('\n');
+        let mut end = body.len();
+        if without_tail.len() > start {
+            let last_start = without_tail.rfind('\n').map_or(0, |i| i + 1);
+            if last_start >= start && is_fence_close(&without_tail[last_start..], ch) {
+                end = last_start;
+            }
+        }
+        start.min(end)..end
+    }
+
     #[allow(clippy::too_many_arguments)] // 内部布局函数参数天然多
     fn layout_block_full(
         &mut self,
@@ -680,6 +700,9 @@ impl LayoutEngine {
                     >= crate::view::highlight::LONG_CODE_THRESHOLD_LINES
                     || body.len() >= crate::view::highlight::LONG_CODE_THRESHOLD_BYTES;
                 let cache_hit = self.highlighter.has(block.start);
+                // 只把围栏之间的源码送去高亮（见 code_inner_range）；
+                // spans 仍是块相对坐标，前端按 inner.start 平移。
+                let inner = Self::code_inner_range(body);
                 if is_long && !cache_hit {
                     // 投递后台 parse 任务；epoch 仅用于本地去重（pending_background_ticks），回填不校验结果 epoch。
                     if let Some(tx) = &self.bg_tx {
@@ -695,7 +718,7 @@ impl LayoutEngine {
                             let _ = tx.send(crate::view::highlight_bg::BgTask {
                                 key: block.start,
                                 lang: lang.to_string(),
-                                body: body.to_string(),
+                                body: body[inner.clone()].to_string(),
                             });
                             self.pending_background_ticks
                                 .insert(block.start, current_epoch);
@@ -704,7 +727,15 @@ impl LayoutEngine {
                     // 返回空 spans → to_styles 产出覆盖整个 body 的全默认色段。
                     to_styles(&[], body.len(), &self.syntax, Style::default())
                 } else {
-                    let tk = self.highlighter.highlight(block.start, lang, body);
+                    let mut tk =
+                        self.highlighter
+                            .highlight(block.start, lang, &body[inner.clone()]);
+                    if inner.start > 0 {
+                        for s in &mut tk {
+                            s.0 += inner.start;
+                            s.1 += inner.start;
+                        }
+                    }
                     to_styles(&tk, body.len(), &self.syntax, Style::default())
                 }
             }
@@ -1391,4 +1422,36 @@ fn read_u32(data: &[u8], offset: usize) -> Option<u32> {
         *data.get(offset + 2)?,
         *data.get(offset + 3)?,
     ]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LayoutEngine;
+
+    fn inner(body: &str) -> &str {
+        &body[LayoutEngine::code_inner_range(body)]
+    }
+
+    #[test]
+    fn code_inner_range_skips_open_and_close_fence_lines() {
+        assert_eq!(inner("```rust\nfn f() {}\n```\n"), "fn f() {}\n");
+        assert_eq!(inner("```rust\nfn f() {}\n```"), "fn f() {}\n");
+        // 波浪号围栏与内含反引号的行都按源码保留。
+        assert_eq!(inner("~~~\n```\n~~~\n"), "```\n");
+    }
+
+    #[test]
+    fn code_inner_range_keeps_unclosed_last_line() {
+        assert_eq!(inner("```rust\nfn f() {}\n"), "fn f() {}\n");
+        assert_eq!(inner("```rust\nfn f() {}"), "fn f() {}");
+    }
+
+    #[test]
+    fn code_inner_range_degenerates_safely() {
+        assert_eq!(inner("```rust"), "");
+        assert_eq!(inner("```rust\n```\n"), "");
+        assert_eq!(inner(""), "");
+        // 首行不是围栏时保持整块（防御路径）。
+        assert_eq!(inner("let x = 1;\n```\n"), "let x = 1;\n```\n");
+    }
 }

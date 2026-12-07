@@ -100,12 +100,14 @@ fn pick_caret(session: &Session) -> usize {
 }
 
 /// 冷启动：Session::open + LayoutEngine::new + 全部块各排版一次。重复 5 次。
-/// 返回 (总中位, 总最大, Session::open 中位, 引擎创建中位, 纯排版中位)。
-fn measure_cold_start(text: &str) -> (f64, f64, f64, f64, f64) {
+/// 随后用同一引擎再排一遍（高亮/行解析缓存已热），单独记录 `layout_warm_ms`。
+/// 返回 (总中位, 总最大, Session::open 中位, 引擎创建中位, 纯排版中位, 热重排中位)。
+fn measure_cold_start(text: &str) -> (f64, f64, f64, f64, f64, f64) {
     let mut runs = Vec::with_capacity(5);
     let mut opens = Vec::with_capacity(5);
     let mut engines = Vec::with_capacity(5);
     let mut layouts = Vec::with_capacity(5);
+    let mut warms = Vec::with_capacity(5);
     for _ in 0..5 {
         let t = Instant::now();
         let session = Session::open(text);
@@ -134,9 +136,29 @@ fn measure_cold_start(text: &str) -> (f64, f64, f64, f64, f64) {
         }
         let layout_ms = t.elapsed().as_secs_f64() * 1000.0;
 
+        // 热重排：同一引擎第二次全量排版，模拟主题/缩放/改字体后的整篇重排。
+        let t = Instant::now();
+        for (id, kind, range) in &blocks {
+            let body = session.text_slice(*range).unwrap_or_default();
+            let inlines = session.block_inlines(*id).unwrap_or_default();
+            let l = eng.layout_block(
+                kind.clone(),
+                &body,
+                *range,
+                &inlines,
+                1200.0,
+                usize::MAX,
+                &[],
+                false,
+            );
+            black_box(l.height);
+        }
+        let warm_ms = t.elapsed().as_secs_f64() * 1000.0;
+
         opens.push(open);
         engines.push(engine_ms);
         layouts.push(layout_ms);
+        warms.push(warm_ms);
         runs.push(open + engine_ms + layout_ms);
     }
     runs.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -146,6 +168,7 @@ fn measure_cold_start(text: &str) -> (f64, f64, f64, f64, f64) {
         pctl(&mut opens, 50.0),
         pctl(&mut engines, 50.0),
         pctl(&mut layouts, 50.0),
+        pctl(&mut warms, 50.0),
     )
 }
 
@@ -274,7 +297,7 @@ fn main() {
     let block_count = Session::open(&doc).blocks().len();
     let caret = pick_caret(&Session::open(&doc));
 
-    let (cold_med, cold_max, open_ms, engine_ms, layout_ms) = measure_cold_start(&doc);
+    let (cold_med, cold_max, open_ms, engine_ms, layout_ms, warm_ms) = measure_cold_start(&doc);
     let (key_p50, key_p95) = measure_keystrokes(&doc, caret);
     let ((scan_p50, scan_p95), (alloc_count, alloc_bytes)) = measure_full_scan(&doc, caret);
     let (dirty_p50, dirty_p95) = measure_dirty_layout(&doc, caret);
@@ -285,6 +308,7 @@ fn main() {
     println!("cold_open_ms={open_ms:.2}");
     println!("cold_engine_ms={engine_ms:.2}");
     println!("cold_layout_ms={layout_ms:.2}");
+    println!("layout_warm_ms={warm_ms:.2}");
     println!("keystroke_core_us={key_p50:.2}/{key_p95:.2}");
     println!("full_scan_cost_us={scan_p50:.2}/{scan_p95:.2}");
     println!("layout_dirty_us={dirty_p50:.2}/{dirty_p95:.2}");

@@ -124,6 +124,6 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 - **实际行为**：2026-12-08 复跑首帧 89.0 ms（5 次：75.9 / 115.4 / 89.0 / 92.7 / 86.0）；全量 234.48 ms（p50）/ 282.12 ms（max），`cold_layout=190.65 ms`、`layout_warm=102.55 ms`，均 PASS
 - **三产品对照**：不适用（内部性能门禁，不是跨产品行为差异）
 - **归因**（证据见 `stage1-evaluation-2026-12-07.md` §11）：715 个代码块占冷排版 64%；两个可修根因已修——高亮缓存上限 64 块导致整轮重解析（热重排 191→103 ms），围栏行被送进 syntect（冷排版 236→185 ms）。剩余为每块 shaping 固定成本（段落 40 µs、列表 13 µs、标题 17 µs 等）＋ `Session::open` 36 ms＋引擎 8 ms；即使代码块零成本也需 ~145 ms。
-- **处置决定**：产品实际只排可视区（`paint/text.rs` 的 `ensure_layout_visible`），顺序全量排版不是用户路径；`<100 ms` 保留给端到端首帧，全量改为后台/导出 `<300 ms` 回归护栏。达到全量 <100 ms 需并行批处理架构，收益不落到当前产品路径，暂不立项；不采用 Basic 塑形、估算块高或延迟高亮等降质方案。
+- **处置决定**：产品实际只排可视区（`paint/text.rs` 的 `ensure_layout_visible`），顺序全量排版不是用户路径；`<100 ms` 保留给端到端首帧，全量改为后台/导出 `<300 ms` 回归护栏。达到全量 <100 ms 需并行批处理架构，收益不落到当前产品路径，已登记为未来架构项 B-07（目的、前提与验收见 `audit-checklist.md`），暂不实施；不采用 Basic 塑形、估算块高或延迟高亮等降质方案。
 - **回归用例**：`tools/verify/perf_gate.ps1` + `bench/run_bench.ps1`；`view::highlight::tests`、`view::layout::layout_engine::tests` 新增 5 个单测
 - **备注**：exe 相对脚本固定基线 +104,960 B，但本批次未改产品代码/依赖，不作为本问题归因。

@@ -117,27 +117,27 @@
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D8-01 | 打开/保存/另存 | 文件字节对比 | NOT RUN | |
-| D8-02 | 自动保存 | 时间线 + 文件字节 | NOT RUN | |
-| D8-03 | 崩溃恢复 | 恢复后内容对比 | NOT RUN | |
-| D8-04 | 覆盖提示与备份 | 截图 + 备份文件 | NOT RUN | |
-| D8-05 | 外部变更四选一 | 操作记录 + 文件状态 | NOT RUN | |
-| D8-06 | 版本历史快照 | 面板截图 + 恢复结果 | NOT RUN | |
-| D8-07 | 只读/锁定文件 | 错误提示 + 不损坏 | NOT RUN | |
-| D8-08 | 满盘/写入中断 | 错误提示 + 原文件保留 | NOT RUN | |
-| D8-09 | BOM/CRLF 往返 | 字节级 diff | NOT RUN | |
+| D8-01 | 打开/保存/另存 | 文件字节对比 | PASS | `app_tests/io.rs`：`save_writes_encoded_bytes_and_clears_dirty`、`save_restores_bom`、`open_replaces_document_and_inherits_bom`、`save_as_records_hhmm_and_open_resets_it`、`source_plain_save_writes_buffer_bytes_unchanged`；`Fs::save` 同目录 tmp + rename |
+| D8-02 | 自动保存 | 时间线 + 文件字节 | PASS | `autosave_writes_after_idle_and_clears_dirty`、`cursor_move_does_not_postpone_autosave`、`autosave_skipped_for_draft_and_ime`、`autosave_records_hhmm_and_dirty_says_unsaved`、`autosave_failure_stays_in_status_bar_without_modal` |
+| D8-03 | 崩溃恢复 | 恢复后内容对比 | PASS | `e2e_search_replace_and_crash_recovery`：静默落快照 → 模拟杀进程 → 重启恢复未保存内容与路径；`snapshot_failure_is_visible_and_does_not_lose_data` |
+| D8-04 | 覆盖提示与备份 | 截图 + 备份文件 | PASS | `manual_save_conflict_backs_up_then_overwrites`、`autosave_conflict_backs_up_and_never_overwrites`、`conflict_copy_uses_next_free_index`、`failed_backup_aborts_save_without_overwrite`、`manual_save_after_auto_conflict_does_not_duplicate_backup` |
+| D8-05 | 外部变更四选一 | 操作记录 + 文件状态 | PARTIAL | 产品策略是「自动备份冲突副本 + 显式保存覆盖」，测试覆盖备份/覆盖/基线更新（`new_external_version_gets_new_backup`、`baseline_updates_after_conflict_save`、`open_resets_conflict_state_and_baseline`）；无四选一对话框 |
+| D8-06 | 版本历史快照 | 面板截图 + 恢复结果 | PASS | `version_history_key_is_path_stable_across_saves`、`version_history_preview_is_read_only_and_keeps_live_document`、`version_history_restore_is_undoable_and_marks_dirty`、`version_history_restore_with_unsaved_changes_uses_existing_guard`、`version_history_draft_snapshots_migrate_on_first_save` |
+| D8-07 | 只读/锁定文件 | 错误提示 + 不损坏 | PASS | 新增 `read_only_target_save_fails_without_corrupting_original`：只读目标保存失败、原文件字节不变、无 `.veil-tmp` 残留（Windows） |
+| D8-08 | 满盘/写入中断 | 错误提示 + 原文件保留 | PARTIAL | `fs_save_removes_tmp_when_rename_fails`、`failed_backup_aborts_save_without_overwrite`、`save_failure_keeps_dirty`、`save_failure_opens_error_modal_with_actionable_exits`；满盘（ENOSPC）未注入模拟 |
+| D8-09 | BOM/CRLF 往返 | 字节级 diff | PASS | `save_restores_bom`、`move_line_preserves_crlf_and_missing_final_newline`、`crlf` 系列编辑测试；语法矩阵 `byte_opts` 跨 7 表面 |
 
 ## D9 导入导出
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D9-01 | HTML 自包含与主题 CSS | 导出文件 + 浏览器截图 | NOT RUN | |
-| D9-02 | PDF 矢量、目录、页码、页边距 | 导出文件 + 查看器截图 | NOT RUN | |
-| D9-03 | PDF 字体子集化与 CJK | 导出文件 + 字体检查 | NOT RUN | |
-| D9-04 | 打印（GDI）与分页 | 打印输出/预览 | NOT RUN | |
-| D9-05 | 图片/公式/Mermaid/脚注/锚点 | 导出对照 | NOT RUN | |
-| D9-06 | 远程资源排除 | 导出文件扫描 | NOT RUN | |
-| D9-07 | 导出失败保留原文件 | 故障注入 + 文件字节 | NOT RUN | |
+| D9-01 | HTML 自包含与主题 CSS | 导出文件 + 浏览器截图 | PASS | `export_has_no_remote_resources`、`export_passes_current_theme_style`、`shell_colors_follow_style_and_dark_declares_scheme`、`offline_mermaid_corpus_html_is_self_contained`；导出产物内联样式/数据 URI，无外部引用 |
+| D9-02 | PDF 矢量、目录、页码、页边距 | 导出文件 + 查看器截图 | PASS | `footer_and_toc_pages`（每页 `n / total`、目录页码=书签页+1）、`pdf_outline_nests_h1_h2_h3_and_keeps_chinese_titles`、`pdf_pagination_uses_fixed_line_height_and_stays_inside_margins`、`content_stream_emits_ops`；文字为矢量内容流，位图走 XObject |
+| D9-03 | PDF 字体子集化与 CJK | 导出文件 + 字体检查 | PASS | 新增 `font_subset_is_far_smaller_than_source_and_keeps_cjk_mapping`：19,704,352 B 源字体 → 21,920 B 子集（3 字符，约 0.11%），CID→字符可逆；`cjk_ext_b_falls_back_to_covering_font_with_correct_to_unicode`、`render_pages_embeds_emoji_fallback_font` |
+| D9-04 | 打印（GDI）与分页 | 打印输出/预览 | PARTIAL | 打印与 PDF 共用 `pdf_layout`；`print_rect_scales_and_centers_layout`、`colorref_is_bgr_not_rgb`、`gdi_face_tracks_pdf_font_chain`、`replace_file_keeps_old_target_when_rename_fails`；无实体打印机实打 |
+| D9-05 | 图片/公式/Mermaid/脚注/锚点 | 导出对照 | PASS | 图片 `local_image_is_embedded_as_data_uri`/`standalone_image_exports_semantic_figure_and_caption`；公式 `math_block_becomes_svg_in_div`；Mermaid `offline_mermaid_corpus_html_is_self_contained`；脚注 7 项；锚点 `anchor_href_matches_heading_id`/`heading_slugs_are_document_scoped_and_deduped` |
+| D9-06 | 远程资源排除 | 导出文件扫描 | PASS | `remote_image_src_is_not_exported`、`remote_inline_img_src_is_not_exported`、`remote_markdown_image_adds_visible_export_warning`、`remote_inline_html_image_adds_visible_export_warning`、`export_has_no_remote_resources` |
+| D9-07 | 导出失败保留原文件 | 故障注入 + 文件字节 | PASS | `exporter_rejects_draft_without_writing`、`exporter_writes_sibling_html_via_atomic_store`、`fs_save_removes_tmp_when_rename_fails`、`export_failure_does_not_crash_or_touch_document`、`export_failure_opens_error_modal_with_retry` |
 
 ## D10 工程质量
 

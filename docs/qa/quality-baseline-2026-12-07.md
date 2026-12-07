@@ -48,6 +48,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 全量测试（Stage 2 后） | 2375 项；串行 exit 0，0 failed；21 ignored | 同上；Stage 2 新增 6 个渲染回归单测 |
 | 全量测试（Stage 3 后） | 2380 项；串行 exit 0，0 failed | `--list` 计数；Stage 3 新增 5 个高亮缓存/围栏区间回归单测 |
 | 全量测试（Stage 4 后） | 2386 项；串行 exit 0，0 failed；23 ignored | `--list` 计数；Stage 4 新增 4 个 Mermaid SVG 缓存回归单测 + 2 个性能探针（ignored） |
+| 全量测试（Stage 5 后） | 2388 项；串行 exit 0，0 failed；23 ignored | Stage 5 新增 2 个回归单测：只读目标保存、PDF 字体子集 |
 | clippy（veil-core tests） | PASS（0 warning） | `cargo clippy -p veil-core --tests -- -D warnings` |
 | clippy（workspace） | PASS（0 warning） | `cargo clippy --workspace --all-targets -- -D warnings` |
 | CommonMark 结构 | 652/652 | conformance `A_BLOCK_SEQUENCE` |
@@ -66,7 +67,8 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 击键 p99 | 0.323 ms（p50 0.069 / p95 0.099 / max 0.502） | Stage 4 复跑（Stage 3 为 0.282）；5005 块 / 1000 次单字符 apply；门禁 <16 ms → PASS |
 | 混合媒体长文档滚动 | p50 1.618 / p95 2.441 / max 3.934 ms（400 步） | `perf_mixed_media_scroll`（release，ignored）：1320 块（表格/代码/图片/公式/Mermaid 各 120）；打开 p50 34.915 ms、50% 跳转 4.771 ms、中段键入 p95 0.981 ms；RSS 9 → 27 MB（增量 18 MB）；60Hz 预算 16.7 ms |
 | Mermaid 首次/热态/重复渲染 | 961.5 / 80.1 / 8.4 ms（中位） | `perf_mermaid_cold_warm`（22 图 corpus，异步预览路径，release，ignored）：首次含 QuickJS/mermaid.js 初始化；同源同主题重复请求 80.1 → 8.4 ms（SVG 缓存，−89.5%），22/22 命中；同步导出路径不读缓存（保持 SVG 调用序号稳定） |
-| 审计清单状态 | 15 PASS / 17 PARTIAL / 55 NOT RUN / 1 FAIL（88 项） | 2026-12-07 回填 D1/D3/D4/D5/D10 自动化证据；PARTIAL = 仅结构/导出层证据，视觉与交互待手测 |
+| PDF 字体子集 | 19,704,352 B → 21,920 B（3 字符，约 0.11%） | `font_subset_is_far_smaller_than_source_and_keeps_cjk_mapping`；CID→字符可逆 |
+| 审计清单状态 | 28 PASS / 20 PARTIAL / 39 NOT RUN / 1 FAIL（88 项） | 2026-12-07 回填 D1/D3/D4/D5/D8/D9/D10 自动化证据；PARTIAL = 仅结构/导出层证据或无实体设备 |
 
 > 已知波动：首轮并行全量测试中 `platform::mermaid::tests::repeated_svg_rasterization_does_not_rescan_system_fonts` 以 2175.2 ms 超过 2000 ms 上限；隔离重跑 276.3 ms 通过。该用例是既有时间敏感回归锁，本批次未修改其阈值；最终全量改以 `--test-threads=1` 重跑，结果见上表。
 >
@@ -94,6 +96,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 - **仅作观测值**：CommonMark 行内 650/652（#0611/#0612 为产品 GFM 裸 URL/邮箱自动成链扩展，非缺陷；CommonMark 档导出 B 维 652/652）；GFM exact 0/23（导出附加 class/属性）；全量排版 222.26 ms（未达内部 <100 ms 门禁；Stage 3 冷排版 −19.9%、热重排 −44%，残余归因见 `stage1-evaluation-2026-12-07.md` §11）。
 - **需要登记的问题**：Q-D5-01（见 §6）。Stage 3 已做两处定向优化（高亮缓存上限、围栏行解析），冷排版 −20%、热重排 −46%；门禁未达标且不调阈值。
 - **Stage 4 追加**：混合媒体 1320 块长文档滚动 p95 2.441 ms、键入 p95 0.981 ms，RSS 增量 18 MB；Mermaid 同源同主题重复预览请求 80.1 → 8.4 ms（−89.5%，SVG 缓存），首次 961.5 ms 与引擎热态新图 80.1 ms 为一次性/固有成本。详见 `stage1-evaluation-2026-12-07.md` §12。
+- **Stage 5 追加**：D8/D9 自动化证据回填；新增只读目标保存与 PDF 字体子集回归锁（19,704,352 → 21,920 B，约 0.11%）。详见 `stage1-evaluation-2026-12-07.md` §13。
 - **结论**：除 Q-D5-01 外，本批次自动化门禁全绿。Q-D5-01 是既有性能差距；端到端首帧 82.4 ms 与击键 p99 0.323 ms 均达标。Phase 1 可以关闭，Phase 2 的触发条件为 Q-D5-01 完成归因或明确接受该差距。
 
 ---

@@ -418,6 +418,32 @@ mod tests {
         );
     }
 
+    /// D9-03 回归锁：嵌入的是子集而非整字体；少量字符的子集体积应远小于源字体，
+    /// 且 CID → 字符映射仍能还原原码点（ToUnicode 的前提）。
+    #[cfg(windows)]
+    #[test]
+    fn font_subset_is_far_smaller_than_source_and_keeps_cjk_mapping() {
+        let font_path = Path::new(find_cjk_font().unwrap());
+        let source_len = std::fs::metadata(font_path).expect("字体元数据").len() as usize;
+        let chars = ['中', '文', 'A'];
+        let font = FontResource::load_and_subset(font_path, chars, false).expect("字体子集");
+        assert!(
+            font.subset_bytes.len() * 4 < source_len,
+            "子集 {} B 应远小于源字体 {} B",
+            font.subset_bytes.len(),
+            source_len
+        );
+        for ch in chars {
+            let cid = font.char_to_cid.get(&ch).copied().expect("子集须含字符");
+            assert_eq!(font.cid_to_char[cid as usize], ch, "CID 必须可逆映射");
+        }
+        println!("PROBE name=pdf_font_subset metric=source_bytes value={source_len} unit=B");
+        println!(
+            "PROBE name=pdf_font_subset metric=subset_bytes value={} unit=B",
+            font.subset_bytes.len()
+        );
+    }
+
     /// DEF-T09-E1-003 残留：`𠮷`（U+20BB7，CJK 扩展 B）主字体缺字，
     /// 必须由真正覆盖该码点的系统字体承载：内容流用回退字体真实 CID，
     /// ToUnicode 输出原码点（而不是 `?` / 替换字符）。

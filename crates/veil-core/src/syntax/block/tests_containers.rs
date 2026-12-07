@@ -405,13 +405,12 @@ fn link_ref_def_multiline() {
 #[test]
 fn link_ref_def_invalid_cases_fall_back_to_paragraph() {
     for doc in [
-        "[foo]: /url \"title\" ok\n",  // title 后尾随垃圾（Example 190）
-        "[foo]: /url\n\"title\" ok\n", // 换行后引号开头但非纯 title 行（Example 193）
-        "[foo]: <bar>(baz)\n",         // title 与 dest 间无空白（Example 201）
-        "[foo]:\n",                    // 缺 dest
-        "[foo]: /url \"unclosed\n",    // title 未闭合
-        "[]: /url\n",                  // 空 label
-        "[foo]: /url(baz\n",           // 裸 dest 括号不平衡
+        "[foo]: /url \"title\" ok\n", // 同行 title 后尾随垃圾（Example 190）
+        "[foo]: <bar>(baz)\n",        // title 与 dest 间无空白（Example 201）
+        "[foo]:\n",                   // 缺 dest
+        "[foo]: /url \"unclosed\n",   // title 未闭合
+        "[]: /url\n",                 // 空 label
+        "[foo]: /url(baz\n",          // 裸 dest 括号不平衡
     ] {
         let b = Buffer::new(doc);
         assert!(
@@ -424,6 +423,15 @@ fn link_ref_def_invalid_cases_fall_back_to_paragraph() {
     assert_eq!(
         kinds(&Buffer::new("    [foo]: /url\n")),
         [(BlockKind::IndentedCode, 0, 1)]
+    );
+}
+
+#[test]
+fn link_ref_def_crossline_invalid_title_keeps_definition() {
+    // Example 210：换行后的 title 无效时，定义仍以 dest 结束，title 行成为段落。
+    assert_eq!(
+        kinds(&Buffer::new("[foo]: /url\n\"title\" ok\n")),
+        [(BlockKind::LinkRefDef, 0, 1), (BlockKind::Paragraph, 1, 2)]
     );
 }
 

@@ -41,12 +41,15 @@ use veil_core::Session;
 /// - Suite B 改为真实渲染器（`veil_core::html`，一致性档）后，一致性档不启用 GFM
 ///   裸链接成链，Examples 611/612 不再被导出侧扣分；B 精确/规范化基线由 627/628
 ///   上调到实测 630/631。
+/// - 2026-12-07 Stage 1：跨行行内 raw HTML 原样输出、图片 alt 保留节点间空白、
+///   跨行无效 title 回退为无 title 定义、列表项内链接定义按一致性档不输出；
+///   B 精确/规范化基线由 630/631 上调到实测 640/641。
 const BASELINE_A: usize = 652;
-const BASELINE_B_EXACT: usize = 630;
-const BASELINE_B_CANON: usize = 631;
+const BASELINE_B_EXACT: usize = 640;
+const BASELINE_B_CANON: usize = 641;
 const BASELINE_C: usize = 650;
 /// 条件基线（仅 A 通过时统计）。
-const BASELINE_B_EXACT_WHEN_A: usize = 630;
+const BASELINE_B_EXACT_WHEN_A: usize = 640;
 const BASELINE_C_WHEN_A: usize = 650;
 /// Suite D 基线（行内结构签名；与 C 同源参照）。
 const BASELINE_D: usize = 650;

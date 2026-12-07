@@ -150,6 +150,85 @@ pub(super) fn render_text_gap(
     escape_quotes: bool,
     sanitize_raw: bool,
 ) -> String {
+    // 一致性档需要把合法行内 raw HTML 原样输出（CommonMark §6.6）。标签/注释可跨行，
+    // 必须在整段文本上扫描；逐行处理会把跨行标签拆成普通文本并转义。
+    if raw_html && !sanitize_raw {
+        return render_text_gap_raw(text, at_line_start, at_region_end, escape_quotes);
+    }
+    render_text_gap_lines(
+        text,
+        at_line_start,
+        at_region_end,
+        raw_html,
+        escape_quotes,
+        sanitize_raw,
+    )
+}
+
+/// 跨行 raw HTML 感知的文本空隙渲染：识别到的 HTML 片段原样输出，其余按行语义渲染。
+fn render_text_gap_raw(
+    text: &str,
+    at_line_start: bool,
+    at_region_end: bool,
+    escape_quotes: bool,
+) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    let mut search = 0usize;
+    while let Some(rel) = text[search..].find('<') {
+        let lt = search + rel;
+        // 反斜杠转义的 `<` 不是 HTML 起点（如 `\<br/>`），交回文本路径处理。
+        let escaped = text[..lt].bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1;
+        let Some(len) = (!escaped).then(|| scan_inline_html(&text[lt..])).flatten() else {
+            search = lt + 1;
+            continue;
+        };
+        let chunk = &text[cursor..lt];
+        if !chunk.is_empty() {
+            let chunk_at_start = if cursor == 0 {
+                at_line_start
+            } else {
+                text[..cursor].ends_with('\n')
+            };
+            out.push_str(&render_text_gap_lines(
+                chunk,
+                chunk_at_start,
+                false,
+                true,
+                escape_quotes,
+                false,
+            ));
+        }
+        out.push_str(&text[lt..lt + len]);
+        cursor = lt + len;
+        search = cursor;
+    }
+    if cursor < text.len() {
+        let chunk_at_start = if cursor == 0 {
+            at_line_start
+        } else {
+            text[..cursor].ends_with('\n')
+        };
+        out.push_str(&render_text_gap_lines(
+            &text[cursor..],
+            chunk_at_start,
+            at_region_end,
+            true,
+            escape_quotes,
+            false,
+        ));
+    }
+    out
+}
+
+fn render_text_gap_lines(
+    text: &str,
+    at_line_start: bool,
+    at_region_end: bool,
+    raw_html: bool,
+    escape_quotes: bool,
+    sanitize_raw: bool,
+) -> String {
     let mut out = String::with_capacity(text.len());
     let segments: Vec<&str> = text.split_inclusive('\n').collect();
     let last = segments.len().saturating_sub(1);
@@ -579,19 +658,24 @@ pub(super) fn plain_region(text: &str, base: usize, nodes: &[InlineNode]) -> Str
         if node.range.start < cursor || node.range.end > end || node.range.end < node.range.start {
             continue;
         }
-        out.push_str(&plain_gap(&text[cursor - base..node.range.start - base]));
+        out.push_str(&plain_gap(
+            &text[cursor - base..node.range.start - base],
+            cursor == base,
+        ));
         out.push_str(&plain_node(text, base, node));
         cursor = node.range.end;
     }
-    out.push_str(&plain_gap(&text[cursor - base..]));
+    out.push_str(&plain_gap(&text[cursor - base..], cursor == base));
     out
 }
 
-fn plain_gap(s: &str) -> String {
+/// 纯文本空隙：只剥除区域起始处的行首空白；节点之后的空白必须保留
+/// （如 `![*foo* bar]` 的 alt 应为 `foo bar`，而不是 `foobar`）。
+fn plain_gap(s: &str, at_region_start: bool) -> String {
     let mut out = String::with_capacity(s.len());
     let b = s.as_bytes();
     let mut i = 0usize;
-    let mut at_line_start = true;
+    let mut at_line_start = at_region_start;
     while i < b.len() {
         match b[i] {
             b'\\' if i + 1 < b.len() && is_ascii_punct(b[i + 1]) => {

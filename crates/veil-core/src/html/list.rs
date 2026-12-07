@@ -99,12 +99,14 @@ impl super::Renderer<'_> {
             self.write("<li>");
             let prev_tight = self.tight;
             self.tight = !list.loose;
+            // 产品档沿用旧导出的「定义按源码可见」；一致性档按 CommonMark 不输出定义。
+            let literal_link_defs = self.enrich();
             let mut content = self.render_sub_with(
                 &item.fragment,
                 !list.loose,
                 false,
                 true,
-                true,
+                literal_link_defs,
                 item.literal_setext,
             );
             self.tight = prev_tight;

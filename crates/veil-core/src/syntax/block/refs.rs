@@ -229,7 +229,17 @@ pub(crate) fn parse_link_ref_def(text: &str, base: usize) -> Option<RefDefAst> {
             let mut k = te + 1;
             skip_inline_ws(b, &mut k);
             if b.get(k).is_some_and(|&c| c != b'\n') {
-                return None; // `"title" ok` → 整体非法（Example 190/193）
+                // 同行 title 后跟正文 → 整体非法（Example 190/193）；换行后的 title
+                // 无效时，定义本身仍以 dest 结束，title 行留给后续段落（Example 210）。
+                if crossed_newline {
+                    return Some(RefDefAst {
+                        label: Range::new(base + ls, base + le),
+                        dest: Range::new(base + ds, base + de),
+                        title: None,
+                        len: de,
+                    });
+                }
+                return None;
             }
             let _ = crossed_newline;
             end = te;

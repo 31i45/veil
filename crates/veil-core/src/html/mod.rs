@@ -638,6 +638,60 @@ mod tests {
         render_body(&session, Options::product(), &NoAssets)
     }
 
+    fn render_cm(md: &str) -> String {
+        let session = Session::open(md);
+        render_body(&session, Options::commonmark(), &NoAssets)
+    }
+
+    #[test]
+    fn image_alt_keeps_space_between_inline_parts() {
+        let html = render("![*foo* bar](/url)\n");
+        assert!(
+            html.contains("alt=\"foo bar\""),
+            "图片 alt 丢失间隔空格: {html}"
+        );
+    }
+
+    #[test]
+    fn multiline_inline_html_passes_through_in_commonmark() {
+        let html = render_cm("<a  /><b2\ndata=\"foo\" >\n");
+        assert!(
+            html.contains("<a  /><b2\ndata=\"foo\" >"),
+            "跨行行内 HTML 应原样输出: {html}"
+        );
+        assert!(!html.contains("&lt;b2"), "跨行标签不应被转义: {html}");
+    }
+
+    #[test]
+    fn multiline_html_comment_passes_through_in_commonmark() {
+        let html = render_cm("foo <!-- this is a --\ncomment - with hyphens -->\n");
+        assert!(
+            html.contains("<!-- this is a --\ncomment - with hyphens -->"),
+            "跨行 HTML 注释应原样输出: {html}"
+        );
+    }
+
+    #[test]
+    fn crossline_invalid_title_falls_back_to_definition() {
+        let session = Session::open("[foo]: /url\n\"title\" ok\n");
+        let kinds: Vec<_> = session.blocks().into_iter().map(|(_, k, _)| k).collect();
+        assert!(
+            matches!(kinds.first(), Some(BlockKind::LinkRefDef)),
+            "定义行应成立: {kinds:?}"
+        );
+        assert!(
+            matches!(kinds.get(1), Some(BlockKind::Paragraph)),
+            "title 行应成为段落: {kinds:?}"
+        );
+    }
+
+    #[test]
+    fn list_item_link_def_not_rendered_in_commonmark() {
+        let html = render_cm("- a\n- b\n\n  [ref]: /url\n- d\n");
+        assert!(!html.contains("[ref]"), "定义行不应出现在一致性档: {html}");
+        assert!(html.contains("<p>d</p>"), "后续列表项应保留: {html}");
+    }
+
     #[test]
     fn quote_resolves_outer_link_definition() {
         let html = render("> [a][x]\n\n[x]: https://e.com\n");

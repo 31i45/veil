@@ -47,6 +47,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 全量测试（Stage 1 后） | 2369 项；串行 exit 0，0 failed；21 ignored | `cargo test --workspace -- --test-threads=1`；`--list` 统计，含新增回归 |
 | 全量测试（Stage 2 后） | 2375 项；串行 exit 0，0 failed；21 ignored | 同上；Stage 2 新增 6 个渲染回归单测 |
 | 全量测试（Stage 3 后） | 2380 项；串行 exit 0，0 failed | `--list` 计数；Stage 3 新增 5 个高亮缓存/围栏区间回归单测 |
+| 全量测试（Stage 4 后） | 2386 项；串行 exit 0，0 failed；23 ignored | `--list` 计数；Stage 4 新增 4 个 Mermaid SVG 缓存回归单测 + 2 个性能探针（ignored） |
 | clippy（veil-core tests） | PASS（0 warning） | `cargo clippy -p veil-core --tests -- -D warnings` |
 | clippy（workspace） | PASS（0 warning） | `cargo clippy --workspace --all-targets -- -D warnings` |
 | CommonMark 结构 | 652/652 | conformance `A_BLOCK_SEQUENCE` |
@@ -58,14 +59,18 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | AST 金样 | 21 份，0 diff | `cargo test -p veil-core --test ast_snapshot` |
 | 短跑 fuzz | 2 passed / 1 ignored，1.60 s | 200 seed × 50 编辑 |
 | exe 体积 | 14,240,256 B（约 13.58 MiB） | release 构建；门禁 14,680,064 B，余量 439,808 B |
-| 全量排版（5005 块 / 128,535 字符） | 229.62 ms（p50）/ 278.34 ms（max） | Stage 3 后 `perf_gate` 实测；内部门禁 **<100 ms → FAIL**；产品 300 ms 冷启动契约按 p50 通过；`cold_layout=185.57 ms`（优化前 231.71 ms，−19.9%） |
-| 热重排（同引擎第二次全量） | 107.57 ms（p50） | `layout_warm_ms`；模拟主题/缩放/改字体后的整篇重排（优化前临时探针同口径 191.26 ms） |
-| 端到端首帧（进程启动→首次 present） | 83.9 ms（5 次中位） | 5 次 81.6 / 96.2 / 110.7 / 83.9 / 79.3 ms；门禁 <100 ms → PASS |
-| 常驻内存（峰值 RSS） | 66.14 MB | 10 s / 100 次采样；门禁 <300 MB → PASS；Private 峰值 46.48 MB（参考） |
-| 击键 p99 | 0.282 ms（p50 0.075 / p95 0.105 / max 0.432） | 5005 块 / 1000 次单字符 apply；门禁 <16 ms → PASS |
-| 审计清单状态 | 12 PASS / 17 PARTIAL / 58 NOT RUN / 1 FAIL（88 项） | 2026-12-07 回填 D1/D3/D4/D10 自动化证据；PARTIAL = 仅结构/导出层证据，视觉与交互待手测 |
+| 全量排版（5005 块 / 128,535 字符） | 222.26 ms（p50）/ 277.94 ms（max） | Stage 4 复跑 `perf_gate`；内部门禁 **<100 ms → FAIL**；`cold_layout=177.75 ms`、`layout_warm=103.79 ms`（Stage 3 后同口径 229.62 / 185.57 / 107.57，波动范围内） |
+| 热重排（同引擎第二次全量） | 103.79 ms（p50） | Stage 4 复跑 `layout_warm_ms`；模拟主题/缩放/改字体后的整篇重排（Stage 3 后 107.57，优化前临时探针同口径 191.26 ms） |
+| 端到端首帧（进程启动→首次 present） | 82.4 ms（5 次中位） | Stage 4 复跑：78.0 / 85.4 / 95.5 / 82.4 / 77.1 ms；门禁 <100 ms → PASS |
+| 常驻内存（峰值 RSS） | 66.14 MB | 10 s / 100 次采样（Stage 3）；Stage 4 `perf_gate` 采样 52.32 MB；门禁 <300 MB → PASS；Private 峰值 46.48 MB（参考） |
+| 击键 p99 | 0.323 ms（p50 0.069 / p95 0.099 / max 0.502） | Stage 4 复跑（Stage 3 为 0.282）；5005 块 / 1000 次单字符 apply；门禁 <16 ms → PASS |
+| 混合媒体长文档滚动 | p50 1.618 / p95 2.441 / max 3.934 ms（400 步） | `perf_mixed_media_scroll`（release，ignored）：1320 块（表格/代码/图片/公式/Mermaid 各 120）；打开 p50 34.915 ms、50% 跳转 4.771 ms、中段键入 p95 0.981 ms；RSS 9 → 27 MB（增量 18 MB）；60Hz 预算 16.7 ms |
+| Mermaid 首次/热态/重复渲染 | 961.5 / 80.1 / 8.4 ms（中位） | `perf_mermaid_cold_warm`（22 图 corpus，异步预览路径，release，ignored）：首次含 QuickJS/mermaid.js 初始化；同源同主题重复请求 80.1 → 8.4 ms（SVG 缓存，−89.5%），22/22 命中；同步导出路径不读缓存（保持 SVG 调用序号稳定） |
+| 审计清单状态 | 15 PASS / 17 PARTIAL / 55 NOT RUN / 1 FAIL（88 项） | 2026-12-07 回填 D1/D3/D4/D5/D10 自动化证据；PARTIAL = 仅结构/导出层证据，视觉与交互待手测 |
 
 > 已知波动：首轮并行全量测试中 `platform::mermaid::tests::repeated_svg_rasterization_does_not_rescan_system_fonts` 以 2175.2 ms 超过 2000 ms 上限；隔离重跑 276.3 ms 通过。该用例是既有时间敏感回归锁，本批次未修改其阈值；最终全量改以 `--test-threads=1` 重跑，结果见上表。
+>
+> Stage 4 串行全量首轮中 `platform::http::tests::actual_loopback_peer_fails_closed` 因本机 WinHTTP 返回 12152 失败一次；隔离重跑 2.07 s 通过，第二次串行全量（最终结果）亦通过。属环境/时序敏感用例，本批次未修改其断言。
 
 ---
 
@@ -86,9 +91,10 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 ## 5. 结论
 
 - **可作为回归门槛**：全量测试 0 failed、clippy 0 warning、fmt clean、AST 21 份 0 diff、短跑 fuzz 10,000 次编辑 0 panic/0 mismatch、CommonMark 结构/精确 HTML 652/652、GFM 结构/规范化 23/23、语法矩阵 15036/15036、exe ≤14 MiB、击键 p99 <16 ms、端到端首帧 <100 ms、RSS <300 MB。
-- **仅作观测值**：CommonMark 行内 650/652（#0611/#0612 裸链接偏差）；GFM exact 0/23（导出附加 class/属性）；全量排版 229.62 ms（未达内部 <100 ms 门禁；Stage 3 冷排版 −19.9%、热重排 −44%，残余归因见 `stage1-evaluation-2026-12-07.md` §11）。
+- **仅作观测值**：CommonMark 行内 650/652（#0611/#0612 为产品 GFM 裸 URL/邮箱自动成链扩展，非缺陷；CommonMark 档导出 B 维 652/652）；GFM exact 0/23（导出附加 class/属性）；全量排版 222.26 ms（未达内部 <100 ms 门禁；Stage 3 冷排版 −19.9%、热重排 −44%，残余归因见 `stage1-evaluation-2026-12-07.md` §11）。
 - **需要登记的问题**：Q-D5-01（见 §6）。Stage 3 已做两处定向优化（高亮缓存上限、围栏行解析），冷排版 −20%、热重排 −46%；门禁未达标且不调阈值。
-- **结论**：除 Q-D5-01 外，本批次自动化门禁全绿。Q-D5-01 是既有性能差距；端到端首帧 83.9 ms 与击键 p99 0.282 ms 均达标。Phase 1 可以关闭，Phase 2 的触发条件为 Q-D5-01 完成归因或明确接受该差距。
+- **Stage 4 追加**：混合媒体 1320 块长文档滚动 p95 2.441 ms、键入 p95 0.981 ms，RSS 增量 18 MB；Mermaid 同源同主题重复预览请求 80.1 → 8.4 ms（−89.5%，SVG 缓存），首次 961.5 ms 与引擎热态新图 80.1 ms 为一次性/固有成本。详见 `stage1-evaluation-2026-12-07.md` §12。
+- **结论**：除 Q-D5-01 外，本批次自动化门禁全绿。Q-D5-01 是既有性能差距；端到端首帧 82.4 ms 与击键 p99 0.323 ms 均达标。Phase 1 可以关闭，Phase 2 的触发条件为 Q-D5-01 完成归因或明确接受该差距。
 
 ---
 
@@ -107,7 +113,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
   2. `pwsh -NoProfile -File tools/verify/perf_gate.ps1`
   3. 查看「10 万字文档（5005 块）全量排版」行
 - **期望行为**：全量排版 <100 ms（内部性能门禁）
-- **实际行为**：229.62 ms（p50）/ 278.34 ms（max）；`cold_layout=185.57 ms`、`layout_warm=107.57 ms`（Stage 3 前为 276.01 / `cold_layout=231.71 ms`）
+- **实际行为**：Stage 4 复跑 222.26 ms（p50）/ 277.94 ms（max）；`cold_layout=177.75 ms`、`layout_warm=103.79 ms`（Stage 3 交付后同口径 229.62 / 185.57 / 107.57；Stage 3 前为 276.01 / `cold_layout=231.71 ms`）
 - **三产品对照**：不适用（内部性能门禁，不是跨产品行为差异）
 - **归因**（证据见 `stage1-evaluation-2026-12-07.md` §11）：715 个代码块占冷排版 64%；两个可修根因已修——高亮缓存上限 64 块导致整轮重解析（热重排 191→103 ms），围栏行被送进 syntect（冷排版 236→185 ms）。剩余为每块 shaping 固定成本（段落 40 µs、列表 13 µs、标题 17 µs 等）＋ `Session::open` 36 ms＋引擎 8 ms；即使代码块零成本也需 ~145 ms。
 - **修复建议**：已交付两处定向优化并加回归锁；要达到 <100 ms 需单独立项（并行 shaping / 块级布局结果复用 / 可视区优先布局），不得只调高阈值。

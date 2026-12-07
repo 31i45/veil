@@ -120,7 +120,7 @@
 | 三产品渲染结构 diff | 参考产品无可用结构树/UIA 正文 |
 | Typora 导出 HTML/PDF | 0.9.86 无 CLI，UIA 导出动作不可靠 |
 | Typedown 导出产物内容 | 导出走 GUI，目标路径与产物读取无法稳定脚本化 |
-| 滚动帧时间、多图/多表资源场景 | 本阶段无样本与探针 |
+| 滚动帧时间、多图/多表资源场景 | 本阶段无样本与探针；Stage 4 已补（见 §12） |
 | 真实打印机分页 | 无实体打印机 |
 | Q-D5-01 架构级重写 | 仅归因，不在本阶段 |
 
@@ -207,3 +207,40 @@
 - 加上 `Session::open` 36 ms 与引擎 8 ms，即使代码块零高亮成本，总量也约 **145 ms**；门禁要求全量排版本体 <55 ms，等于要求每块 shaping 成本再降一半。
 
 **判定**：Q-D5-01 保持 FAIL，不调阈值。Stage 3 交付的是已量化的两处真实优化（冷排版 −18~21%，热重排 −46%，代码块热排版 −81%），并把剩余差距的性质固定为「shaping 每块固定成本 + 解析一次性成本」。若要真正达标，需要单独立项（例如并行 shaping、块级布局结果复用、可视区优先布局），不属于本阶段。
+
+## 12. Stage 4 追加（同日）：混合媒体滚动与 Mermaid 重渲染
+
+### 12.1 方法
+
+新增两个 release 探针（`#[ignore]`，纳入 `tools/verify/probe-gate.ps1`）：
+
+| 探针 | 样本 | 度量 |
+|---|---|---|
+| `perf_mixed_media_scroll`（veil-ui `app_tests/perf_task5.rs`） | 1320 块：120 表 + 120 代码块 + 120 图片 + 120 公式 + 120 Mermaid + 段落/列表/引用/标题 | 打开 + 首帧 p50（3 次）；连续滚轮 400 步逐帧；50% 跳转；中段键入 100 次「编辑 + 重绘」 |
+| `perf_mermaid_cold_warm`（veil `platform/mermaid_offline.rs`） | Mermaid 11.12 corpus 22 图 | 异步预览路径：首次（含 QuickJS/mermaid.js 初始化）、引擎热态新图、同源同主题重复请求；缓存命中数 |
+
+测量口径：release（opt-level=s/lto/cgu=1/panic=abort/strip），Windows 11 企业版 10.0.26300，i9-14900HX。
+
+### 12.2 结果
+
+| 指标 | 结果 | 判定 |
+|---|---|---|
+| 混合媒体打开 + 首帧 p50 | 34.915 ms | 观测值（1320 块） |
+| 进程 RSS（构建前 / 打开后 / 滚动+键入后） | 9 / 24 / 27 MB（增量 18 MB） | PASS（<300 MB） |
+| 连续滚动 400 步 | p50 1.618 / p95 2.441 / max 3.934 ms | PASS（60Hz 预算 16.7 ms） |
+| 50% 跳转（最坏一次补齐整屏） | 4.771 ms | PASS |
+| 中段键入 100 次（编辑 + 重绘） | p95 0.981 ms | PASS |
+| Mermaid 首次渲染 | 961.5 ms | 一次性初始化成本 |
+| Mermaid 引擎热态、新图 | 中位 80.1 ms | 固有 per-diagram 成本 |
+| Mermaid 同源同主题重复请求 | **80.1 → 8.4 ms**（中位，−89.5%），22/22 命中 | PASS（Stage 4 修复） |
+
+### 12.3 修复：Mermaid SVG 缓存
+
+- **根因**：`OfflineMermaid` 对每个异步预览请求都重新提交 QuickJS；同一源码重复渲染仍要付完整 mermaid.js 解析/布局（Stage 4 前同步口径实测 73.0 ms/块；异步热引擎中位 80.1 ms/块，二者均无缓存）。重复来源包括：主题往返切换、视口位图预算逐出后滚动回看、同源多图。
+- **改动**（`crates/veil/src/platform/mermaid_offline.rs`）：以 `(FNV-1a(source), dark)` 为键缓存 SVG 文本（碰撞时用完整源码复核），FIFO 双限 8 MiB / 128 条；`request` 命中走 `ready` 队列保持非阻塞语义；`pending: label → (source, dark)` 在回包时写缓存，失败回包清理；`set_dpi_scale` 不清缓存（SVG 与 DPI 无关）。**同步 `render_blocking`（导出/语法矩阵）只写缓存不读缓存**：mermaid.js 的 SVG 带调用序号 id（`veil-mm-N`），跳过渲染会让后续 id 偏移、导出字节随调用顺序漂移，因此导出路径保持每次真实渲染。
+- **量化**：异步预览重复请求 80.1 → 8.4 ms（−89.5%），剩余成本为 resvg 解析 + 光栅化；首次 961.5 ms 与热态新图 80.1 ms 不变。
+- **回归锁**：`async_request_hits_svg_cache`、`async_engine_result_is_cached_for_later_requests`、`blocking_render_does_not_read_svg_cache`、`svg_cache_evicts_oldest_and_stays_within_budget`（4 项单测，含主题不同不得复用、异步回包写缓存、同步路径不读缓存、字节预算逐出）。
+
+### 12.4 #0611/#0612 裁决
+
+`https://example.com` 与 `foo@bar.example.com` 的 CommonMark 行内 C/D 差异来自 W1-5 的 GFM 裸 URL/邮箱自动成链：这是产品契约（`CASE-LNK-005/006`），且 CommonMark 档导出 B 维 652/652 不受影响。**不修复、不调低基线**，在审计清单 D1-08 注明为产品裁决差异。

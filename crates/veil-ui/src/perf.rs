@@ -95,6 +95,12 @@ fn rss_mb() -> u64 {
     value
 }
 
+/// 测试探针：读取当前进程 RSS（MB），不受 `rss_mb` 的 1 秒采样缓存影响。
+#[cfg(test)]
+pub(crate) fn current_rss_mb() -> Option<u64> {
+    query_rss_mb()
+}
+
 #[cfg(windows)]
 fn query_rss_mb() -> Option<u64> {
     win::rss_mb()

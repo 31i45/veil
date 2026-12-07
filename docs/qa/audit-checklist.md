@@ -23,7 +23,7 @@
 | D1-05 | 引用与嵌套引用 | 块 dump + 截图 | PARTIAL | conformance「Block quotes」25/25 精确 HTML（含懒续行/嵌套） |
 | D1-06 | 表格对齐、列宽、单元格行内格式 | 表格 dump + 截图 | PARTIAL | GFM 表格规范化 23/23（精确 0/23 因产品附加 class）；`tests/core.rs` 对齐/转义管道/dump |
 | D1-07 | 围栏代码/缩进代码、语言标签、复制按钮 | 块 dump + 截图 + 复制结果 | PARTIAL | conformance「Fenced code blocks」29/29 +「Indented code blocks」12/12；语言标签与复制按钮待 D2/D3 |
-| D1-08 | 链接/图片/引用定义/裸 URL/脚注 | 行内 dump + HTML 导出 | PARTIAL | conformance「Links」90/90 +「Images」22/22 +「Link reference definitions」27/27；裸 URL 行内 650/652（#0611/#0612 已登记） |
+| D1-08 | 链接/图片/引用定义/裸 URL/脚注 | 行内 dump + HTML 导出 | PARTIAL | conformance「Links」90/90 +「Images」22/22 +「Link reference definitions」27/27；行内 650/652 的两例 #0611/#0612 是产品 GFM 裸 URL/邮箱自动成链扩展（`CASE-LNK-005/006`），CommonMark 档导出 B 维仍 652/652，属产品裁决差异、不记缺陷；脚注视觉待 D3 |
 | D1-09 | YAML Front Matter 卡片 | 块 dump + 截图 | PARTIAL | 语法矩阵含 Front Matter 用例（2148 用例 / 15036 断言全通过）；卡片视觉待 D3 |
 | D1-10 | 行内 HTML 白名单与 `<details>` | 行内 dump + 三表面核对 | PARTIAL | conformance「Raw HTML」20/20 +「HTML blocks」44/44；白名单/Callout 容器见语法矩阵 ADJC |
 | D1-11 | LaTeX 行内/块级公式 | dump + 截图 + PDF | PARTIAL | 语法矩阵 Math 单元覆盖行内/块级与 CJK 降级源码；PDF 标签可见性由 `pdf_text` 断言 |
@@ -78,13 +78,13 @@
 
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
-| D5-01 | 冷启动（应用内与窗口句柄两口径） | 多次采样 + 中位数 | PASS | 端到端首帧 83.9 ms（5 次中位，<100 ms）；窗口句柄口径未单独采样 |
-| D5-02 | 大文件打开耗时 | 10k 块/10 万字级 | FAIL | 5005 块 / 128,535 字符全量排版 p50 229.62 ms（`cold_layout` 185.57 ms、热重排 107.57 ms），内部门禁 <100 ms；Stage 3 已把 `cold_layout` 231.71→185.57 ms、热重排 191→108 ms，归因见 `stage1-evaluation-2026-12-07.md` §11；问题单 Q-D5-01 |
+| D5-01 | 冷启动（应用内与窗口句柄两口径） | 多次采样 + 中位数 | PASS | 端到端首帧 82.4 ms（Stage 4 复跑 5 次中位，<100 ms）；窗口句柄口径未单独采样 |
+| D5-02 | 大文件打开耗时 | 10k 块/10 万字级 | FAIL | 5005 块 / 128,535 字符全量排版 p50 222.26 ms（`cold_layout` 177.75 ms、热重排 103.79 ms），内部门禁 <100 ms；Stage 3 已把 `cold_layout` 231.71→185.57 ms、热重排 191→108 ms，归因见 `stage1-evaluation-2026-12-07.md` §11；问题单 Q-D5-01 |
 | D5-03 | 击键到上屏 p95 | perf 探针输出 | PASS | 内核 apply p99 0.282 ms、p95 0.105 ms（<16 ms）；全路径 p95 未采样 |
-| D5-04 | 长文档滚动帧时间 | 帧时间采样 | NOT RUN | |
+| D5-04 | 长文档滚动帧时间 | 帧时间采样 | PASS | `perf_mixed_media_scroll`（release，默认忽略）：1320 块混合媒体文档，连续滚轮 400 步 p50 1.618 / p95 2.441 / max 3.934 ms；50% 跳转 4.771 ms；中段键入 p95 0.981 ms（60Hz 帧预算 16.7 ms） |
 | D5-05 | 内存峰值与增长 | Private Working Set | PASS | 真实进程 RSS 峰值 66.14 MB（<300 MB）；Private 峰值 46.48 MB |
-| D5-06 | 多表格/代码块/图片场景 | 资源采样 | NOT RUN | |
-| D5-07 | Mermaid 首次与重复渲染 | 耗时采样 | NOT RUN | 仅隔离回归 276.3 ms 通过，无产品级样本 |
+| D5-06 | 多表格/代码块/图片场景 | 资源采样 | PASS | `perf_mixed_media_scroll`：120 表 + 120 代码块 + 120 图片 + 120 公式 + 120 Mermaid，打开 p50 34.915 ms；进程 RSS 9 → 24（打开）→ 27 MB（滚动 + 键入后），增量 18 MB（<300 MB）；滚动/键入帧时间见 D5-04 |
+| D5-07 | Mermaid 首次与重复渲染 | 耗时采样 | PASS | `perf_mermaid_cold_warm`（22 图 corpus，异步预览路径）：首次 961.5 ms（含 QuickJS/mermaid.js 初始化）、引擎热态新图中位 80.1 ms；同源同主题重复请求 80.1 → 8.4 ms（SVG 缓存，−89.5%），22/22 命中；同步导出路径不读缓存以保证 SVG 调用序号稳定；4 项回归锁 |
 | D5-08 | exe 体积 | release 构建字节数 | PASS | 14,240,256 B ≤ 14,680,064 B |
 
 ## D6 跨平台与兼容

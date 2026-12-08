@@ -10,13 +10,14 @@
 
 | 类型 | 条数 | 说明 |
 |---|---|---|
-| 性能 | 13 | 只有 release 优化级别下的数字有参考意义，保留 `#[ignore]`，由 probe-gate 覆盖 |
+| 性能 | 15 | 只有 release 优化级别下的数字有参考意义，保留 `#[ignore]`，由 probe-gate 覆盖 |
 | 病态 | 5 | 病态输入/超大单块：要求不 panic、不挂起、往返一致；保留 `#[ignore]` 以避开 debug 耗时与内存压力 |
-| 诊断 | 1 | `mindmap_viewbox_debug` 已**晋级**为常规断言（不再 ignore），详见证件 |
+| 诊断 | 1 | `list_commonmark_b_residuals`：只列出 B 维残余，不设 PASS/FAIL，不改变门禁基线 |
+| fuzz | 1 | `long_roundtrip_matrix`：2000 seeds × 200 edits 长跑，本地/夜间执行 |
 | 证据 | 1 | CJK PDF 证据生成：依赖真实系统字体，保留 `#[ignore]` 但改为 probe-gate **必跑**，缺字体记 SKIP |
 
-当前 `#[ignore]` 计数：**19**（20 条源码测试中 `mindmap_viewbox_debug` 已晋级；Task 5 新增
-`perf_5000_headings` / `perf_history_5000` 两条性能探针；2026-11-29 新增 `pathological_oom_child`）。
+当前 `#[ignore]` 计数：**23**（源码 24 处 `#[ignore]` 标记中，`fuzz_roundtrip.rs` 顶部文档注释另计；`mindmap_viewbox_debug` 已晋级，不再 ignore）。
+2026-12-08 v3.1.4 发布轮复核新增：`list_commonmark_b_residuals`、`long_roundtrip_matrix`、`perf_mermaid_cold_warm`、`perf_mixed_media_scroll`。
 `pathological_eval_child` / `pathological_oom_child` 在门禁中由测试自身以环境变量拉起子进程；门禁整体按 cargo 退出码判定，不再逐条统计判定行。
 
 ## 判定方式：测试内断言 + 上限值
@@ -59,6 +60,10 @@
 | 18 | `perf_5000_headings` | `crates/veil-ui/src/app_tests/perf_task5.rs`（Task 5） | 性能 | 5000 标题文档的解析/索引/首帧与 300 步滚动，release 专用 | `cargo test -p veil-ui --release --lib -- --ignored` | `PROBE headings = 5000`；打开取 3 次 **p50 ≤ 200 ms**、滚动 `scroll_p95_ms` ≤ **2.5 ms**（回归上限） | probe-gate 必跑 |
 | 19 | `perf_history_5000` | `crates/veil-ui/src/app_tests/perf_task5.rs`（Task 5） | 性能 | 版本历史面板 5000 快照的打开/滚动/关闭，headless 真实面板路径 | 同上 | `PROBE entries = 5000`；打开/关闭取 3 次 **p50 ≤ 25 ms / 1.2 ms**、滚动 `scroll_p95_ms` ≤ **7 ms**（回归上限） | probe-gate 必跑 |
 | 20 | `pathological_oom_child` | `crates/veil-mermaid-offline/src/tests/mod.rs`（2026-11-29） | 病态 | 子进程探针：8 MiB 堆下渲染失败 → 恢复 512 MiB 后同一 Runtime 必须自愈；单独运行无意义 | `VEIL_PATHOLOGICAL_OOM=1`，release 或 debug 均可 | 退出码 0；OOM 后 `render` 成功（SVG 含 `<svg>`）、`21*2=42`；常规门禁由父测试 `pathological_oom_does_not_poison_runtime` 以 20 s 超时拉起 | probe-gate 必跑 |
+| 21 | `list_commonmark_b_residuals` | `crates/veil-core/tests/conformance_residuals.rs:30`（fn :31） | 诊断 | 只列出 CommonMark Suite B 的精确/规范化残余，用于评估与问题单跟踪；不作为门禁 | `cargo test -p veil-core --test conformance_residuals -- --ignored --nocapture` | 打印 `SUMMARY exact_fail/canon_fail` 与残余 ID 列表；不设 PASS/FAIL，门禁仍由 `conformance.rs` 的只升不降基线负责 | probe-gate 必跑（仅诊断） |
+| 22 | `long_roundtrip_matrix` | `crates/veil-core/tests/fuzz_roundtrip.rs:266`（fn :267） | fuzz | 2000 seeds × 200 edits 长跑，耗时远超常规门禁 | `cargo test -p veil-core --release --test fuzz_roundtrip -- --ignored` | 每步序列化与参考文本逐字节一致、undo/redo 逐态一致、无 panic；不设时间上限 | probe-gate 必跑 |
+| 23 | `perf_mermaid_cold_warm` | `crates/veil/src/platform/mermaid_offline.rs:485`（fn :486） | 性能 | 22 图异步预览路径：首次（含引擎初始化）、引擎热态、同源同主题重复请求 | `cargo test -p veil --release --lib -- --ignored --nocapture perf_mermaid_cold_warm` | `first ≤ 5000 ms`、`warm_med ≤ 100 ms` 且 `< 0.5 × cold_med`、`cache_hits = 22`（回归上限） | probe-gate 必跑 |
+| 24 | `perf_mixed_media_scroll` | `crates/veil-ui/src/app_tests/perf_task5.rs:101`（fn :102） | 性能 | 1320 块混合媒体（表格/代码/图片/公式/Mermaid）打开、滚动、跳转、中段键入 | `cargo test -p veil-ui --release --lib -- --ignored --nocapture perf_mixed_media_scroll` | `open_p50 ≤ 400 ms`、`scroll_p95 ≤ 16.7 ms`、`jump ≤ 50 ms`、`type_p95 ≤ 16.7 ms`、RSS `< 300 MB`（回归上限） | probe-gate 必跑 |
 
 ## 晋级与保留
 
@@ -66,7 +71,7 @@
   临时 SVG 落盘改为 `VEIL_MINDMAP_DUMP=1` 显式开关，避免常规测试写临时目录。
 - **门禁必跑但保留 ignore**：`generate_wave4_sample_pdf` —— 依赖系统字体，常规 `cargo test` 在无字体环境会假失败；
   改由 probe-gate 运行，字体缺失时明确 SKIP。
-- **保留 ignore 且门禁覆盖**：其余 18 条性能/病态探针。原因见上表；probe-gate 一次性运行全部 ignored 探针，
+- **保留 ignore 且门禁覆盖**：其余 22 条性能/病态/诊断/fuzz 探针。原因见上表；probe-gate 一次性运行全部 ignored 探针，
   任一失败即整体非零退出。
 - `pathological_eval_child` 是子进程机制，常规门禁由未 ignore 的
   `pathological_single_eval_has_a_real_deadline` 拉起；probe-gate 另以两种模式直接执行以防“父测试被跳过”时无人发现。

@@ -2,6 +2,25 @@
 
 > 本页为人工维护的交付事实。`report-2026-11-27.md` 由语法矩阵测试生成，运行测试会覆写，请勿手工追加。
 
+## v3.1.4 发布轮（2026-12-08）
+
+> 补丁版：`v3.1.3` 之后 30 个提交的收敛发布。无产品功能新增；包含 CommonMark 残余清零、性能与高亮缓存回填、视觉契约清偿、菜单溢出修复与质量门禁补强。
+
+### 发布前清理
+
+- 删除本地 `target/`（7,560 个文件，约 **8.06 GB**）、`evidence/`、`.screenshots/`、`bench/results/`、`bench/corpus/`、`docs/review/evidence/**` 下被忽略的截图，以及旧 `release-bundle/`（本轮执行前已不存在）。
+- 保留 `.trae/specs/` 规格文档；保留 `docs/qa/evidence/`、`docs/qa/golden/html/`（295 份语法矩阵金样）与所有被 README/设计/质量文档引用的历史审计证据。
+- 受控文件审计：未发现“无引用且已被现行文档取代”的待删除文件；历史审计记录与证据按引用关系保留。
+
+### 本机门禁（2026-12-08）
+
+- `cargo test --workspace -- --test-threads=1`：**2387 行合计 passed / 0 failed / 23 ignored**（26 个测试结果组，含 doc-tests）。
+- `cargo fmt --all -- --check`：通过（exit 0）。
+- `cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**（exit 0）。
+- `pwsh -NoProfile -File tools/third_party_notices.ps1 -Check`：**OK**（362 packages）。
+- `cargo build --release --bin veil`：成功；`veil.exe` **14,259,200 B**（约 13.60 MiB），`ProductVersion=3.1.4`。
+- tier-0 smoke：**PASS**（`launch_ms=239`，标题 `veil — veil-isolation-input.md`，退出码 0，隔离校验 PASS）。
+
 ## v3.1.3 发布轮（2026-11-29）
 
 > 补丁版：对抗审计残余风险收口 + 仓库清理 + 发布文档纠偏。v3.1.2 发布轮未产出 Release，其 tag 已删除。

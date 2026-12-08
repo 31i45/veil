@@ -1,6 +1,6 @@
 # Veil 质量基线（2026-12-07）
 
-> 版本：v3.1.3｜批次：Phase 0 + Phase 1｜性质：实测基线，不是评级报告
+> 版本：v3.1.4｜批次：Phase 0 + Phase 1｜性质：实测基线，不是评级报告
 > 规则：所有数字必须来自本次命令输出；无法测量的项标 `NOT RUN` 并写原因；历史数字不作为本次结论。
 
 ---
@@ -53,6 +53,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 全量测试（Stage 8 后） | 2393 项；veil-ui lib 1513 passed / 0 failed / 15 ignored；23 ignored | Stage 8 新增 1 个菜单快捷键冲突回归锁；workspace 全量沿用 Stage 6 的串行 exit 0 基线 |
 | 全量测试（Stage 10 后） | 2394 项；串行 exit 0，0 failed；23 ignored | Stage 10 新增 1 个特殊文件名打开/保存往返回归锁；`cargo test --workspace -- --test-threads=1` 实测 2374 passed / 23 ignored |
 | 全量测试（Stage 11 后） | 2403 项；串行 exit 0，0 failed；23 ignored；veil-ui lib 1519 passed / 15 ignored | Stage 11 修复 #13 菜单垂直溢出（通用滚动）：新增 2 个布局单测 + 2 个交互单测；`cargo test --workspace -- --test-threads=1` 实测 2380 passed / 0 failed / 23 ignored |
+| 全量测试（v3.1.4 发布轮） | 2387 passed / 0 failed / 23 ignored | `cargo test --workspace -- --test-threads=1`；26 个测试结果组（含 doc-tests）；2026-12-08 |
 | clippy（veil-core tests） | PASS（0 warning） | `cargo clippy -p veil-core --tests -- -D warnings` |
 | clippy（workspace） | PASS（0 warning） | `cargo clippy --workspace --all-targets -- -D warnings` |
 | CommonMark 结构 | 652/652 | conformance `A_BLOCK_SEQUENCE` |
@@ -102,6 +103,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 - **Stage 4 追加**：混合媒体 1320 块长文档滚动 p95 2.441 ms、键入 p95 0.981 ms，RSS 增量 18 MB；Mermaid 同源同主题重复预览请求 80.1 → 8.4 ms（−89.5%，SVG 缓存），首次 961.5 ms 与引擎热态新图 80.1 ms 为一次性/固有成本。详见 `stage1-evaluation-2026-12-07.md` §12。
 - **Stage 5 追加**：D8/D9 自动化证据回填；新增只读目标保存与 PDF 字体子集回归锁（19,704,352 → 21,920 B，约 0.11%）。详见 `stage1-evaluation-2026-12-07.md` §13。
 - **Stage 12 追加（2026-12-08）**：Q-D5-01 口径修订并关闭；`perf_gate` 全项 PASS（全量 234.48 ms / 首帧 89.0 ms / 击键 p99 0.291 ms / RSS 66.3 MB / exe 14,240,256 B）。实测硬下限：715 个代码块冷解析 109.45 ms，即使零高亮仍需约 145 ms；顺序微优化无法进 100 ms，且不采用 Basic 塑形、估算块高或延迟高亮等降质方案。
+- **v3.1.4 发布轮追加（2026-12-08）**：清理后串行全量 `cargo test --workspace -- --test-threads=1` 为 **2387 passed / 0 failed / 23 ignored**；`cargo fmt --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 零警告；release 产物与 tier-0 smoke 见发布事实。
 - **结论**：自动化门禁全绿（0 FAIL）。Q-D5-01 已按产品口径关闭；端到端首帧 89.0 ms 与击键 p99 0.291 ms 均达标。Phase 1 可以关闭。
 
 ---

@@ -18,7 +18,7 @@
 
 Veil was born because **Typedown** — my favorite Markdown editor on Windows, bar none — takes **tens of seconds to minutes** to launch, every single time. A WinUI app that starts cold faster than you finish sipping your coffee should not exist, yet here we are.
 
-So I built my own. Pure Rust. No webview, no Chromium, no Electron, no separate application runtime. Single-file exe. Historical performance figures remain attached to their builds, dates and measurement definitions in [Historical Measurements](#historical-measurements-targets-vs-results); they are not current v3.1.3 measurements. **Single-user, single-document; no background sync, telemetry or update checks — no collaboration, ever.**
+So I built my own. Pure Rust. No webview, no Chromium, no Electron, no separate application runtime. Single-file exe. Historical performance figures remain attached to their builds, dates and measurement definitions in [Historical Measurements](#historical-measurements-targets-vs-results); they are not current v3.1.4 measurements. **Single-user, single-document; no background sync, telemetry or update checks — no collaboration, ever.**
 
 ## Download & Run
 
@@ -35,7 +35,7 @@ if ($actual -ne $expected) { throw "SHA-256 mismatch: expected $expected, got $a
 "SHA-256 verified: $actual"
 ```
 
-Never compare an artifact with a sidecar from another Release. The current `v3.1.3` release is **UNSIGNED**: no production signing certificate is configured in the release pipeline, and the v3.1.1 artifacts were also unsigned. The self-signed development certificate `CN=Veil Development (Long-term)` (SHA-1 thumbprint `86C8793A44EF01EE1633BCF769244894326B4526`; NotAfter `2031-11-23T05:06:11Z`) was exercised only in a local 2026-11-23 pipeline check; its trust is limited to that machine's current-user root store and it is **not a cross-machine or production trust anchor**. Unsigned builds may trigger SmartScreen. A matching SHA-256 verifies file integrity, not publisher reputation. If Windows warns, check the official source, digest, and publisher details, and stop if anything differs. Do not disable SmartScreen or other Windows security features. The production-signing plan is in [Trust & Verification Status](#trust--verification-status).
+Never compare an artifact with a sidecar from another Release. The current `v3.1.4` release is **UNSIGNED**: no production signing certificate is configured in the release pipeline, and the v3.1.1 artifacts were also unsigned. The self-signed development certificate `CN=Veil Development (Long-term)` (SHA-1 thumbprint `86C8793A44EF01EE1633BCF769244894326B4526`; NotAfter `2031-11-23T05:06:11Z`) was exercised only in a local 2026-11-23 pipeline check; its trust is limited to that machine's current-user root store and it is **not a cross-machine or production trust anchor**. Unsigned builds may trigger SmartScreen. A matching SHA-256 verifies file integrity, not publisher reputation. If Windows warns, check the official source, digest, and publisher details, and stop if anything differs. Do not disable SmartScreen or other Windows security features. The production-signing plan is in [Trust & Verification Status](#trust--verification-status).
 
 ### Portable exe
 
@@ -180,9 +180,9 @@ cargo build --release --bin veil
 cargo test -p veil-mermaid-offline
 ```
 
-Historical release gate (v3.0.0-era records, **not current v3.1.3 acceptance**): serial `cargo test --workspace --release -- --test-threads=1` passed at commit `0d229eb` (`docs/qa/release-facts-2026-11-27.md`; the local evidence bundle is not distributed); the recorded `veil-ui` lib breakdown is **1281 passed / 11 ignored**. Earlier, commit `97d3a60` recorded 1919 passed / 0 failed / 15 ignored (the remote-SVG mock uses a 20 ms wall-clock deadline, so parallel runs can produce false timeouts). The same historical record lists `cargo test -p veil --lib` as 221 passed / 1 ignored with the default feature set and `cargo clippy --workspace --all-targets -- -D warnings` at zero warnings. Current v3.1.3 gate (2026-11-29 local serial run): **2342 aggregate passed / 0 failed / 19 ignored** across 23 test binaries; `cargo clippy --workspace --all-targets -- -D warnings` 0 warnings. Artifact size and SHA-256 come from the matching Release and its sidecar.
+Historical release gate (v3.0.0-era records, **not current v3.1.4 acceptance**): serial `cargo test --workspace --release -- --test-threads=1` passed at commit `0d229eb` (`docs/qa/release-facts-2026-11-27.md`; the local evidence bundle is not distributed); the recorded `veil-ui` lib breakdown is **1281 passed / 11 ignored**. Earlier, commit `97d3a60` recorded 1919 passed / 0 failed / 15 ignored (the remote-SVG mock uses a 20 ms wall-clock deadline, so parallel runs can produce false timeouts). The same historical record lists `cargo test -p veil --lib` as 221 passed / 1 ignored with the default feature set and `cargo clippy --workspace --all-targets -- -D warnings` at zero warnings. Current v3.1.4 gate (2026-12-08 local serial run): **2387 aggregate passed / 0 failed / 23 ignored** across the workspace (26 test-result groups, doc-tests included); `cargo clippy --workspace --all-targets -- -D warnings` 0 warnings. Artifact size and SHA-256 come from the matching Release and its sidecar.
 
-`#[ignore]` probes are no longer an unexplained gap. The 19 remaining ignored tests (13 release-optimised performance probes, 5 pathological / huge-block probes, 1 CJK-PDF evidence generator) plus one promoted diagnostic are listed in `docs/qa/ignored-tests-2026-11-27.md` with why each is ignored and how it is judged. Run them all against a release build with one command:
+`#[ignore]` probes are no longer an unexplained gap. The 23 remaining ignored tests (15 release-optimised performance probes, 5 pathological / huge-block probes, 1 long-run fuzz, 1 diagnostic, 1 CJK-PDF evidence generator) are listed in `docs/qa/ignored-tests-2026-11-27.md` with why each is ignored and how it is judged; `mindmap_viewbox_debug` is now a normal assertion. Run them all against a release build with one command:
 
 ```powershell
 pwsh -NoProfile -File tools/verify/probe-gate.ps1
@@ -206,7 +206,7 @@ The window budget is **1 second**: `-MaxLaunchMs` (default 1000) measures proces
 
 ## Historical Measurements (targets vs results)
 
-**These are historical records, not a v3.1.3 release PASS.** This wording review did not rerun startup, keystroke, Working Set/RSS, Private Bytes, or artifact-size measurements for current v3.1.3; those current measurements are **NOT RUN**. Each result below belongs only to its stated date, build and commit. The current artifact size and SHA-256 must come from the matching Release and its bundled `veil.exe.sha256`, not from a historical figure quoted here. Reproduction commands: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo run --release -p veil --example bench_typing`, `cargo test -p veil-ui --release --lib -- --ignored --nocapture --test-threads=1 perf_20k_blocks`, `cargo build --release -p veil` + `(Get-Item target\release\veil.exe).Length`, and `cargo tree -p veil --edges normal --prefix none` for dependency counts. Keystroke attribution detail is in `docs/review/keystroke-attribution.md`.
+**These are historical records, not a v3.1.4 release PASS.** This wording review did not rerun startup, keystroke, Working Set/RSS, or Private Bytes for current v3.1.4; those measurements are **NOT RUN**. Artifact size was measured from the v3.1.4 release build and is recorded below. Each historical result belongs only to its stated date, build and commit. The current artifact size and SHA-256 must come from the matching Release and its bundled `veil.exe.sha256`, not from a historical figure quoted here. Reproduction commands: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo run --release -p veil --example bench_typing`, `cargo test -p veil-ui --release --lib -- --ignored --nocapture --test-threads=1 perf_20k_blocks`, `cargo build --release -p veil` + `(Get-Item target\release\veil.exe).Length`, and `cargo tree -p veil --edges normal --prefix none` for dependency counts. Keystroke attribution detail is in `docs/review/keystroke-attribution.md`.
 
 Conformance dimensions are distinct: **A** compares the top-level Markdown-generated block sequence; **B_EXPORT_EXACT** compares exported HTML exactly; **B_CANON** compares canonicalized HTML; **C** compares inline-node counts with the reference; **D** compares preorder inline-forest signatures. A/C/D passage does not imply exact HTML compatibility. CommonMark's 652 official examples and GFM's separate 23 examples are different corpora and are never combined into one compatibility score.
 
@@ -219,11 +219,11 @@ Conformance dimensions are distinct: **A** compares the top-level Markdown-gener
 | Cold start (window handle; P2 comparison definition) | — | 30 ms (2026-10-30, `tools/bench/measure.ps1`; a window-handle proxy, not first-frame or interactive latency) |
 | Keystroke→commit p95 on 100 K-word doc | ≤ 16 ms | p50 2.231–2.268 ms · p95 2.556–2.615 ms · max ≤3.468 ms (`perf_20k_blocks` 21,000 blocks / 300 samples, 2 runs, historical build 2026-11-21 commit `0d229eb`; worst p95 2.615 ms ≤ 16 ms. Earlier 10k record: 0.973 / 1.566 ms) |
 | Memory, 100 K-word doc (**Working Set / RSS**) | ≤ 150 MB | 40.76 MB (single observation after scrolling 20 pages; 2026-11-05, pre-v3 build; exact commit not preserved in the public summary; **not Private Bytes**) |
-| Private Bytes, current v3.1.3 | — | **NOT RUN** in this wording review; do not substitute the Working Set/RSS value above |
-| Single-file `veil.exe` size | ≤ 14 MiB = 14,680,064 B | Current v3.1.3 size **NOT RUN** here; use the matching Release and sidecar. Historical builds are not interchangeable (single product: offline Mermaid engine + full `mermaid.js` + resvg, lazy-initialised) |
-| `veil-core` unit + property tests | ≥ 80 | 347 (historical summary, not a v3.1.3 rerun) |
+| Private Bytes, current v3.1.4 | — | **NOT RUN** in this wording review; do not substitute the Working Set/RSS value above |
+| Single-file `veil.exe` size | ≤ 14 MiB = 14,680,064 B | Current v3.1.4 build: **14,259,200 B (13.60 MiB)**, `ProductVersion=3.1.4`; final Release asset size/SHA-256 are recorded in [release facts](docs/qa/release-facts-2026-11-27.md). Historical builds are not interchangeable (single product: offline Mermaid engine + full `mermaid.js` + resvg, lazy-initialised) |
+| `veil-core` unit + property tests | ≥ 80 | 347 (historical summary, not a v3.1.4 rerun) |
 | E2E assertions | ≥ 20 | 41 (historical summary: open→save→reopen, table+image paste, find/replace→crash recovery→self-clean) |
-| Markdown roundtrip (no edits: output == input bytes; byte comparison) | 100% | 100% (historical summary, not a v3.1.3 rerun) |
+| Markdown roundtrip (no edits: output == input bytes; byte comparison) | 100% | 100% (historical summary, not a v3.1.4 rerun) |
 | CommonMark 0.31.2 — 652 official examples, A / C / D | — | Historical public summary (2026-10-28, pre-v3): A 652/652 · C 652/652 · D 652/652 |
 | CommonMark 0.31.2 — same 652 examples, B | — | Historical public summary (2026-10-28, pre-v3): B_EXPORT_EXACT 629/652 · B_CANON 630/652 (**not full exact/canonical HTML compatibility**) |
 | GFM — separate 23-example corpus (Tables 8 / TaskList 2 / Strikethrough 2 / Autolinks 11) | — | Historical public summary (2026-10-28, pre-v3): A/C/D 23/23; B_CANON 12/23; the 11 autolink cases were observation-only in that summary. **Not a claim of full GFM compatibility** |
@@ -241,7 +241,7 @@ Historical comparison of **Veil 0.1.0 and MarkText 0.23.0**, on the same machine
 | Artifact / installation footprint (**different definitions**) | 5.46 MiB, one `veil.exe` | 488.95 MB, total installation directory | **No ratio**: a single exe and an installation directory are not the same artifact |
 | Cold start (process create → main window handle; five-run median) | 30 ms | 30 ms | Tie for this proxy only; **not first-frame or time-to-interactive equivalence** |
 
-These are historical P2 measurements, not a current v3.1.3 comparison. In particular, the 40.76 MB Working Set/RSS observation above must not be compared with this table's Private Bytes values. For the current artifact, use its matching Release and `veil.exe.sha256`.
+These are historical P2 measurements, not a current v3.1.4 comparison. In particular, the 40.76 MB Working Set/RSS observation above must not be compared with this table's Private Bytes values. For the current artifact, use its matching Release and `veil.exe.sha256`.
 
 Dependency blacklist: `tokio`, `wasmtime`, any webview crate (`webview2-com`/`wry`, etc.). Introducing any of these is a violation.
 
@@ -285,11 +285,11 @@ Baseline: 2026-11-28, source version 3.1.0 (key set unchanged since the 2026-11-
 
 ## Document Status & Wording Register
 
-Status baseline for this wording review: **source version 3.1.0, 2026-11-28**. This register prevents historical evidence from being read as current acceptance.
+Status baseline for this wording review: **source version 3.1.4, 2026-12-08**. This register prevents historical evidence from being read as current acceptance.
 
 | Material | Status and permitted reading |
 |---|---|
-| `README.md` / `README.zh-CN.md` | Current feature and default documentation. Measurement and release figures above are historical; current v3.1.3 performance and release re-acceptance were not rerun in this review. |
+| `README.md` / `README.zh-CN.md` | Current feature and default documentation. Measurement and release figures above are historical; current v3.1.4 performance and release re-acceptance were not rerun in this review. |
 | `docs/commercial/LANDING.md` / `LANDING.zh-CN.md` | Current public summary without unverified size or performance numbers; capability limits link back to these READMEs. |
 | `docs/commercial/RELEASE-ARTICLE-3.0.zh-CN.md` | Historical v3.0.1 snapshot (2026-11-23), not current release evidence. |
 | `PRIVACY.md` / `SUPPORT.md` | Current data and support boundaries: local reports are not automatically uploaded, remote-image opt-in persists, and Check for Updates only opens the Release page. |
@@ -297,7 +297,7 @@ Status baseline for this wording review: **source version 3.1.0, 2026-11-28**. T
 | `docs/review/evaluation/EVALUATION-FINAL-v3.0.md` | Historical v3.0.1 engineering-gate evaluation only; not evidence of aesthetics, reputation, adoption, revenue, or market status. |
 | `docs/review/evaluation/EVALUATION-v3.1.0.md` | Evaluation written for v3.1.1: per-dimension ratings, unclosed items, and the claims this release must not make. |
 | `docs/review/external-matters.md` | Release blockers, production-signing status, certificate renewal plan and the P1/P2/P3 todo tiers. |
-| Local `evidence/` v3.0.0 build records | Historical only; the local evidence bundle was removed in the 2026-11-28 cleanup and is not distributed. Not valid for v3.1.3 size, SHA-256, or release PASS. |
+| Local `evidence/` v3.0.0 build records | Historical only; the local evidence bundle was removed in the 2026-11-28 cleanup and is not distributed. Not valid for v3.1.4 size, SHA-256, or release PASS. |
 | `.trae/` (local AI workspace) | Gitignored and never distributed. Paths quoted in historical documents are records of where evidence lived locally, not files shipped with this repository. |
 | `docs/review/P2-benchmark.md` | Historical 2026-10-30 Veil 0.1.0 / MarkText 0.23.0 comparison; retain its machine, corpus, run-count, metric and artifact definitions. |
 
@@ -342,7 +342,7 @@ Status baseline for this wording review: **source version 3.1.0, 2026-11-28**. T
 
 ## Privacy, Security & Support
 
-Veil is distributed free of charge, under the MIT license. By design it contains **no telemetry and no background update checks**. **Help → Check for Updates** only opens the official Release page in the system browser; it is not an in-process update request. Remote images are off by default under a persistent setting: once enabled, subsequently opened documents containing them can make on-demand requests without another prompt. External links and mermaid.live require explicit user actions. Crash and diagnostic reports are generated locally and are not automatically uploaded; they leave the machine only when you choose to submit them. Trusted production signing and real SmartScreen behaviour remain **NOT RUN**; v3.1.3 ships **UNSIGNED**. The v3.1.1 tag's GitHub Actions run `46159504267` passed; the v3.1.3 tag's run `46242745123` also passed and published the four expected assets, all **UNSIGNED**. A scoped local packet capture is recorded in [PRIVACY.md](PRIVACY.md) and is not a blanket zero-egress claim.
+Veil is distributed free of charge, under the MIT license. By design it contains **no telemetry and no background update checks**. **Help → Check for Updates** only opens the official Release page in the system browser; it is not an in-process update request. Remote images are off by default under a persistent setting: once enabled, subsequently opened documents containing them can make on-demand requests without another prompt. External links and mermaid.live require explicit user actions. Crash and diagnostic reports are generated locally and are not automatically uploaded; they leave the machine only when you choose to submit them. Trusted production signing and real SmartScreen behaviour remain **NOT RUN**; v3.1.4 ships **UNSIGNED**. The v3.1.1 tag's GitHub Actions run `46159504267` passed; the v3.1.3 tag's run `46242745123` also passed and published the four expected assets, all **UNSIGNED**. A scoped local packet capture is recorded in [PRIVACY.md](PRIVACY.md) and is not a blanket zero-egress claim.
 
 - [PRIVACY.md](PRIVACY.md) — what is and is not collected, local data locations, network capabilities and defaults, remote images, diagnostic reports, how to delete data
 - [SECURITY.md](SECURITY.md) — supported versions (3.x), private vulnerability reporting, report contents and scope
@@ -351,13 +351,13 @@ Veil is distributed free of charge, under the MIT license. By design it contains
 
 ## Trust & Verification Status
 
-The current `v3.1.3` release is **UNSIGNED**, as was v3.1.1. No production or development certificate is configured in the release pipeline; the workflow logs record `UNSIGNED` rather than silently substituting a signature. The self-signed development certificate `CN=Veil Development (Long-term)` (SHA-1 thumbprint `86C8793A44EF01EE1633BCF769244894326B4526`; NotAfter `2031-11-23T05:06:11Z`) was used only in a local 2026-11-23 pipeline check and is trusted only on that development machine. Other machines will report an unknown publisher, and SmartScreen may warn or block.
+The current `v3.1.4` release is **UNSIGNED**, as was v3.1.1. No production or development certificate is configured in the release pipeline; the workflow logs record `UNSIGNED` rather than silently substituting a signature. The self-signed development certificate `CN=Veil Development (Long-term)` (SHA-1 thumbprint `86C8793A44EF01EE1633BCF769244894326B4526`; NotAfter `2031-11-23T05:06:11Z`) was used only in a local 2026-11-23 pipeline check and is trusted only on that development machine. Other machines will report an unknown publisher, and SmartScreen may warn or block.
 
 The following external verifications remain **NOT RUN** — they require actions beyond this repository:
 
 - **Trusted production signing**: Three candidate paths are recorded in [docs/review/external-matters.md](docs/review/external-matters.md): SignPath Foundation (free OV for qualifying open-source), Azure Artifact Signing (US$9.99/month), and commercial OV/EV (US$129+/year). All require identity verification and/or payment that only the maintainer can complete. No production certificate has been applied for or purchased, and no signing secrets are configured.
 - **Real SmartScreen with MotW downloads**: Requires a trusted production certificate above. Microsoft's SmartScreen reputation system accumulates over time; even with a trusted signature, the first release may still warn.
-- **Remote GitHub Actions evidence**: the v3.1.1 `v*` tag triggered run `46159504267`; both jobs (`core-linux`, `release`) passed and the Release carries `veil.exe`, its sidecar, and the installer with its sidecar (size/SHA from the sidecars). The previous v3.1.0 run `46089558590` also passed. For v3.1.3, the tag's Actions run is the authoritative record.
+- **Remote GitHub Actions evidence**: the v3.1.1 `v*` tag triggered run `46159504267`; both jobs (`core-linux`, `release`) passed and the Release carries `veil.exe`, its sidecar, and the installer with its sidecar (size/SHA from the sidecars). The previous v3.1.0 run `46089558590` also passed. For v3.1.4, the tag's Actions run is the authoritative record.
 - **Cross-machine trust revocation drill**: Depends on having a real CRL/AIA infrastructure that comes only with a trusted public CA or enterprise PKI. Self-signed certificates have no public revocation mechanism.
 
 ### Recommended next steps (when you are ready)

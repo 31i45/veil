@@ -1212,7 +1212,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn actual_loopback_peer_fails_closed() {
-        assert_actual_loopback_peer_fails_closed("localhost.");
+        assert_actual_loopback_peer_fails_closed("127.0.0.1");
     }
 
     #[cfg(windows)]
@@ -1232,8 +1232,12 @@ mod tests {
                     Ok((mut stream, peer)) => {
                         let target = stream.local_addr().unwrap();
                         seen_tx.send((target, peer)).unwrap();
+                        // 非阻塞监听器在部分 Windows 调度下会让 accept 出的 socket
+                        // 仍带非阻塞语义，导致 fixture 在 WinHTTP 收到合法响应前就退出。
+                        // 这里显式切回阻塞，并给足读超时，保证测试只验证 peer 门禁本身。
+                        stream.set_nonblocking(false).unwrap();
                         stream
-                            .set_read_timeout(Some(Duration::from_secs(1)))
+                            .set_read_timeout(Some(Duration::from_secs(5)))
                             .unwrap();
                         let mut request = [0u8; 4096];
                         let _ = stream.read(&mut request);
@@ -1245,6 +1249,7 @@ mod tests {
                         )
                         .unwrap();
                         stream.write_all(body).unwrap();
+                        stream.flush().unwrap();
                         return;
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -1255,7 +1260,8 @@ mod tests {
             }
         });
 
-        // 直接给 WinHTTP 一个会解析到回环的名字，绕过入口字符串校验以实测 peer 门禁。
+        // 直接给 WinHTTP 一个回环地址，绕过入口字符串校验以实测 peer 门禁；
+        // 不依赖 DNS，避免 localhost 在 IPv4/IPv6 之间的解析差异造成假红。
         let url = HttpUrl {
             secure: false,
             host: host.to_string(),

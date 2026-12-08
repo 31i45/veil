@@ -34,13 +34,23 @@ use std::sync::{Arc, OnceLock};
 /// `load_system_fonts()` 会枚举全部系统字体目录（本机实测每次约 135 ms）。
 /// 每次渲染都重扫会让每个 Mermaid 结果在 UI 线程上付出百毫秒级代价
 /// （一帧内回包多个块时叠加成秒级卡顿）。字体库在解析期只读，用 `Arc` 共享。
+#[cfg(test)]
+static FONTDB_INITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn system_fontdb() -> &'static Arc<resvg::usvg::fontdb::Database> {
     static FONTS: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
     FONTS.get_or_init(|| {
+        #[cfg(test)]
+        FONTDB_INITS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut db = resvg::usvg::fontdb::Database::new();
         db.load_system_fonts();
         Arc::new(db)
     })
+}
+
+#[cfg(test)]
+fn fontdb_init_count() -> usize {
+    FONTDB_INITS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// 把 SVG 文本光栅化为 RGBA 位图。
@@ -149,19 +159,19 @@ mod tests {
     #[test]
     fn repeated_svg_rasterization_does_not_rescan_system_fonts() {
         // 回归锁：系统字体库必须进程内只扫描一次。修复前每次渲染都重扫
-        // （本机 30 次 ≈ 4070 ms，约 135 ms/次），一帧内多个 Mermaid 回包会冻结 UI；
-        // 修复后只做 Arc 克隆 + SVG 解析/光栅化。上限取修复后实测上方一个数量级，
-        // 只拦「又回到每次重扫」级别的回归。
-        let n = 30;
-        let t = std::time::Instant::now();
-        for _ in 0..n {
-            let _ = svg_to_bitmap(VALID_SVG, 2.0).expect("svg");
+        // （本机 30 次 ≈ 4070 ms，约 135 ms/次），一帧内多个 Mermaid 回包会冻结 UI。
+        // 用初始化计数而不是墙钟阈值断言，避免 debug 并行测试的 CPU 争用造成假红。
+        let _ = super::svg_to_bitmap(VALID_SVG, 2.0).expect("warm-up svg");
+        let inits = super::fontdb_init_count();
+        assert_eq!(inits, 1, "系统字体库必须恰好初始化一次，实际 {inits}");
+
+        for _ in 0..30 {
+            let _ = super::svg_to_bitmap(VALID_SVG, 2.0).expect("svg");
         }
-        let total_ms = t.elapsed().as_secs_f64() * 1e3;
-        println!("PROBE name=svg_font_cache metric=total_ms value={total_ms:.1} unit=ms");
-        assert!(
-            total_ms <= 2_000.0,
-            "{n} 次 SVG 光栅化耗时 {total_ms:.1}ms，疑似每次都重扫系统字体"
+        assert_eq!(
+            super::fontdb_init_count(),
+            inits,
+            "30 次 SVG 光栅化后系统字体库被重复初始化"
         );
     }
 }

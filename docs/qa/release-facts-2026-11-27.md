@@ -15,6 +15,7 @@
 ### 本机门禁（2026-12-08）
 
 - `cargo test --workspace -- --test-threads=1`：**2387 行合计 passed / 0 failed / 23 ignored**（26 个测试结果组，含 doc-tests）。
+- `cargo test --workspace`（CI 并行口径）：**PASS，0 failed**；修复前两个回归锁在 CPU 争用下假红（loopback fixture 非阻塞继承、字体库墙钟阈值），已改为阻塞 fixture + IPv4 回环与初始化计数断言。
 - `cargo fmt --all -- --check`：通过（exit 0）。
 - `cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**（exit 0）。
 - `pwsh -NoProfile -File tools/third_party_notices.ps1 -Check`：**OK**（362 packages）。

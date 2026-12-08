@@ -152,7 +152,7 @@ Veil 不宣称所有 Markdown / Mermaid 语法在渲染模式、源码模式、H
 
 除渲染与导出外，本节同时记录未验证项与既定产品决策：
 
-- **人工项（assisted 流程，用户只做物理动作）**：两项必测（DPI、真机 IME）已于 2026-11-28 执行，一项可选冒烟（实体打印）保留；三条流程统一为「一条命令启动、分步提示、自动截图/落盘、自动生成判定表」，脚本在 `tools/verify/assisted/{dpi,print,ime}.ps1`，说明见 `tools/verify/assisted/README.md`。当前状态：系统 DPI 100/125/150/200 四档**首帧 PASS**，逐档点按/拖选命中经用户人工执行并确认 **PASS（2026-11-28，未落盘 jsonl）**；实体打印机出纸**不做**（用户决定：PDF 就是打印产物，Print-to-PDF 已覆盖分页）；真机微软拼音六步 **PASS**；微软五笔**不做**（用户决定）。未执行项一律不构成 PASS。其余未验证项：Linux 桌面；真实断网抓包归因；无 CJK 字体的系统与只读导出目标。v3.1.1 tag 的远端 GitHub Actions run `46159504267` 已 **PASS**（`core-linux` + `release`），Release 含预期四件资产；v3.1.3 tag 的 run `46242745123` 同样 **PASS** 并发布同样的四件资产。高对比度已有一次真实系统切换 PASS（228 ms）与强制高对比度复验截图（见 `docs/qa/release-facts-2026-11-27.md`），但极端主题的实际观感仍需人工确认。无障碍支持已移除，见下方「无障碍」章节。
+- **人工项（assisted 流程，用户只做物理动作）**：两项必测（DPI、真机 IME）已于 2026-11-28 执行，一项可选冒烟（实体打印）保留；三条流程统一为「一条命令启动、分步提示、自动截图/落盘、自动生成判定表」，脚本在 `tools/verify/assisted/{dpi,print,ime}.ps1`，说明见 `tools/verify/assisted/README.md`。当前状态：系统 DPI 100/125/150/200 四档**首帧 PASS**，逐档点按/拖选命中经用户人工执行并确认 **PASS（2026-11-28，未落盘 jsonl）**；实体打印机出纸**不做**（用户决定：PDF 就是打印产物，Print-to-PDF 已覆盖分页）；真机微软拼音六步 **PASS**；微软五笔**不做**（用户决定）。未执行项一律不构成 PASS。其余未验证项：真实断网抓包归因；无 CJK 字体的系统与只读导出目标。v3.1.1 tag 的远端 GitHub Actions run `46159504267` 已 **PASS**（`core-linux` + `release`），Release 含预期四件资产；v3.1.3 tag 的 run `46242745123` 同样 **PASS** 并发布同样的四件资产。高对比度已有一次真实系统切换 PASS（228 ms）与强制高对比度复验截图（见 `docs/qa/release-facts-2026-11-27.md`），但极端主题的实际观感仍需人工确认。无障碍支持已移除，见下方「无障碍」章节。
 - **断行依赖：`unicode-linebreak` 结论为 NO-GO（决策记录，不是待办）**：现有断行逻辑已覆盖 99%+ 的真实文本，评估后不引入 `unicode-linebreak`——收益不足以抵消新增依赖。这是已记录的决策，请勿理解为「即将支持」。
 - **字体来自系统，仓库不内嵌**：正文按 `fontdb` 枚举出的已安装字体排版；仓库与产物都不内嵌任何字体文件，因此字族选择不会改变 `veil.exe` 的体积。可在「设置 → 正文字体族」中选择任意已安装字族；所选字族缺少某个字形时（例如只含拉丁字形的字族用于中文），自动回退到系统 CJK 字体，不出现方块。
 - **源码模式的两种排版**：源码模式对同一份字节提供两种排版。默认是「纯文本行视图」：每个物理行（含空行）都是可寻址行，↑/↓ 会停在空行上。关闭「设置 → 源码模式：纯文本行视图」后回到「块布局 + 显示标记」：块间空行不是独立可寻址行，按 ↑/↓ 会直接跳到相邻块（空行仍可删除：在下一段开头按 Backspace 删掉一个换行，`Ctrl+Z` 可恢复）。两种排版的保存字节完全相同。
@@ -167,7 +167,7 @@ Veil **不提供屏幕阅读器 / UIA 支持**。AccessKit/UIA 层已于提交 `
 
 前置：Rust stable（edition 2021）。验收环境：Windows 11 23H2+；Windows 10 已有使用者实测可用，预期可正常运行，但不在正式验收矩阵内；Mica 亚克力在不可用时自动降级为纯色。
 
-**平台边界：Veil 是 Windows-only 桌面应用。** 不宣称 `veil.exe` 的界面、Windows 集成与发布产物可在 Linux 或 macOS 构建、运行。只有平台无关的 `veil-core` 纳入 Linux CI：release workflow 的 `core-linux` job 在 Ubuntu 执行 `cargo check -p veil-core` 与 `cargo test -p veil-core`。Linux job 变绿只证明 core 的跨平台编译与测试，不代表提供或支持 Linux 应用。
+**平台边界：Veil 是 Windows-only 桌面应用。** 不宣称 `veil.exe` 的界面、Windows 集成与发布产物可在 Linux 或 macOS 构建、运行。`veil-core` 按设计保持平台无关，但不是受支持的 Linux 产物，也不再运行 Linux CI；所有 CI 与发布门禁均只在 Windows 上执行。
 
 界面语言默认跟随 Windows 显示语言：中文系统使用 zh-CN，英文系统使用 en-US，其他语言统一回落 en-US。也可以在「设置 → 界面语言」中手动选择中文或 English；选择会保存并在重启后生效，选回「自动」即恢复跟随系统。所有界面文案均有中英两份，英文系统上不存在回退到中文的缺口。`VEIL_UI_LANG=zh-CN|en-US` 仅用于 QA，它会覆盖「自动」但不覆盖设置里的手动选择。正文、导出内容与图内文字不随界面翻译。
 
@@ -191,7 +191,7 @@ pwsh -NoProfile -File tools/verify/probe-gate.ps1
 
 门禁刻意保持很薄：构建 release 测试二进制、串行一次性跑完全部 ignored 探针、把输出 tee 到 `docs/qa/probe-gate-<date>.md`，并以 cargo 的退出码退出。**每条探针在测试内断言自己的回归上限或结构不变量**——单次观测在测试内采 3 次并按 p50 断言，归因/诊断探针必须给出非平凡的分项结果，而不是只打印。没有外部基线 JSON、指标正则解析、p50/p95 阈值策略或噪声地板。**FAIL 只意味着探针自身的断言失败。** SKIP 只用于环境缺失（例如系统没有 CJK 字体），绝不记成 PASS。`mindmap_viewbox_debug` 已改为常规断言，只有设置 `VEIL_MINDMAP_DUMP=1` 时才落盘 SVG。
 
-Release CI 在 `v*` tag push 与 `workflow_dispatch` 时运行。手动触发默认 `dry_run=true`，执行 Linux core check/test 以及 Windows 构建、测试、clippy、产物边界、冒烟、可选 Authenticode/RFC3161 签名与签名后的 SHA-256 校验，但不创建、不上传 GitHub Release；只有 `v*` tag push 可以发布。任何冒烟失败都不得用 `continue-on-error` 掩盖。
+Release CI 在 `v*` tag push 与 `workflow_dispatch` 时运行。手动触发默认 `dry_run=true`，执行 Windows 构建、测试、clippy、产物边界、冒烟、可选 Authenticode/RFC3161 签名与签名后的 SHA-256 校验，但不创建、不上传 GitHub Release；只有 `v*` tag push 可以发布。任何冒烟失败都不得用 `continue-on-error` 掩盖。
 
 ## 零级门禁：真实启动冒烟
 

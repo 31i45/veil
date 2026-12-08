@@ -19,6 +19,7 @@ Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的
 - 代码块高亮复用缓存并跳过围栏行；Mermaid 异步预览按同源同主题缓存 SVG，重复预览请求 80.1 → 8.4 ms
 - 视觉契约：新增 `border_strong` 区分功能描边与装饰 chrome；滚动条闲置 alpha 对齐阶梯，悬停/拖动对 `chrome_bg` ≥3:1
 - 菜单与弹层统一走 `popup_layout_bounded`：长菜单不越窗口底边，支持滚轮/键盘滚动并绘制细滚动条
+- CI 与发布聚焦 Windows 单产物：删除 `core-linux` job；`veil-core` 仍保持平台无关，但不再维护 Linux CI 覆盖，避免为不存在的 Linux 产品消耗门禁时间
 
 ### Fixed
 
@@ -27,7 +28,8 @@ Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的
 - 错误徽标改为 2px danger 环 + 镂空 + 感叹号线稿；新增浮层零位移与大纲停靠回归
 - 清除占位 alpha 裸值 48，归入 20% alpha 阶梯
 - 菜单快捷键提示与实际绑定不一致（30 条提示全部可达）
-- 并行 CI 下两个回归锁的假红：loopback fixture 显式切回阻塞并改用 IPv4 回环地址；系统字体库回归锁改为初始化计数断言，不再依赖墙钟阈值
+- 并行 CI 下回归锁的假红：loopback fixture 显式切回阻塞并改用 IPv4 回环地址；系统字体库回归锁改为初始化计数断言；QuickJS 病态 eval 子进程等待上限 5 s → 30 s，避免调度饥饿误判，同时仍能拦住中断器失效的无限循环
+- 依赖审计：`serde_json` 1.0.154 → 1.0.157（修复 RUSTSEC-2026-0649 / RUSTSEC-2026-0650），`pin-project-lite` 0.2.18 → 0.2.19（解除 yanked）；移除 `deny.toml` 中已不再命中的两条例外
 
 ### Docs
 

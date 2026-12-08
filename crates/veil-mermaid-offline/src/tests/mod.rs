@@ -60,7 +60,10 @@ fn pathological_single_eval_has_a_real_deadline() {
                 assert!(status.success(), "{mode} child failed: {status}");
                 break;
             }
-            if started.elapsed() > Duration::from_secs(5) {
+            // 子进程自身的 deadline 是 200 ms；父进程只负责发现“完全挂死”。
+            // CI 并行门禁会用满所有核心，5 s 可能只是调度饥饿；30 s 仍能可靠
+            // 拦住中断器失效导致的无限循环。
+            if started.elapsed() > Duration::from_secs(30) {
                 let _ = child.kill();
                 let _ = child.wait();
                 panic!("{mode} eval did not terminate when the deadline elapsed");

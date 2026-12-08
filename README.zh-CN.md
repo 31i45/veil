@@ -221,7 +221,7 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 | 10 万字文档击键→提交上屏延迟 p95 | ≤ 16 ms | p50 2.231–2.268 ms · p95 2.556–2.615 ms · max ≤3.468 ms（`perf_20k_blocks` 21,000 块 / 300 样本，2 次，历史构建 2026-11-21 commit `0d229eb`；最差 p95 2.615 ms ≤ 16 ms。早期 10k 记录：0.973 / 1.566 ms） |
 | 10 万字文档内存（**Working Set / RSS**） | ≤ 150 MB | 40.76 MB（20 页深滚动后的单点观察；2026-11-05，pre-v3 构建；公开摘要未保留精确 commit；**不是 Private Bytes**） |
 | 当前 v3.1.4 的 Private Bytes | — | 本轮文档纠偏 **NOT RUN**；不得用上方的 Working Set/RSS 数值替代 |
-| 单文件 `veil.exe` 体积 | ≤ 14 MiB = 14,680,064 B | 当前 v3.1.4 构建实测：**14,259,200 B（13.60 MiB）**，`ProductVersion=3.1.4`；最终 Release 资产大小/SHA-256 记录在[发布事实](docs/qa/release-facts-2026-11-27.md)。不同历史构建不可混用（单一产物：离线 Mermaid 引擎 + 完整 `mermaid.js` + resvg，引擎惰性初始化） |
+| 单文件 `veil.exe` 体积 | ≤ 14 MiB = 14,680,064 B | 当前 v3.1.4 构建实测：**14,260,224 B（13.60 MiB）**，`ProductVersion=3.1.4`；最终 Release 资产大小/SHA-256 记录在[发布事实](docs/qa/release-facts-2026-11-27.md)。不同历史构建不可混用（单一产物：离线 Mermaid 引擎 + 完整 `mermaid.js` + resvg，引擎惰性初始化） |
 | `veil-core` 单元+属性测试数 | ≥ 80 | 347（历史摘要，非 v3.1.4 复测） |
 | e2e 断言数 | ≥ 20 | 41（历史摘要：打开→保存→重开、表格+图片粘贴落盘、查找替换→崩溃恢复→自清） |
 | Markdown 往返一致率（无编辑时输出 == 输入字节；按字节比较） | 100% | 100%（历史摘要，非 v3.1.4 复测） |

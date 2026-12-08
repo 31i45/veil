@@ -21,8 +21,8 @@
 - `pwsh -NoProfile -File tools/third_party_notices.ps1 -Check`：**OK**（362 packages）。
 - `cargo deny check`：**advisories / bans / licenses / sources 全 OK**；`serde_json` 1.0.154 → 1.0.157（RUSTSEC-2026-0649/0650），`pin-project-lite` 0.2.18 → 0.2.19（解除 yanked）；移除两条已不命中的 advisory 例外。
 - CI/发布范围：仅 Windows 单产物；已删除 `core-linux` job，`veil-core` 仍保持平台无关但不再占用 Linux CI。
-- `cargo build --release --bin veil`：成功；`veil.exe` **14,259,200 B**（约 13.60 MiB），`ProductVersion=3.1.4`。
-- tier-0 smoke：**PASS**（`launch_ms=239`，标题 `veil — veil-isolation-input.md`，退出码 0，隔离校验 PASS）。
+- `cargo build --release --bin veil`：成功；`veil.exe` **14,260,224 B**（约 13.60 MiB），`ProductVersion=3.1.4`。
+- tier-0 smoke：**PASS**（`launch_ms=443`，标题 `veil — veil-isolation-input.md`，退出码 0，隔离校验 PASS）。
 
 ## v3.1.3 发布轮（2026-11-29）
 

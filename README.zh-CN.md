@@ -167,7 +167,7 @@ Veil **不提供屏幕阅读器 / UIA 支持**。AccessKit/UIA 层已于提交 `
 
 前置：Rust stable（edition 2021）。验收环境：Windows 11 23H2+；Windows 10 已有使用者实测可用，预期可正常运行，但不在正式验收矩阵内；Mica 亚克力在不可用时自动降级为纯色。
 
-**平台边界：Veil 是 Windows-only 桌面应用。** 不宣称 `veil.exe` 的界面、Windows 集成与发布产物可在 Linux 或 macOS 构建、运行。`veil-core` 按设计保持平台无关，但不是受支持的 Linux 产物，也不再运行 Linux CI；所有 CI 与发布门禁均只在 Windows 上执行。
+**平台边界：Veil 是 Windows-only 桌面应用。** 不宣称 `veil.exe` 的界面、Windows 集成与发布产物可在 Linux 或 macOS 构建、运行。`veil-core` 按设计保持平台无关，但不是受支持的 Linux 产物。push/tag 与 release CI 均不运行 Linux job；仅保留一个手动触发的 [`Core Portability`](.github/workflows/core-portability.yml) workflow，供维护者在大版本变更时检查 `veil-core`，其结果不代表提供或支持 Linux 应用。
 
 界面语言默认跟随 Windows 显示语言：中文系统使用 zh-CN，英文系统使用 en-US，其他语言统一回落 en-US。也可以在「设置 → 界面语言」中手动选择中文或 English；选择会保存并在重启后生效，选回「自动」即恢复跟随系统。所有界面文案均有中英两份，英文系统上不存在回退到中文的缺口。`VEIL_UI_LANG=zh-CN|en-US` 仅用于 QA，它会覆盖「自动」但不覆盖设置里的手动选择。正文、导出内容与图内文字不随界面翻译。
 

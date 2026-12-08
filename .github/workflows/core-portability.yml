@@ -1,0 +1,41 @@
+name: Core Portability (manual)
+
+# 只用于大版本变更时由维护者主动触发的跨平台哨兵。
+# 不在 push / tag 上运行，也不是 release.yml 的依赖；日常升级发布不经过这里。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要验证的 branch / tag / SHA'
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  core-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+
+      - name: Cache cargo builds
+        uses: Swatinem/rust-cache@v2
+
+      # veil-core 按设计保持平台无关；这里只验证 core 没有被 Windows-only
+      # API 污染，不代表提供 Linux 应用或 Linux 支持。
+      - name: Check veil-core
+        run: cargo check -p veil-core
+
+      - name: Test veil-core
+        run: cargo test -p veil-core

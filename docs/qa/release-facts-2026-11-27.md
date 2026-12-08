@@ -24,6 +24,20 @@
 - `cargo build --release --bin veil`：成功；`veil.exe` **14,260,224 B**（约 13.60 MiB），`ProductVersion=3.1.4`。
 - tier-0 smoke：**PASS**（`launch_ms=443`，标题 `veil — veil-isolation-input.md`，退出码 0，隔离校验 PASS）。
 
+### Release（2026-12-08）
+
+- tag：`v3.1.4`；tag commit `a8538e5`。Release id **473129682**。
+- GitHub Actions Release run **47964556386**：`release` job **success**（Windows-only；`core-linux` 已移除）。
+- 资产恰好四件，均为 **UNSIGNED**：
+  | 资产 | 字节数 | SHA-256 |
+  |---|---:|---|
+  | `veil.exe` | 14,280,192 | `5c26fea6aff5e92bede4bbcd581901fc88de8c5370b052908bbe53f66f0c8b1f` |
+  | `veil-setup-3.1.4.exe` | 6,863,584 | `fe29d2891df32030f33fc697404c7e3608f9af3a09528c553fe78d10ba454e29` |
+  | `veil.exe.sha256` | 76 | sidecar |
+  | `veil-setup-3.1.4.exe.sha256` | 88 | sidecar |
+- 校验：下载两个 exe 并按各自 sidecar 首字段重算 SHA-256，逐字符一致（`match=True`）。
+- 注：本机构建 14,260,224 B 与 CI 产物 14,280,192 B 存在构建环境差异；对外以 Release 资产与其 sidecar 为准。生产签名、真实 SmartScreen 与跨机信任仍为 **NOT RUN**。
+
 ## v3.1.3 发布轮（2026-11-29）
 
 > 补丁版：对抗审计残余风险收口 + 仓库清理 + 发布文档纠偏。v3.1.2 发布轮未产出 Release，其 tag 已删除。

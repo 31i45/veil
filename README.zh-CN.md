@@ -221,7 +221,7 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 | 10 万字文档击键→提交上屏延迟 p95 | ≤ 16 ms | p50 2.231–2.268 ms · p95 2.556–2.615 ms · max ≤3.468 ms（`perf_20k_blocks` 21,000 块 / 300 样本，2 次，历史构建 2026-11-21 commit `0d229eb`；最差 p95 2.615 ms ≤ 16 ms。早期 10k 记录：0.973 / 1.566 ms） |
 | 10 万字文档内存（**Working Set / RSS**） | ≤ 150 MB | 40.76 MB（20 页深滚动后的单点观察；2026-11-05，pre-v3 构建；公开摘要未保留精确 commit；**不是 Private Bytes**） |
 | 当前 v3.1.4 的 Private Bytes | — | 本轮文档纠偏 **NOT RUN**；不得用上方的 Working Set/RSS 数值替代 |
-| 单文件 `veil.exe` 体积 | ≤ 14 MiB = 14,680,064 B | 当前 v3.1.4 构建实测：**14,260,224 B（13.60 MiB）**，`ProductVersion=3.1.4`；最终 Release 资产大小/SHA-256 记录在[发布事实](docs/qa/release-facts-2026-11-27.md)。不同历史构建不可混用（单一产物：离线 Mermaid 引擎 + 完整 `mermaid.js` + resvg，引擎惰性初始化） |
+| 单文件 `veil.exe` 体积 | ≤ 14 MiB = 14,680,064 B | 当前 v3.1.4 Release 资产：**14,280,192 B（13.62 MiB）**，`ProductVersion=3.1.4`；SHA-256 `5c26fea6…c8b1f`（完整值见[发布事实](docs/qa/release-facts-2026-11-27.md)）。不同历史构建不可混用（单一产物：离线 Mermaid 引擎 + 完整 `mermaid.js` + resvg，引擎惰性初始化） |
 | `veil-core` 单元+属性测试数 | ≥ 80 | 347（历史摘要，非 v3.1.4 复测） |
 | e2e 断言数 | ≥ 20 | 41（历史摘要：打开→保存→重开、表格+图片粘贴落盘、查找替换→崩溃恢复→自清） |
 | Markdown 往返一致率（无编辑时输出 == 输入字节；按字节比较） | 100% | 100%（历史摘要，非 v3.1.4 复测） |
@@ -343,7 +343,7 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 
 ## 隐私、安全与支持
 
-Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后台更新检查**。**帮助 → 检查更新**只用系统浏览器打开官方 Release 页，不在进程内发起更新请求。远程图片默认关闭，开关状态持久保存：开启后，之后打开含远程图片的文档可按需发起请求，不再逐次提示。外部链接与 mermaid.live 需要用户显式操作。崩溃与诊断报告在本地生成、不自动上传；只有你主动提交时才离开本机。可信生产签名与真实 SmartScreen 仍为 **NOT RUN**；v3.1.4 发布为 **UNSIGNED**。v3.1.1 tag 的 GitHub Actions run `46159504267` 已 PASS；v3.1.3 tag 的 run `46242745123` 同样 PASS 并发布预期四件资产，均为 **UNSIGNED**。历史本机范围受限抓包记录见 [PRIVACY.md](PRIVACY.md)，不代表全场景零出站已验证。
+Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后台更新检查**。**帮助 → 检查更新**只用系统浏览器打开官方 Release 页，不在进程内发起更新请求。远程图片默认关闭，开关状态持久保存：开启后，之后打开含远程图片的文档可按需发起请求，不再逐次提示。外部链接与 mermaid.live 需要用户显式操作。崩溃与诊断报告在本地生成、不自动上传；只有你主动提交时才离开本机。可信生产签名与真实 SmartScreen 仍为 **NOT RUN**；v3.1.4 发布为 **UNSIGNED**。v3.1.1 tag 的 GitHub Actions run `46159504267` 已 PASS；v3.1.3 tag 的 run `46242745123` 与 v3.1.4 tag 的 run `47964556386` 同样 PASS 并发布预期四件资产，均为 **UNSIGNED**。历史本机范围受限抓包记录见 [PRIVACY.md](PRIVACY.md)，不代表全场景零出站已验证。
 
 - [PRIVACY.md](PRIVACY.md) — 收集与不收集什么、本地文件位置、网络能力与默认值、远程图片、诊断报告、如何删除数据
 - [SECURITY.md](SECURITY.md) — 支持版本（3.x）、私密漏洞报告渠道、报告内容与范围
@@ -358,7 +358,7 @@ Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后�
 
 - **可信生产签名**：三条候选路径记录在 [docs/review/external-matters.md](docs/review/external-matters.md)：SignPath Foundation（合格开源项目免费 OV）、Azure Artifact Signing（US$9.99/月）、商业 OV/EV（US$129+/年）。所有路径都需要只能由维护者亲自完成的身份验证和/或付费。尚未申请或购买任何生产证书，也未配置签名 secrets。
 - **真实 SmartScreen + MotW 下载**：需要先有上面的可信生产证书。Microsoft SmartScreen 信誉系统随时间累积；即使有可信签名，首次发布仍可能警告。
-- **远端 GitHub Actions 证据**：v3.1.1 的 `v*` tag 触发 run `46159504267`，`core-linux` 与 `release` 均通过；Release 含 `veil.exe`、其 sidecar、安装包及其 sidecar（大小与 SHA 取 sidecar）。上一次 v3.1.0 run `46089558590` 同样通过。v3.1.4 以该 tag 的 Actions run 为准。
+- **远端 GitHub Actions 证据**：v3.1.1 的 `v*` tag 触发 run `46159504267`；v3.1.3 的 run `46242745123` 与 v3.1.4 的 run `47964556386` 同样 PASS 并发布预期四件资产。从 v3.1.4 起发布流程为 Windows-only（`release` job）；`core-linux` job 已移除，因为 Veil 是 Windows-only 产品。大小与 SHA 以各 Release 的 sidecar 为准。
 - **跨机信任吊销演练**：依赖于真实 CRL/AIA 基础设施，这只有在可信公共 CA 或企业 PKI 下才有。自签名证书没有公共同名吊销机制。
 
 ### 建议的下一步（当你准备好时）

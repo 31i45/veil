@@ -878,16 +878,12 @@ impl LayoutEngine {
         }
         spans.sort_by_key(|(s, _)| s.as_ptr() as usize);
         buffer.set_rich_text(spans, &default_attrs, Shaping::Advanced, None);
-        if plain {
-            // 纯文本行视图：不折行（超长行水平溢出由帧裁剪），行高恒等于正文行高。
-            buffer.set_wrap(Wrap::None);
-            buffer.set_size(None, None);
-        } else {
-            // WordOrGlyph：按 UAX #14 断行机会折行（CJK 逐字可断 + 行首/行尾禁则
-            // 由 CL/OP 类天然生效），单个超宽词（长 URL 等）回退逐字形断行。
-            buffer.set_wrap(Wrap::WordOrGlyph);
-            buffer.set_size(Some(width), None);
-        }
+        // WordOrGlyph：按 UAX #14 断行机会折行（CJK 逐字可断 + 行首/行尾禁则
+        // 由 CL/OP 类天然生效），单个超宽词（长 URL 等）回退逐字形断行。
+        // 源码纯文本行视图同口径折行：长物理行在版心内产生多个视觉行（Issue #14），
+        // 一物理行仍是一个合成块，文档字节与保存结果不变。
+        buffer.set_wrap(Wrap::WordOrGlyph);
+        buffer.set_size(Some(width), None);
         buffer.shape_until_scroll(&mut self.font_system, false);
         let mut height = buffer
             .layout_runs()

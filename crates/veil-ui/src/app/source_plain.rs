@@ -41,9 +41,14 @@ impl App {
         let layout = SourceLayout::new(&text);
         let scale = self.input_state.scale;
         let line_h = (self.engine.doc_line_height() * scale).max(1.0);
+        // 长行按版心软换行，单行可能占多个视觉行：视口外块直接使用 `est_h`，
+        // 必须按「字节数 / 每行容量」预估折行数，否则滚动条与总高在长行进入视口前
+        // 只按一行计高，滚动或跳转时几何会突然伸缩（Issue #14）。
+        let chars_per_line = self.chars_per_line().max(1.0);
         let mut blocks = Vec::with_capacity(layout.line_count());
         for line in 0..layout.line_count() {
             let (start, end) = layout.line_range(line).unwrap_or((0, 0));
+            let wrapped = ((end - start) as f32 / chars_per_line).ceil().max(1.0);
             blocks.push(crate::document::block_index::BlockGeom {
                 id: BlockId(SOURCE_PLAIN_ID_BASE + line as u64),
                 kind: BlockKind::Paragraph,
@@ -53,7 +58,7 @@ impl App {
                 end_line: 0,
                 top: 0.0,
                 height: 0.0,
-                est_h: line_h,
+                est_h: line_h * wrapped,
                 words: 0,
                 container: BlockContainer::default(),
                 details_parent: None,

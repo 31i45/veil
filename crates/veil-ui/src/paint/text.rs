@@ -375,7 +375,7 @@ impl App {
         let caret = self.effective_caret();
         let base = self.base_key();
         let reveal_all = self.source_mode();
-        // 纯文本行视图：等宽、不折行、统一行高（合成行块已在 ensure_layouts_visible 建好）。
+        // 纯文本行视图：等宽、按版心软换行、统一行高（合成行块已在 ensure_layouts_visible 建好）。
         self.engine.set_plain_lines(self.source_plain_active());
         // 脚注编号表：每轮构建一次（O(引用数)），块内查询 O(1)，不逐块回查会话。
         let footnotes = self.footnote_ctx();

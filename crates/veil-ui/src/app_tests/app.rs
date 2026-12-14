@@ -3250,3 +3250,224 @@ fn source_plain_save_writes_buffer_bytes_unchanged() {
         .expect("保存应写盘");
     assert_eq!(saved, original.as_bytes(), "写盘字节必须等于缓冲区字节");
 }
+
+/// Issue #14：默认源码纯文本行视图下长行按版心软换行 —— 多个视觉行、字形不越界、
+/// 文档字节不变；DPI 变化后按新缩放重排仍不越界。
+#[test]
+fn source_plain_long_line_wraps_within_content_width() {
+    let store = MemStore::default();
+    let long = "word ".repeat(240);
+    // 无空格长 URL：WordOrGlyph 回退逐字形断行，不得再次被版心裁掉。
+    let url = format!("https://example.com/{}", "a".repeat(300));
+    // 连续中文无空格：CJK 逐字可断，同样不得被裁切。
+    let cjk = "中文长行折行验证".repeat(60);
+    let text = format!("{long}\n{url}\n{cjk}\nnext");
+    let mut a = app(&text, None, false, &store);
+    a.config.source_plain_lines = true;
+    a.perform_action(Action::OpenSourceMode);
+    a.paint();
+    assert_eq!(a.index.blocks.len(), 4, "一物理行一合成块");
+    let line_h = BASE_LINE_HEIGHT * a.input_state.scale;
+    for idx in [0usize, 1, 2] {
+        let id = a.index.blocks[idx].id;
+        let runs = a.cache.layouts[&id].buffer.layout_runs().count();
+        assert!(runs > 1, "长行必须产生多个视觉行（块 {idx}），实际 {runs}");
+        assert!(
+            a.cache.layouts[&id].height > line_h * 1.5,
+            "块高须随折行增高（块 {idx}）"
+        );
+    }
+    let width = a.content_width();
+    for idx in [0usize, 1, 2] {
+        let id = a.index.blocks[idx].id;
+        for run in a.cache.layouts[&id].buffer.layout_runs() {
+            for g in run.glyphs {
+                assert!(
+                    g.x + g.w <= width + 1.0,
+                    "字形不得越过版心: {} > {width}",
+                    g.x + g.w
+                );
+            }
+        }
+    }
+    assert_eq!(doc_text(&a), text, "软换行不改变文档字节");
+
+    // 缩放变化：缓存按新键重排，字形仍不越过新版心。
+    a.input_state.scale = 1.5;
+    a.paint();
+    let width = a.content_width();
+    for idx in [0usize, 1, 2] {
+        let id = a.index.blocks[idx].id;
+        for run in a.cache.layouts[&id].buffer.layout_runs() {
+            for g in run.glyphs {
+                assert!(
+                    g.x + g.w <= width + 1.5,
+                    "缩放后字形不得越过版心: {} > {width}",
+                    g.x + g.w
+                );
+            }
+        }
+    }
+}
+
+/// Issue #14：软换行后 Up/Down 与 Home/End 按视觉行工作，且不跨出当前物理行。
+#[test]
+fn source_plain_wrapped_line_navigates_by_visual_line() {
+    let store = MemStore::default();
+    let long = "word ".repeat(240);
+    let text = format!("{long}\ntail");
+    let mut a = app(&text, None, false, &store);
+    a.config.source_plain_lines = true;
+    a.perform_action(Action::OpenSourceMode);
+    a.paint();
+    let line_len = long.len();
+
+    assert!(a.editor.set_caret(0));
+    a.window_state.goal_x = None;
+    a.route_key(Key::Down);
+    let down = a.editor.caret();
+    assert!(
+        down > 0 && down < line_len,
+        "Down 应停在当前物理行的下一视觉行: {down}"
+    );
+    // 光标屏幕几何与 IME 候选框锚点同源：y 随视觉行下移而增大。
+    let (_, y_wrapped, _) = a.caret_screen();
+    assert!(a.editor.set_caret(0));
+    let (_, y_first, _) = a.caret_screen();
+    assert!(
+        y_wrapped > y_first,
+        "视觉行光标/IME 锚点 y 须下移: {y_wrapped} vs {y_first}"
+    );
+
+    // 视觉行内任意位置按 Home 回到该视觉行首，End 到该视觉行尾。
+    assert!(a.editor.set_caret(down + 5));
+    a.input_state.mods = Mods::default();
+    a.route_key(Key::Home);
+    assert_eq!(a.editor.caret(), down, "Home 回到本视觉行首");
+    a.route_key(Key::End);
+    let end = a.editor.caret();
+    assert!(
+        end > down + 5 && end <= line_len,
+        "End 到本视觉行尾且不出物理行: {end}（..={line_len}）"
+    );
+
+    // Shift+Home 选择范围严格落在本视觉行内，不跨物理行。
+    a.input_state.mods = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    a.route_key(Key::Home);
+    a.input_state.mods = Mods::default();
+    let sel = a.editor.selection().expect("Shift+Home 应产生选区");
+    assert_eq!(
+        (sel.start.min(sel.end), sel.start.max(sel.end)),
+        (down, end),
+        "选区落在本视觉行内"
+    );
+    assert!(a.editor.set_caret(end));
+
+    // 继续下移到尾部物理行后再下移，才跨出长行进入下一行。
+    a.window_state.goal_x = None;
+    while a.editor.caret() < line_len {
+        a.route_key(Key::Down);
+    }
+    a.window_state.goal_x = None;
+    a.route_key(Key::Down);
+    let crossed = a.editor.caret();
+    assert!(
+        (line_len + 1..=text.len()).contains(&crossed),
+        "跨出长行后落到下一物理行内: {crossed}（{}..={}）",
+        line_len + 1,
+        text.len()
+    );
+    assert_eq!(doc_text(&a), text);
+}
+
+/// Issue #14：视口外长行的估算高度计入折行，滚动几何与 Ctrl+End 落点一致。
+#[test]
+fn source_plain_offscreen_long_line_estimate_counts_wrapping() {
+    let store = MemStore::default();
+    let long = "word ".repeat(400);
+    let mut text = String::new();
+    for i in 0..300 {
+        text.push_str(&format!("line {i:03}\n"));
+    }
+    let long_start = text.len();
+    text.push_str(&long);
+    text.push('\n');
+    let mut a = app(&text, None, false, &store);
+    a.config.source_plain_lines = true;
+    a.perform_action(Action::OpenSourceMode);
+    a.paint();
+
+    let idx = a.index.blocks.len() - 2; // 末块是文末空行
+    let g = &a.index.blocks[idx];
+    assert_eq!(g.range.start, long_start, "定位长行块");
+    let line_h = BASE_LINE_HEIGHT * a.input_state.scale;
+    assert!(
+        g.est_h > line_h * 2.0,
+        "视口外长行必须按折行估算高度: {} vs {line_h}",
+        g.est_h
+    );
+    assert!(
+        g.height > line_h * 2.0,
+        "长行块几何高度须采用折行估算: {}",
+        g.height
+    );
+
+    a.input_state.mods = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
+    a.route_key(Key::End);
+    a.input_state.mods = Mods::default();
+    assert_eq!(a.editor.caret(), text.len(), "Ctrl+End 到文档尾");
+    a.paint();
+    assert!(a.caret_in_viewport(), "Ctrl+End 后光标须可见");
+}
+
+/// Issue #14：长代码行软换行不破坏「一行一块」与空行可停、可删模型。
+#[test]
+fn source_plain_long_code_line_keeps_blank_line_model() {
+    let store = MemStore::default();
+    let code = "x".repeat(600);
+    let text = format!("a\n\n```\n{code}\n```\n\nb");
+    let mut a = app(&text, None, false, &store);
+    a.config.source_plain_lines = true;
+    a.perform_action(Action::OpenSourceMode);
+    a.paint();
+    assert_eq!(doc_text(&a), text, "源码字节不变");
+
+    let code_start = text.find(&code).unwrap();
+    let code_end = code_start + code.len();
+    let code_id = a
+        .index
+        .blocks
+        .iter()
+        .find(|g| g.range.start == code_start)
+        .expect("长代码行应有独立合成块")
+        .id;
+    assert!(
+        a.cache.layouts[&code_id].buffer.layout_runs().count() > 1,
+        "长代码行同样软换行"
+    );
+
+    assert!(a.editor.set_caret(2), "空行起点");
+    a.window_state.goal_x = None;
+    a.route_key(Key::Down);
+    assert_eq!(a.editor.caret(), 3, "空行下移落到围栏行");
+    a.route_key(Key::Down);
+    let in_code = a.editor.caret();
+    assert!(
+        (code_start..=code_end).contains(&in_code),
+        "继续下移进入长代码行: {in_code}"
+    );
+    // 空行仍可删除：Backspace 只去掉一个换行。
+    assert!(a.editor.set_caret(2));
+    a.route_key(Key::Backspace);
+    assert_eq!(
+        doc_text(&a),
+        text.replacen('\n', "", 1),
+        "删除空行只去掉一个换行"
+    );
+}

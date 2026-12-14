@@ -2,6 +2,25 @@
 
 Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的 commit log。
 
+## v3.1.5 — 2026-12-14
+
+> 补丁版：`v3.1.4` 之后 2 个提交。无产品功能新增；修复 Issue #14（源码模式长行横向溢出窗口），并把跨平台哨兵降为手动触发。
+
+### Fixed
+
+- Issue #14：源码模式「纯文本行视图」的长物理行按版心软换行，不再横向溢出窗口右缘。折行与正文同口径（UAX #14：CJK 逐字可断、行首/行尾禁则生效、超宽单词回退逐字形断行）；一物理行仍是一个合成块，文档字节与保存结果不变
+- 源码模式的视口外行高按折行数预估：滚动条与总高不再在长行进入视口时才突然伸缩
+- 回归锁：`source_plain_long_line_wraps_within_content_width`、`source_plain_wrapped_line_navigates_by_visual_line`、`source_plain_offscreen_long_line_estimate_counts_wrapping`、`source_plain_long_code_line_keeps_blank_line_model`
+
+### Changed
+
+- 新增 `core-portability.yml`：`veil-core` 的平台无关性检查改为维护者 `workflow_dispatch` 手动触发，不参与 push / tag 门禁，也不是 `release.yml` 的依赖。理由与此前移除 Linux CI 一致：Veil 只发布 Windows 产物，日常发布不为此消耗门禁时间
+
+### Docs
+
+- 发布前清理：删除本地 `target/`、空目录与旧日志，仓库内只保留当前实现、可复现脚本与仍被文档引用的证据
+- README 双语文档同步版本号、发布事实与工作流清单
+
 ## v3.1.4 — 2026-12-08
 
 > 补丁版：`v3.1.3` 之后 30 个提交的收敛发布。无产品功能新增；包含 CommonMark 残余清零、性能与高亮缓存回填、视觉契约清偿、菜单溢出修复与质量门禁补强。

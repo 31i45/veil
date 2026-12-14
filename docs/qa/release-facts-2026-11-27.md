@@ -2,6 +2,34 @@
 
 > 本页为人工维护的交付事实。`report-2026-11-27.md` 由语法矩阵测试生成，运行测试会覆写，请勿手工追加。
 
+## v3.1.5 发布轮（2026-12-14）
+
+> 补丁版：`v3.1.4` 之后 2 个提交。无产品功能新增；修复 Issue #14（源码模式纯文本行视图长行横向溢出窗口），并把跨平台哨兵降为手动触发。
+
+### 本机门禁（2026-12-14）
+
+- `cargo test --workspace -- --test-threads=1`：**2391 行合计 passed / 0 failed / 23 ignored**（26 个测试结果组，含 doc-tests）。
+- `cargo fmt --all -- --check`：通过（exit 0）。
+- `cargo clippy --workspace --all-targets -- -D warnings`：**0 warnings**（exit 0）。
+- `tools/third_party_notices.ps1`：重新生成 **362 packages**（`产品：Veil 3.1.5`）；`-Check` 由远端 CI 复核通过。
+- CommonMark 0.31.2 一致性（`cargo test -p veil-core --test conformance -- --nocapture`）：A 652/652 · B_EXPORT_EXACT 652/652 · B_CANON 652/652 · C 650/652 · D 650/652；C/D 的两处差异为产品 GFM 裸 URL 自动成链（#0611/#0612）。
+- `cargo build --release --bin veil`：成功；`veil.exe` **14,260,224 B**（约 13.60 MiB），`ProductVersion=3.1.5`。
+- tier-0 smoke：**PASS**（`launch_ms=220`，标题 `veil — veil-isolation-input.md`，退出码 0，隔离校验 PASS）。
+
+### Release（2026-12-14）
+
+- tag：`v3.1.5`；tag commit `a38fcae`。Release id **481334079**。
+- GitHub Actions Release run **49245120083**：`release` job **success**（Windows-only）。
+- 资产恰好四件，均为 **UNSIGNED**：
+  | 资产 | 字节数 | SHA-256 |
+  |---|---:|---|
+  | `veil.exe` | 14,280,192 | `d4e3a370f9a0d387018922d56f3433858fee7a3377a254e7cee1ea89d611826a` |
+  | `veil-setup-3.1.5.exe` | 6,863,180 | `1678d1a797377f1083ca15b0a77aebddffc394240e77e0a8208ead348f49041c` |
+  | `veil.exe.sha256` | 76 | sidecar |
+  | `veil-setup-3.1.5.exe.sha256` | 88 | sidecar |
+- 校验：下载两个 exe 并按各自 sidecar 首字段重算 SHA-256，逐字符一致（`match=True`）。
+- 注：本机构建 14,260,224 B 与 CI 产物 14,280,192 B 存在构建环境差异；对外以 Release 资产与其 sidecar 为准。生产签名、真实 SmartScreen 与跨机信任仍为 **NOT RUN**。
+
 ## v3.1.4 发布轮（2026-12-08）
 
 > 补丁版：`v3.1.3` 之后 30 个提交的收敛发布。无产品功能新增；包含 CommonMark 残余清零、性能与高亮缓存回填、视觉契约清偿、菜单溢出修复与质量门禁补强。

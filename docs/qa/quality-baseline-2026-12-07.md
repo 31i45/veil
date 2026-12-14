@@ -104,6 +104,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 - **Stage 5 追加**：D8/D9 自动化证据回填；新增只读目标保存与 PDF 字体子集回归锁（19,704,352 → 21,920 B，约 0.11%）。详见 `stage1-evaluation-2026-12-07.md` §13。
 - **Stage 12 追加（2026-12-08）**：Q-D5-01 口径修订并关闭；`perf_gate` 全项 PASS（全量 234.48 ms / 首帧 89.0 ms / 击键 p99 0.291 ms / RSS 66.3 MB / exe 14,240,256 B）。实测硬下限：715 个代码块冷解析 109.45 ms，即使零高亮仍需约 145 ms；顺序微优化无法进 100 ms，且不采用 Basic 塑形、估算块高或延迟高亮等降质方案。
 - **v3.1.4 发布轮追加（2026-12-08）**：清理后串行全量 `cargo test --workspace -- --test-threads=1` 为 **2387 passed / 0 failed / 23 ignored**；`cargo fmt --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 零警告；release 产物与 tier-0 smoke 见发布事实。
+- **v3.1.5 发布轮追加（2026-12-14）**：串行全量 `cargo test --workspace -- --test-threads=1` 为 **2391 passed / 0 failed / 23 ignored**（26 个测试结果组，含 doc-tests）；`cargo fmt --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 零警告；release 产物 14,260,224 B 与 tier-0 smoke PASS（launch_ms 220）见发布事实。
 - **结论**：自动化门禁全绿（0 FAIL）。Q-D5-01 已按产品口径关闭；端到端首帧 89.0 ms 与击键 p99 0.291 ms 均达标。Phase 1 可以关闭。
 
 ---

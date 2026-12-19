@@ -186,7 +186,7 @@ ST0 章程与边界
 
 - **入口**：RC 红队放行。
 - **出口**：已发布产物：签名 exe、SBOM、安装包、发布说明、回滚包、归档记录。
-- **check**：`signtool verify /pa /all /v`；RFC3161 时间戳；SBOM 与 `Cargo.lock` 一致；安装/卸载/升级 smoke；SHA 侧车。**已执行（2026-12-19）：fail-closed —— 无证书，`SIGNING REQUIRED` exit 1；内部 unsigned-beta RC `3.1.5-rc.1`（`782cc2bce4fc5b8d`）含 SBOM 362/记录全 passed，signing/安装门 NOT_RUN；未发布、未动 tag。见 `docs/qa/evidence/ac1-st9/03-st9-report.md`**。
+- **check**：`signtool verify /pa /all /v`；RFC3161 时间戳；SBOM 与 `Cargo.lock` 一致；安装/卸载/升级 smoke；SHA 侧车。**已执行（2026-12-19）：fail-closed —— 无证书，`SIGNING REQUIRED` exit 1；内部 unsigned-beta RC `3.1.5-rc.1`（`375d5833019cad7e`，14,579,200 B，launch 765 ms）含 SBOM 362/记录全 passed，signing/安装门 NOT_RUN；未发布、未动 tag。见 `docs/qa/evidence/ac1-st9/03-st9-report.md`**。
 - **产物**：签名产物、SBOM、release notes、安装验证、归档索引。
 - **负责人**：发布 + 安全 + 文档。
 - **WIP**：1 个发布候选。

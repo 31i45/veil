@@ -1,7 +1,7 @@
 AC-1 ST9 发布门报告（03）
 ==========================
 日期：2026-12-19
-HEAD：`398b89b`（版本号 3.1.5-rc.1）
+HEAD：`556ecd3`（版本号 3.1.5-rc.1；RC 在**干净 detached worktree** @ 556ecd3 构建）
 版本：`3.1.5-rc.1`
 **裁决：fail-closed（未发布）** —— 无证书 ⇒ 不签、不切正式发布、不动既有 tag。
 
@@ -14,12 +14,12 @@ HEAD：`398b89b`（版本号 3.1.5-rc.1）
 ## 2. 产物（内部 unsigned-beta，不得发布）
 | 项 | 值 |
 |---|---|
-| 路径 | `release-bundle/veil-v3.1.5-rc.1/`（exe / sha256 侧车 / pdb / SBOM / 合规四件 / record） |
-| 字节 | 14,562,304 B（13.89 MiB ≤ 14 MiB） |
-| SHA-256 前 16 | `782cc2bce4fc5b8d`（exe = bundle exe = 侧车 = record 一致） |
-| 内嵌 commit | `398b89b`（record `build.commit=398b89b`，无 `-dirty`） |
-| SBOM | `veil-v3.1.5-rc.1.cdx.json`，components 362 == `Cargo.lock` 362，audit PASS |
-| record | build/smoke/archive/checksum 全 `passed`；`artifact_class=unsigned-beta`；`release_ready=false`；`status=skipped` |
+| 路径 | `release-bundle/veil-v3.1.5-rc.1/`（exe / sha256 侧车 / pdb / SBOM / 合规四件 / record；由干净 worktree 构建后复制回主树） |
+| 字节 | 14,579,200 B（13.90 MiB ≤ 14 MiB） |
+| SHA-256 前 16 | `375d5833019cad7e`（exe = bundle exe = 侧车 = record 一致） |
+| 内嵌 commit | `556ecd3`（record `build.commit=556ecd3`，无 `-dirty`；工作树 clean） |
+| SBOM | `veil-v3.1.5-rc.1.cdx.json`（bundle 内），components 362 == `Cargo.lock` 362，audit PASS |
+| record | build/smoke/archive/checksum 全 `passed`（smoke launch_ms=765 ≤1000）；`artifact_class=unsigned-beta`；`release_ready=false`；`status=skipped` |
 
 ## 3. 发布门 check 逐条
 | 检查 | 结果 |
@@ -46,7 +46,7 @@ HEAD：`398b89b`（版本号 3.1.5-rc.1）
 5. 上一版本发布包（v3.1.4 等）可用性验证。
 
 ## 6. 结论与下一步
-ST9 **未达成「已发布产物」出口**：fail-closed 生效，产出内部 unsigned-beta RC（`782cc2bce4fc5b8d`）
+ST9 **未达成「已发布产物」出口**：fail-closed 生效，产出内部 unsigned-beta RC（`375d5833019cad7e`）
 及其 SBOM/侧车/record/回滚物，签名与安装门未通过。
 下一步二选一（需用户裁定）：
 - **保持未发布**：进入 ST10 复盘，本周期以「内部候选 + fail-closed」结案；

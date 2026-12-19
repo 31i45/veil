@@ -21,8 +21,10 @@ AC-1 ST9 补充 · 本地自签名（06）
 ## 3. 签名与校验（直接复用 `tools/signing.ps1` 的 sign/assert 函数）
 | 项 | 结果 |
 |---|---|
-| 签名前 SHA-256 前 16 | `95FEF0EF9D85C3AA` |
-| 签名后 SHA-256 前 16 | `A4023972743F6239` |
+| 构建 | HEAD `e118828`（含「移除视图菜单文档统计」），干净树，`cargo build --release -p veil` |
+| 签名前 SHA-256 前 16 | `A27046E0ADEB206B`（14,563,328 B） |
+| 签名后 SHA-256 前 16 | `2D6BE2B18A4CB980`（14,570,784 B，签名增加约 7.4 KB） |
+| 内嵌 commit | `e118828` |
 | signtool sign | `/sha1 86C8793A… /fd SHA256 /tr http://timestamp.digicert.com /td SHA256` 成功 |
 | `Get-AuthenticodeSignature` | `Status=Valid` |
 | 证书链 | 自签名根（本机信任）+ DigiCert TSA 链 |
@@ -30,8 +32,7 @@ AC-1 ST9 补充 · 本地自签名（06）
 | `signtool verify /pa /all /v` | `Successfully verified`，`Number of signatures successfully Verified: 1` |
 | 校验方法 | `signtool verify /pa /all` + `Get-AuthenticodeSignature` |
 
-产物：`release-bundle/veil-v3.1.5-rc.1/veil-signed-local.exe` + `.sha256` 侧车。
-原始 unsigned 的 `veil.exe`、record、SBOM 保持不动（record 仍 `unsigned-beta`）。
+产物：`release-bundle/veil-v3.1.5-rc.1/veil-signed-local.exe` + `.sha256` 侧车（已用本次重建物覆盖旧版）。
 
 ## 4. 为什么没有走 `release.ps1` 的签名步骤
 `release.ps1` 在 Step 7 要求启动冒烟 PASS，之后才进 Step 8 签名。本机环境存在
@@ -51,3 +52,13 @@ AC-1 ST9 补充 · 本地自签名（06）
 ## 6. 结论
 内部控制物的签名机制**可用且已验证**（含 RFC3161 时间戳）；正式签名与公开信任仍留待
 有 CA 证书的发布环境。
+
+## 7. 重建与重签记录（2026-12-20）
+| 时点 | 来源 HEAD | 签名前 | 签名后 |
+|---|---|---|---|
+| 首次 | `556ecd3`（菜单项移除前） | `95FEF0EF9D85C3AA` | `A4023972743F6239` |
+| 重建 | `e118828`（含菜单项移除） | `A27046E0ADEB206B` | **`2D6BE2B18A4CB980`（现行）** |
+
+说明：`release-bundle/` 内的 unsigned `veil.exe` 与 `release-record.json` 仍是 `556ecd3`
+干净 worktree 构建的记录，未被本次重建覆盖（`release.ps1` 的 Step 7 冒烟仍受环境按键注入阻塞，
+无法重出 record）。现行内部签名物以 `veil-signed-local.exe` 为准。

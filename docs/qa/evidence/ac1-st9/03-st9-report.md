@@ -24,7 +24,7 @@ HEAD：`556ecd3`（版本号 3.1.5-rc.1；RC 在**干净 detached worktree** @ 5
 ## 3. 发布门 check 逐条
 | 检查 | 结果 |
 |---|---|
-| `signtool verify /pa /all /v` | **本地自签名 PASS**：`Status=Valid`、`Successfully verified`（`veil-signed-local.exe`，sha 前 16 `A4023972743F6239`）；公开信任/正式签名 **NOT_RUN** |
+| `signtool verify /pa /all /v` | **本地自签名 PASS**：`Status=Valid`、`Successfully verified`（`veil-signed-local.exe`，HEAD `e118828`，sha 前 16 `2D6BE2B18A4CB980`）；公开信任/正式签名 **NOT_RUN** |
 | RFC3161 时间戳 | **PASS（本地签名物）**：`TimestampVerified=True`（DigiCert TSA）；正式发布链路 NOT_RUN |
 | 签名 fail-closed | **PASS**：无 `-AllowUnsignedBeta` 时 `SIGNING REQUIRED` → exit 1（[`01-failclosed.txt`](./01-failclosed.txt)） |
 | SBOM 与 `Cargo.lock` 一致 | **PASS**（362 == 362） |

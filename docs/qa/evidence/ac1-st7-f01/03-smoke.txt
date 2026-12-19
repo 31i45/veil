@@ -1,0 +1,24 @@
+AC-1 ST7 复集成 · 启动冒烟（03）
+================================
+命令：
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/smoke_launch.ps1 \
+  -ExePath "d:/VSCode/Veil/target/release/veil.exe"
+
+结果：**PASS**
+SMOKE PASS stage=pass mode=release launch_ms=436 max_ms=1000
+  hwnd=0x260C00 title="veil — veil-isolation-input.md"
+  exit_code=0 (0x00000000) panic=false timeout_s=5
+  session=1 target_session=1 user_interactive=true desktop=true
+  probe=enum veil_home=isolated
+SMOKE ISOLATION PASS
+  config=veil_home session=veil_home recovery=cleared_in_veil_home
+  appdata_sentinels=unchanged workdir_sentinels=unchanged documents=unchanged
+  fingerprint=path+kind+length+last_write_utc+sha256
+  read_audit=not-covered
+
+解读：
+1) 启动预算 436 ms ≤ 1000 ms。
+2) 关窗在 5 s 内完成（exit 0），未触发未保存确认 ⇒ 本轮没有环境注入的 `Character("0")`。
+3) 隔离检查全 PASS：配置文件/会话/恢复槽都落在隔离 VEIL_HOME，文档与哨兵未变。
+4) 与 ST7 首轮 `close-timeout` 对照，进一步确认那次失败来自环境注入按键（`../ac1-st7/02-smoke-not-run.txt`），
+   不是产品缺陷；F-01 修复没有影响启动/关窗路径。

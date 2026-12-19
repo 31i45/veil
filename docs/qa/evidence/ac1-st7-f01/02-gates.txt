@@ -1,0 +1,41 @@
+AC-1 ST7 复集成门禁（02）
+==========================
+HEAD：5ad3163（F-01 修复 + ST6 补强后的集成基线）
+日期：2026-12-19；全量测试单独跑，期间不并发构建 release。
+
+## 合入内容
+- `2331ae6` fix：启动态 `pointer_known`（F-01）
+- `340d9fa` test：真实 CursorMoved 门禁 + 可判别的 1 s 守卫断言（ST6 V1–V3）
+- `5ad3163` docs：ST6 复核 PASS 证据
+
+## cargo test --workspace --no-fail-fast
+exit=0（**全绿，本轮无环境红**）；日志 [`01-workspace-test.log`](./01-workspace-test.log)
+
+| 目标 | 结果 |
+|---|---|
+| veil lib / docs_policy / real_documents / syntax_matrix | 307 / 17 / 1 / 5（syntax 约 475 s） |
+| veil-core lib + 集成 | 419 / 1 / 1 / 0 / 95 / 2 / 12 / 4 / 1 / 2 / 0 / 1 |
+| veil-mermaid-offline lib | 30 |
+| veil-ui lib | **1565 passed / 0 failed / 15 ignored** |
+| boundary_guard / probe_pixel_baseline / probe_raster_events | 13 / **10** / **9** |
+| doc-tests ×4 | 0 |
+
+## fmt / clippy
+- `cargo fmt --all -- --check` → 0
+- `cargo clippy --workspace --all-targets -- -D warnings` → 0
+
+## 发布产物
+- `cargo build --release -p veil`：2m 08s
+- 体积 **14,562,304 B** ≤ 14,680,064 B（余量 117,760 B）
+- SHA-256 前 16：`1c1b1e51460b9aec`
+- 内嵌 commit 与 HEAD 一致（干净树）
+
+## 启动冒烟
+**PASS**（本轮环境未注入按键）：launch_ms=436 ≤ 1000，exit_code=0，
+isolation PASS（config/session/recovery 均隔离在 veil_home；appdata/workdir/documents 哨兵未变）。
+详见 [`03-smoke.txt`](./03-smoke.txt)。
+历史对照：ST7 首轮因环境注入 `Character("0")` 判 NOT_RUN（`../ac1-st7/02-smoke-not-run.txt`）；
+本轮同环境同脚本 PASS，确认该失败为环境偶发，而非产品缺陷。
+
+## 证据自检
+01/02/03/04 内无 40 位十六进制哈希（7/16 位短标识）。

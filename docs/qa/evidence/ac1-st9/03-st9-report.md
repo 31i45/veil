@@ -44,7 +44,7 @@ HEAD：`556ecd3`（版本号 3.1.5-rc.1；RC 在**干净 detached worktree** @ 5
 ## 5. NOT_RUN（如实）
 1. 正式 CA 签名 / 公开信任链 / SmartScreen（本地自签名与 RFC3161 时间戳已验证，见 [`06-local-signing.txt`](./06-local-signing.txt)）。
 2. 本机安装/卸载/升级 smoke（用户裁定跳过）。
-3. 真机 150% DPI / Mica / 字体回退截图。
+3. 其他 DPI（125%/175%/200%）、混合 DPI 多显示器、字体回退截图；150% DPI + Mica 已取证（[`dpi-150/`](./dpi-150/03-readme.md)）。
 4. S-6 五名非作者走查。
 5. 上一版本发布包（v3.1.4 等）可用性验证。
 

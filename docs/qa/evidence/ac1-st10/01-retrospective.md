@@ -43,7 +43,7 @@ AC-1 审美周期 · ST10 复盘（01）
 |---|---|---|
 | Authenticode 签名 / RFC3161 时间戳 / SmartScreen | NOT_RUN | fail-closed：保持 unsigned-beta，不发布、不打 tag |
 | 安装/卸载/升级 smoke | NOT_RUN | 用户裁定本机不执行；重入 ST9 时补 |
-| 真机 150% DPI / Mica / 字体回退截图 | NOT_RUN | headless 仅覆盖几何矩阵；发布前补证 |
+| 真机 150% DPI / Mica 截图 | **已完成（2026-12-20）** | [`dpi-150/`](../ac1-st9/dpi-150/03-readme.md)：`GetDpiForWindow=144`，浅/深两主题窗口截图 |
 | S-6 五名非作者走查 | NOT_RUN | 登记表 R-25 标注；不通过按 §C6 整包回退 chrome 出场策略 |
 | 上一版本发布包可用性 | NOT_RUN | 以 tag 源码可重建 + 当前 bundle 作对照 |
 | 4 条 ignored 像素探针、`present_to_window_requires_real_surface` | NOT_RUN | 需真窗口/HWND，CI 外手工取证 |

@@ -213,5 +213,6 @@ ST4 设计冻结 → ST5 实现窗（5/5）→ ST6 独立验证 → ST7 集成�
 | ST8 复验：放行（附条件） | [`04-st8-verdict.md`](../qa/evidence/ac1-st8/04-st8-verdict.md)、[`01-rc-candidate.txt` §六](../qa/evidence/ac1-st8/01-rc-candidate.txt) |
 | ST9 fail-closed（内部 RC 3.1.5-rc.1） | [`03-st9-report.md`](../qa/evidence/ac1-st9/03-st9-report.md)、[`01-failclosed.txt`](../qa/evidence/ac1-st9/01-failclosed.txt)、[`02-rc-build.txt`](../qa/evidence/ac1-st9/02-rc-build.txt) |
 | ST9 补充：本地自签名（含时间戳） | [`06-local-signing.txt`](../qa/evidence/ac1-st9/06-local-signing.txt) |
+| ST9 补充：真机 150% DPI / Mica 截图 | [`03-readme.md`](../qa/evidence/ac1-st9/dpi-150/03-readme.md) |
 | ST10 复盘结案 | [`01-retrospective.md`](../qa/evidence/ac1-st10/01-retrospective.md) |
 | 参照树 | [`docs/reference/calmly-parity-tree.md`](../reference/calmly-parity-tree.md) |

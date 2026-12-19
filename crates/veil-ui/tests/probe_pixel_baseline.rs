@@ -582,11 +582,7 @@ fn esc_esc_recalls_retreated_chrome() {
     assert_eq!(app.chrome_state(), QaChromeState::Hidden);
 
     app.press_escape();
-    assert_eq!(
-        app.chrome_state(),
-        QaChromeState::Hidden,
-        "单次 Esc 不召回"
-    );
+    assert_eq!(app.chrome_state(), QaChromeState::Hidden, "单次 Esc 不召回");
     app.press_escape();
     let now = Instant::now();
     app.tick(now + Duration::from_millis(16));
@@ -649,7 +645,10 @@ fn focus_dim_tiers_are_runtime_bound_and_persist() {
     assert_eq!(app.focus_dim_percent(), 48, "切主题后档位必须保持");
     app.set_scale(1.5);
     assert_eq!(app.focus_dim_percent(), 48, "切 DPI 后档位必须保持");
-    assert!(dim_ink_contrast(&mut app) >= 3.0, "深色 48% 压暗后正文仍需 ≥3:1");
+    assert!(
+        dim_ink_contrast(&mut app) >= 3.0,
+        "深色 48% 压暗后正文仍需 ≥3:1"
+    );
 }
 
 #[test]

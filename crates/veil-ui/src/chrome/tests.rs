@@ -2050,11 +2050,7 @@ fn reveal_hides_only_after_delay_and_fades_over_fast() {
     assert_eq!(r.visibility(), Visibility::Revealed, "未满 1 s 不得离场");
     r.update(t0 + HIDE_DELAY, false, false);
     assert_eq!(r.visibility(), Visibility::Revealed, "到期帧只切目标态");
-    r.update(
-        t0 + HIDE_DELAY + crate::tokens::motion::FAST,
-        false,
-        false,
-    );
+    r.update(t0 + HIDE_DELAY + crate::tokens::motion::FAST, false, false);
     assert_eq!(r.visibility(), Visibility::Hidden, "120 ms 淡化后完全退场");
 }
 
@@ -2077,11 +2073,7 @@ fn reveal_esc_recall_window_is_500ms() {
     let mut r = Reveal::default();
     r.update(t0, true, false);
     r.update(t0 + HIDE_DELAY, false, false);
-    r.update(
-        t0 + HIDE_DELAY + crate::tokens::motion::FAST,
-        false,
-        false,
-    );
+    r.update(t0 + HIDE_DELAY + crate::tokens::motion::FAST, false, false);
     assert_eq!(r.visibility(), Visibility::Hidden);
     let h = t0 + Duration::from_secs(5);
     assert!(!r.note_esc(h), "第一次 Esc 只记录时刻");
@@ -2089,14 +2081,8 @@ fn reveal_esc_recall_window_is_500ms() {
         !r.note_esc(h + ESC_RECALL_WINDOW + Duration::from_millis(1)),
         "间隔 >500 ms 不召回"
     );
-    assert!(
-        !r.note_esc(h + Duration::from_millis(1002)),
-        "重新起算"
-    );
-    assert!(
-        r.note_esc(h + Duration::from_millis(1202)),
-        "窗口内召回"
-    );
+    assert!(!r.note_esc(h + Duration::from_millis(1002)), "重新起算");
+    assert!(r.note_esc(h + Duration::from_millis(1202)), "窗口内召回");
     r.update(
         h + Duration::from_millis(1202) + crate::tokens::motion::FAST,
         false,
@@ -2123,10 +2109,7 @@ fn hit_rects_follow_visibility_and_exclude_scrollbar_from_budget() {
     let vp = viewport(900, 700, 1.0);
     let shown = hit_rects(900.0, 700.0, 1.0, vp, 2000.0, None, &[], 0.0, true);
     assert_eq!(
-        shown
-            .iter()
-            .filter(|h| h.kind == HitKind::MenuItem)
-            .count(),
+        shown.iter().filter(|h| h.kind == HitKind::MenuItem).count(),
         MENUS.len(),
         "显示态菜单标题逐条计入命中区"
     );

@@ -79,8 +79,7 @@ pub(crate) mod alpha {
 
     /// 焦点压暗档位闭集（契约 §十二）：28% / 40% / 48%，默认 40%。
     /// 48% 是「更强压暗」档：55% 在浅色主题合成后只有 2.81:1，低于 3.0 门禁。
-    pub const FOCUS_DIM_TIERS: [AlphaStep; 3] =
-        [AlphaStep::P28, AlphaStep::P40, AlphaStep::P48];
+    pub const FOCUS_DIM_TIERS: [AlphaStep; 3] = [AlphaStep::P28, AlphaStep::P40, AlphaStep::P48];
     /// 焦点压暗默认百分比（契约 §十二 第 1 条）。
     pub const FOCUS_DIM_DEFAULT_PERCENT: u8 = 40;
 

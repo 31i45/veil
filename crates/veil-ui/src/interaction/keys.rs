@@ -72,9 +72,7 @@ impl App {
         }
         // 退场态 `Esc` 连按召回（契约 §十一 第 4 条）：无浮层占用时接管 Esc。
         // 菜单/搜索/模态打开时 chrome 恒为显示态，这里的条件不成立，Esc 走原语义。
-        if key == Key::Escape
-            && !self.ui_state.chrome.chrome_visible()
-            && !self.chrome_suppressed()
+        if key == Key::Escape && !self.ui_state.chrome.chrome_visible() && !self.chrome_suppressed()
         {
             let now = Instant::now();
             if self.ui_state.chrome.recall_esc(now) {

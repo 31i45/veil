@@ -598,16 +598,23 @@ impl Chrome {
                     );
                 }
                 NoticeSlot::Overlay => {
-                    self.draw_notice_overlay(frame, engine, &notice_text, win_w, win_h, scale, theme);
+                    self.draw_notice_overlay(
+                        frame,
+                        engine,
+                        &notice_text,
+                        win_w,
+                        win_h,
+                        scale,
+                        theme,
+                    );
                 }
             }
 
             // 离场/入场淡化：以纸面色按覆盖度盖住两条带（covered=0 时不画）。
             if covered > 0.0 {
                 let bg = palette::surface_base(theme);
-                let a = (covered.clamp(0.0, 1.0)
-                    * f32::from(crate::tokens::alpha::OPAQUE))
-                .round() as u8;
+                let a = (covered.clamp(0.0, 1.0) * f32::from(crate::tokens::alpha::OPAQUE)).round()
+                    as u8;
                 let veil = [bg[0], bg[1], bg[2], a];
                 frame.fill_rect(0, 0, frame.width, menu_h.ceil() as u32, veil);
                 let status_y = (win_h - status_h).max(0.0);

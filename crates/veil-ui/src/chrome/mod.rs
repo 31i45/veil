@@ -235,7 +235,6 @@ impl Reveal {
     }
 }
 
-
 pub fn viewport(win_w: u32, win_h: u32, scale: f32) -> Viewport {
     let menu_h = MENU_H * scale;
     let status_h = STATUS_H * scale;

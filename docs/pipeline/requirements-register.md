@@ -65,9 +65,9 @@ V-C1…V-C9 九条合同 + 落点表。三者口径不同（叶子定义、证�
 
 | ID | 需求 | 来源 | 用户价值 | 非目标 | 验收口径 | 优先级 | 状态 |
 |---|---|---|---|---|---|---|---|
-| R-13 | CommonMark/GFM 基础语法零缺失 | MarkText 树 §10 读数 1 | 「源码真值」的底线 | 不为覆盖数量引入非标准语法 | 语法矩阵回归全绿；无 CommonMark/GFM 基础缺口 | P0 | `已落地` |
+| R-13 | CommonMark/GFM 基础语法零缺失 | MarkText 树 §10 读数 1 | 「源码真值」的底线 | 不为覆盖数量引入非标准语法 | 语法矩阵回归全绿；无 CommonMark/GFM 基础缺口 | P0 | `已落地`（契约语料 175 → **200** 条：补齐 `+` 标记、起始号/`)` 分隔符、`~~~` 围栏、夹空格分隔线、Setext-`---`、HTML 块类型 2/3/5/6、`[X]`、白名单标签全量、`\(…\)`、行内脚注、JSON front matter 等变体；逐叶对照见 [`syntax-coverage.md`](../qa/syntax-coverage.md)） |
 | R-14 | 非标准扩展逐项裁决（TeX 变体、Emoji、行内 diff、代码行号） | MarkText B 层 6 项缺失 | 避免「全开不可关」与「全缺」两个极端 | 不暴露 20+ 方言布尔开关 | 每项要么有实现，要么在 §3 有「不实现」理由 | P2 | `待拍板` |
-| R-15 | 相邻元素排列组合双向无干扰 | 用户既定要求 / TPT P3 | 解析渲染的稳定性 | 不做逐元素孤岛验收 | 相邻元素 AB 与 BA 全排列回归；golden 无未归因 diff | P0 | `已落地`（`docs/qa/adjacency-digest.txt` + `view/layout_tests.rs`） |
+| R-15 | 相邻元素排列组合双向无干扰 | 用户既定要求 / TPT P3 | 解析渲染的稳定性 | 不做逐元素孤岛验收 | 相邻元素 AB 与 BA 全排列回归；golden 无未归因 diff | P0 | `已落地`（`docs/qa/adjacency-digest.txt` + `view/layout_tests.rs`；矩阵单元即闭集：`BlockKind` 18 × 18 两边界 + `InlineKind` 12 × 12 × 2/6 边界，合计 2009 条生成式用例，见 [`syntax-coverage.md`](../qa/syntax-coverage.md) §0） |
 
 ### G5 · 工作面（文件树 / 搜索 / 标签 / 只读）
 
@@ -82,7 +82,7 @@ V-C1…V-C9 九条合同 + 落点表。三者口径不同（叶子定义、证�
 
 | ID | 需求 | 来源 | 用户价值 | 非目标 | 验收口径 | 优先级 | 状态 |
 |---|---|---|---|---|---|---|---|
-| R-20 | HTML / PDF / 打印三出口在 Win11 实机可用 | 本周期 ST6 | 交付物可信 | 不为三出口各造一套渲染器 | 三出口各一条实测记录；字体回退链写清 | P0 | `NOT_RUN`（HTML/PDF 已产出文件；打印预览未取到证据） |
+| R-20 | HTML / PDF / 打印三出口在 Win11 实机可用 | 本周期 ST6 | 交付物可信 | 不为三出口各造一套渲染器 | 三出口各一条实测记录；字体回退链写清 | P0 | `NOT_RUN`（HTML/PDF 已产出文件；打印预览未取到证据。补充：5 篇用户样张已走同源导出入口实测 HTML/PDF/打印分页模型，见 [`real-samples-2026-12-19.md`](../qa/evidence/real-samples-2026-12-19.md)；该测试不经 UI 交互路径，不能替代实机走查） |
 | R-21 | 四档 DPI × 四种显示模式的像素契约 | 视觉契约 / D6-02 | 高分屏与高对比可用 | 不做「按 DPI 换布局」 | 每档每模式有截图与像素/布局观察 | P0 | `NOT_RUN`（150% × light/dark/system 已走查；其余三档与 HighContrast 未跑） |
 | R-22 | Linux 原生构建与可复现打包 | Linux P2-0 | 平台扩展 | 本机不做（无 WSL）；不在 P1 ST9 未闭时发布 Linux 产物 | 云端 R16 重出包可复现；本机 `NOT_RUN` | P2 | `参照保留` |
 | R-23 | 生产签名 / SmartScreen | ST9 发布门 | 用户可验证来源 | 不做自签名冒充可信 | `signtool verify` 通过；无证书明确失败 | P0 | `NOT_RUN`（needs-user） |
@@ -118,7 +118,8 @@ V-C1…V-C9 九条合同 + 落点表。三者口径不同（叶子定义、证�
 |---|---|---|---|---|
 | D-1 | Linux 专用打印错误变体在 Windows 上「从未构造」，`clippy -D warnings` 失败（`crates/veil/src/error.rs:645`，枚举 `PrintError`） | 修复后 clippy EXIT=0 | 真实缺陷：对外声明「0 warnings」在 Windows 不成立 | **已修复**：三个变体 + `Display` + `source()` 分支按 `cfg(target_os = "linux")` 门控 |
 | D-2 | `write!` 以单换行结尾（`crates/veil/src/export/head.rs:82`，`clippy::write_with_newline`） | 修复后 clippy EXIT=0 | 真实缺陷，跨平台 | **已修复**：改 `writeln!`，输出字节不变（`veil --lib` 307 passed / 0 failed） |
-| D-3 | `-p veil --test syntax_matrix` 的 `syntax_matrix_surfaces` 失败 | **1846 → 34**（重生成 `adjacency-digest.txt` 后；金样 0 改动） | **已缩小**：主因是 R23 交接包里的摘要清单与自身金样不一致（摘要覆盖全量邻接用例、金样只采样），重生成摘要后 1846 条 HTML 摘要不一致清零；残余 34 条全是 `ADJN` + `HtmlBlock` 组合，报「缺少片段 `&lt;`」而实际输出裸 `<div>` | 残余 34 条需读 ADJN 断言口径后判定「导出转义缺陷」或「矩阵期望错」；不得先改断言 |
+| D-3 | `-p veil --test syntax_matrix` 的 `syntax_matrix_surfaces` 失败 | **1846 → 34 → 0**（重生成 `adjacency-digest.txt`；再修正 ADJN 的 HtmlBlock 标记） | **矩阵期望写错，不是导出缺陷**：`adjn_markers()` 把 `HtmlBlock` 的结构标记写成 `&lt;`，与同一文件 `UNITS[15].markers`（`<div`）、CommonMark 官方例 0150 的期望 HTML（裸 `<div>`）以及 `sanitize_block_html` 的块级白名单（`div` 原样输出）三处互相矛盾。按规范改正标记后 34 条清零，金样 0 改动 | 已修复；结论登记在 [`syntax-coverage.md`](../qa/syntax-coverage.md) §0 与报告 §FAIL 明细（现为「无」） |
+| D-4 | CRLF 文档里「行尾两空格」硬换行丢失 `<br />` | 探针：`甲␠␠\r\n乙` 导出为 `<p>甲\n乙</p>`；LF 同源输出 `<br />`；反斜杠硬换行在 CRLF 下正常 | **真实缺陷（跨平台，影响 Windows 用户）**：`html::text::render_text_gap_lines` 回看原始行尾时用 `&seg[..len-1]`，残留的 `\r` 使尾随空格计数为 0，硬换行判定失效 | **已修复**：先剥 `\r` 再计空格；回归测试 `html::tests::crlf_two_space_hard_break_renders_br` 钉死 |
 
 ## 6. 与工作包的映射
 

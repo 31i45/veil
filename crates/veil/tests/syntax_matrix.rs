@@ -1,9 +1,9 @@
 #![cfg(windows)]
 //! T5：语料驱动测试 harness。
 //!
-//! 读取仓库已提交的 `docs/qa/syntax-matrix.md`（175 条用例），自行解析用例结构，
+//! 读取仓库已提交的 `docs/qa/syntax-matrix.md`（200 条用例），自行解析用例结构，
 //! 在 PARSE / HTML / PDF / PRINT / WYSIWYG / FOCUS / TYPEWRITER 表面执行断言，
-//! 并把汇总写入 `docs/qa/report-2026-11-26.md`；HTML 金样写入/比对
+//! 并把汇总写入 `docs/qa/report-2026-11-27.md`；HTML 金样写入/比对
 //! `docs/qa/golden/html/<CASE>.html`（`UPDATE_GOLDEN=1` 时强制更新）。
 //!
 //! 约定：cwd = `crates/veil`，因此路径统一用 `../../docs/...`。存在 FAIL 时测试失败，
@@ -286,16 +286,16 @@ fn load_matrix() -> Vec<Case> {
         *slot += 1;
     }
     let expected: [(&str, usize); 11] = [
-        ("BLK", 35),
-        ("INL", 20),
-        ("LNK", 9),
-        ("IMG", 11),
+        ("BLK", 46),
+        ("INL", 24),
+        ("LNK", 10),
+        ("IMG", 12),
         ("TBL", 18),
-        ("CODE", 10),
-        ("EXT", 18),
+        ("CODE", 12),
+        ("EXT", 22),
         ("CJK", 15),
-        ("EDGE", 15),
-        ("SEC", 12),
+        ("EDGE", 16),
+        ("SEC", 13),
         ("ADV", 12),
     ];
     for (group, n) in expected {
@@ -304,8 +304,8 @@ fn load_matrix() -> Vec<Case> {
             panic!("组 {group} 条数不符：契约 {n}，实际 {got}");
         }
     }
-    if cases.len() != 175 {
-        panic!("用例总数不符：契约 175，实际 {}", cases.len());
+    if cases.len() != 200 {
+        panic!("用例总数不符：契约 200，实际 {}", cases.len());
     }
     cases
 }
@@ -2989,7 +2989,9 @@ fn adjn_markers(kinds: &[&str]) -> Vec<&'static str> {
             "BlockQuote" => Some("<blockquote"),
             "Admonition" => Some("callout-note"),
             "ThematicBreak" => Some("<hr"),
-            "HtmlBlock" => Some("&lt;"),
+            // 块级原始 HTML 按 CommonMark §4.6 原样输出（官方例 0150 的期望 HTML
+            // 即裸 `<div>`）；只有非白名单标签在块内被转义（ADJI2 另有断言）。
+            "HtmlBlock" => Some("<div"),
             "Details" => Some("<details"),
             _ => None,
         };
@@ -4706,7 +4708,7 @@ fn write_report(rows: &[Row], stats: &MatrixStats, adj_na: &[&Case], adjn_na: &[
     let mut out = String::new();
     out.push_str("# 语法矩阵测试报告（2026-11-27）\n\n");
     out.push_str(&format!(
-        "- 语料：`docs/qa/syntax-matrix.md`（契约 175 条，解析校验通过 {corpus_cases}）\n- 生成式块级相邻（ADJB）：{adj_total} 个有序对（18×18），执行 {adj_exec}，N/A {}\n- 生成式行内相邻（ADJI）：{adji_total} 个用例（12×12×2 边界），执行 {adji_exec}，N/A 0\n- 生成式容器内容（ADJC）：{adjc_total} 个用例（5 类容器×18 单元），执行 {adjc_exec}，N/A 0\n- 生成式块级单换行（ADJN）：{adjn_total} 个有序对（18×18），执行 {adjn_exec}，N/A {}\n- 生成式行内边界（ADJI2）：{adji2_total} 个用例（12×12×6 边界），执行 {adji2_exec}，N/A 0\n- 生成式容器内相邻（ADJC2）：{adjc2_total} 个用例（5×18 自相邻 + 5×4 跨类型），执行 {adjc2_exec}，N/A 0\n- 嵌套容器（ADJX）：{adjx_total} 个组合（3×3），执行 {adjx_exec}，N/A 0\n- 用例总数：{total_cases}\n- 金样：`docs/qa/golden/html/<CASE>.html`（{golden_count} 份；ADJB/ADJI/ADJC/ADJN/ADJI2/ADJC2/ADJX 抽样，`UPDATE_GOLDEN=1` 时更新）\n- 相邻矩阵全量 HTML 摘要：`docs/qa/adjacency-digest.txt`（{adj_exec}+{adji_exec}+{adjc_exec}+{adjn_exec}+{adji2_exec}+{adjc2_exec}+{adjx_exec} 行 SHA-256，运行时重算比对）\n- 命令：`cargo test -p veil --test syntax_matrix`\n\n",
+        "- 语料：`docs/qa/syntax-matrix.md`（契约 200 条，解析校验通过 {corpus_cases}）\n- 生成式块级相邻（ADJB）：{adj_total} 个有序对（18×18），执行 {adj_exec}，N/A {}\n- 生成式行内相邻（ADJI）：{adji_total} 个用例（12×12×2 边界），执行 {adji_exec}，N/A 0\n- 生成式容器内容（ADJC）：{adjc_total} 个用例（5 类容器×18 单元），执行 {adjc_exec}，N/A 0\n- 生成式块级单换行（ADJN）：{adjn_total} 个有序对（18×18），执行 {adjn_exec}，N/A {}\n- 生成式行内边界（ADJI2）：{adji2_total} 个用例（12×12×6 边界），执行 {adji2_exec}，N/A 0\n- 生成式容器内相邻（ADJC2）：{adjc2_total} 个用例（5×18 自相邻 + 5×4 跨类型），执行 {adjc2_exec}，N/A 0\n- 嵌套容器（ADJX）：{adjx_total} 个组合（3×3），执行 {adjx_exec}，N/A 0\n- 用例总数：{total_cases}\n- 金样：`docs/qa/golden/html/<CASE>.html`（{golden_count} 份；ADJB/ADJI/ADJC/ADJN/ADJI2/ADJC2/ADJX 抽样，`UPDATE_GOLDEN=1` 时更新）\n- 相邻矩阵全量 HTML 摘要：`docs/qa/adjacency-digest.txt`（{adj_exec}+{adji_exec}+{adjc_exec}+{adjn_exec}+{adji2_exec}+{adjc2_exec}+{adjx_exec} 行 SHA-256，运行时重算比对）\n- 命令：`cargo test -p veil --test syntax_matrix`\n\n",
         adj_total - adj_exec,
         adjn_total - adjn_exec
     ));

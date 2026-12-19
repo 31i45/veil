@@ -1,0 +1,1238 @@
+|     | shortcut                                 | word        | COMMENT          |
+|:---:|:----------------------------------------:|:-----------:|:----------------:|
+| 1   | <kbd>Ctrl</kbd>+<kbd>A</kbd>             | heAd        | 光标跳到行**首**       |
+| 2   | <kbd>Ctrl</kbd>+<kbd>E</kbd>             | End         | 光标跳到行尾           |
+| 5   | <kbd>Ctrl</kbd>+<kbd>:arrow_left:</kbd>  | Word        | 光标跳到**前**一个词     |
+| 6   | <kbd>Ctrl</kbd>+<kbd>:arrow_right:</kbd> | Word        | 光标跳到**后**一个词     |
+| 3   | <kbd>Ctrl</kbd>+<kbd>U</kbd>             | Undo        | 删除光标**前**所有字母    |
+| 4   | <kbd>Ctrl</kbd>+<kbd>K</kbd>             | Kill        | 删除光标**后**所有字母    |
+| 7   | <kbd>Ctrl</kbd>+<kbd>W</kbd>             | Word        | 删除光标**前**的单词（一组） |
+| 8   | <kbd>Alt</kbd>+<kbd>D</kbd>              | Delete word | 删除光标后的单词         |
+| 9   | <kbd>Alt</kbd>+<kbd>Backspace</kbd>      |             | 删除光标**前**的单词（一个） |
+
+| ID  | 目录             | 说明                                                 |
+|:---:|:--------------:| -------------------------------------------------- |
+| 1   | /root          | 用户目录-管理员                                           |
+| 1   | /home/username | 用户目录-普通用户                                          |
+| 2   | /etc           | 等等 - 配置文件（系统、服务）                                   |
+| 2   | /var           | 参数 - log、ftp、http                                  |
+| 3   | /dev           | 设备                                                 |
+| 3   | /mnt, /media   | 挂载点                                                |
+| 4   | /bin           | 命令 - 用户                                            |
+| 4   | /sbin          | 命令 - 管理员                                           |
+| 5   | /boot          | 启动 - 系统（kernel, initram, grub2-efi.cfg\|grub2.cfg） |
+| 5   | /tmp           | 临时 - 系统                                            |
+| 6   | /run           | 关机后为空 - 系统 （pid）                                   |
+| 6   | /proc          | 关机后为空 - 系统（进程目录, 系统信息）                             |
+| 7   | /usr/local     | 本地相关（编译，手册）                                        |
+
+### ln
+
+|        | 软链接      | 硬链接         |
+|:------:|:--------:|:-----------:|
+| 大小     | 路径中字符的个数 | 和原文件一样，共用空间 |
+| 节点号    | 和原文件不同   | 和原文件相同      |
+| 是同一个文件 | 不是       | 是           |
+| 功能     | 快捷方式     | 简单备份        |
+| 跨分区    | 可以       | 不可以         |
+| 文件     | 可以       | 可以          |
+| 文件夹    | 可以       | **不可以**     |
+
+|                     | 默认  | 指定   | 重定向 |
+|:-------------------:|:---:|:----:|:---:|
+| 标准输入设备/0            | 键盘  | <    | <<  |
+| 标准输出设备/1            | 显示器 | `>`  | >>  |
+| 标准错误输出/2            | 显示器 | 2>   | 2>> |
+| 标准错误重定向到标准输出当前指向的位置 |     | 2>&1 |     |
+
+### 1=stand, 2=error, &=1+2
+
+### ; && ||abc
+
+### 管道`|` ,三通`tee`
+
+### vim 编辑器,vi, `vim`, nano, emacs, gedit
+
+三个模式：命令模式（默认）、输入模式、末行模式
+
+|                                            | character                                                                | word                                                                                                                                                                                                | line                                                        |
+|:------------------------------------------:| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| :set                                       | :set number<br>显示 行号<br>:set cuc<br>显示 光标列                               | :set nonumber<br>取消显示行号                                                                                                                                                                             | :set all<br>查看所有设置变量                                        |
+| Go                                         | <kbd>G</kbd>, n<kbd>G</kbd><br>光标跳至尾行，第n行                                | <kbd>g</kbd><kbd>g</kbd>, n<kbd>g</kbd><kbd>g</kbd><br>光标跳至首行，第n行                                                                                                                                   | :`line-numbe`<br>光标跳至第n行                                    |
+| Arrow                                      | <kbd>h</kbd><kbd><u>j</u></kbd><kbd>k</kbd><kbd>l</kbd><br>光标移动（方向键）     | :arrow_left: :arrow_down: :arrow_up: :arrow_right:                                                                                                                                                  |                                                             |
+| line                                       | <kbd>^</kbd><br>光标跳至行首                                                   | <kbd>$</kbd><br>光标跳至行尾                                                                                                                                                                              |                                                             |
+| word                                       | <kbd>w</kbd><br>光标跳至下一个单词                                                | <kbd>b</kbd><br>光标跳至上一个单词                                                                                                                                                                           |                                                             |
+| delete                                     | <kbd>x</kbd> ==  <kbd>d</kbd><kbd>l</kbd><br>删除光标所在字母                    | <kbd>d</kbd><kbd>w</kbd>, <kbd>d</kbd><kbd>t</kbd><kbd> </kbd><br>光标删除一个词，光标删除至空格                                                                                                                   | <kbd>d</kbd><kbd>d</kbd><br>删除一行                            |
+| yank                                       | <kbd>v</kbd><kbd>y</kbd><br>复制一个字母                                       | <kbd>y</kbd><kbd>w</kbd><br>复制一个单词                                                                                                                                                                  | <kbd>y</kbd><kbd>y</kbd><br>复制一行                            |
+| paste                                      | <kbd>P</kbd><br>粘贴至光标前                                                   | <kbd>p</kbd><br>粘贴至光标后                                                                                                                                                                              | 4<kbd>P</kbd><br>粘贴4遍，在光标前                                  |
+| muti                                       |                                                                          |                                                                                                                                                                                                     | 3<kbd>y</kbd><kbd>y</kbd><br>复制3行                           |
+|                                            | :3,5d<br>删除第3行至第5行                                                       |                                                                                                                                                                                                     |                                                             |
+| <strong style="color: red">VISUAL</strong> | <kbd>v</kbd><br>连续选择                                                     | <kbd>Ctrl</kbd>+<kbd>v</kbd>, <kbd>j</kbd>n, <kbd>I</kbd>, #, <kbd>Esc</kbd><br>块选择，方向键下n次，光标行首插入，<br>插入#号，退出输入模式<br><kbd>Ctrl</kbd>+<kbd>v</kbd>, <kbd>j</kbd>n, <kbd>x</kbd><br>块选择，方向键下n次，删除选择字符 | <kbd>V</kbd>选择行，再使用方向键，<kbd>\<</kbd>左缩进对齐，<kbd>></kbd>右缩进对齐 |
+| Undo                                       | <kbd>u</kbd><br>撤消上一步                                                    | <kbd>U</kbd><br>撤消当前行所有操作                                                                                                                                                                           | <kbd>:</kbd><kbd>e</kbd><kbd>!</kbd><br>撤消当前文件所有操作          |
+| Redo                                       | <kbd>Ctrl</kbd>+<kbd>R</kbd><br>恢复撤消操作                                   |                                                                                                                                                                                                     |                                                             |
+| Replace                                    | <kbd>r</kbd>x<br>替换单个字母为x                                                | <kbd>R</kbd> <kbd>Esc</kbd>\|<kbd>:back:</kbd><br>连续替换模式，退出连续替换模式，恢复                                                                                                                                |                                                             |
+| search                                     | <kbd>/</kbd>word<br>向下查找word<br><kbd>?</kbd>word<br>向上查找word             | <kbd>n</kbd>, <kbd>N</kbd><br>/ - 下一个，上一个<br>? - 上一个，下一个                                                                                                                                            |                                                             |
+| write                                      | <kbd>:</kbd><kbd>w</kbd><kbd>q</kbd> == <kbd>Z</kbd><kbd>Z</kbd><br>保存退出 | <kbd>:</kbd><kbd>w</kbd><kbd> </kbd> path/file<br>另存为                                                                                                                                               | <kbd>:</kbd><kbd>w</kbd><kbd>q</kbd><kbd>!</kbd><br>强制保存退出  |
+| quit                                       | <kbd>:</kbd><kbd>q</kbd><kbd>!</kbd><br>强制退出不保存                          |                                                                                                                                                                                                     |                                                             |
+| Change                                     | <kbd>C</kbd> == <kbd>c</kbd><kbd>$</kbd>​<br>删除至行尾，输入模式                  | <kbd>D</kbd> == <kbd>d</kbd><kbd>\$</kbd><br>删除至行，命令模式                                                                                                                                              |                                                             |
+| switch                                     | :%s/^/# <kbd>Enter</kbd><br>替换所有行，行首为#                                   | :3,5s/#//<kbd>Enter</kbd><br>替换第3行至第5行#号为空，相当于删除#                                                                                                                                                   | :s/old/new/g<br>替换当前行所有old为new                              |
+| :help                                      | :help usr_08.txt                                                         |                                                                                                                                                                                                     |                                                             |
+|                                            | :split<br>当前文件上下分屏                                                       | :vsplit<br>当前文件左右分屏                                                                                                                                                                                 | <kbd>Ctrl</kbd>-<kbd>w</kbd><br>方向键                         |
+|                                            | :nohl<br>取消搜索后的高亮显示                                                      | /suzhen<br>取消搜索后的高亮显示，搜个不存在的词                                                                                                                                                                       |                                                             |
+|                                            | :syntax off<br>关闭语法高亮显示                                                  | :syntax on<br>开启语法高亮显示                                                                                                                                                                              |                                                             |
+| edit                                       | :e /path/file<br>不退出编辑器，关闭当前文件，打开新文件                                     |                                                                                                                                                                                                     |                                                             |
+
+## 6. [管理本地用户和组](http://foundation0.ilt.example.com/slides/)
+
+### User - <strong style="color:red">useradd</strong>, usermod, userdel
+
+### id, <strong style="color:red">su</strong>, <strong style="color:red">sudo</strong>
+
+### <strong style="color:red">passwd</strong>, chage
+
+### Group - <strong style="color:red">groupadd</strong>, groupmod, groupdel
+
+| ID  | FILE        | COMMENT  |
+|:---:|:-----------:|:--------:|
+| 1   | /etc/passwd | account  |
+| 2   | /etc/shadow | password |
+| 3   | /etc/group  | group    |
+
+| ID  | FILE                 |                                                     |
+|:---:| -------------------- | --------------------------------------------------- |
+| 1   | /etc/default/useradd | useradd defaults file                               |
+| 1.a | /etc/skel/           | 模板文件件夹{.bash_logout,.bash_profile,.bashrc,.mozilla} |
+| 2   | **/etc/login.defs**  | 创建用户默认的配置                                           |
+
+## 7. [控制文件访问](http://foundation0.ilt.example.com/slides/)
+
+### <strong style="color:red">chmod</strong> chown  chgrp
+
+### 特殊权限(x)
+
+| User                              | Group                    | Other                      |
+|:---------------------------------:|:------------------------:|:--------------------------:|
+| rwx                               | rwx                      | rwx                        |
+| rw**s**                           | rw**s**                  | rw**t**                    |
+| **suid=4**<br>**4**777            | **sgid=2**<br>**2**777   | **stick=1**<br>**1**777    |
+| 以文件属主身份执行    <br/>/usr/bin/passwd | 新文件继承目录属组    <br/>团队共享目录 | 只有属主和 root 能删<br/>    /tmp |
+
+### umask
+
+> - 新创建文件和文件夹时，创建文件/目录时要减去的权限
+
+| folder | 777 - umask |     |
+|:------:|:-----------:| --- |
+| file   | 666 - umask |     |
+
+## 10. [OpenSSH服务](http://foundation0.ilt.example.com/slides/)
+
+| FILE                   |          | CMD                     | ROLE   |
+|:---------------------- |:--------:|:-----------------------:|:------:|
+| ~/.ssh/known_hosts     | 访问过的主机指纹 |                         | client |
+| ~/.ssh/id_rsa          | 私钥       | ssh-keygen              | client |
+| ~/.ssh/id_rsa.pub      | 公钥       | ssh-keygen, ssh-copy-id | client |
+| ~/.ssh/authorized_keys | 多条公钥     |                         | server |
+
+### 10.1 ssh
+
+### 10.2 ssh-keygen, ssh-copy-id
+
+> PreferredAuthentications    { publickey | password }
+
+>  -i identity_file
+
+### 10.3 sshd_config - 禁止root登录和密码登录
+
+```bash
+# vim /etc/ssh/sshd_config
+```
+
+## 11. [分析和存储日志](http://foundation0.ilt.example.com/slides/)
+
+### 11.1 [rsyslog](http://www.rsyslog.com)
+
+```bash
+lab0
+# systemctl list-unit-files -t service | grep log
+# systemctl status rsyslog.service
+# systemctl status syslog.service
+# man rsyslogd
+# man rsyslog.conf
+# vim /etc/rsyslog.conf
+# vim /var/log/messages
+# journalctl -xe
+```
+
+```bash
+# yum search log | egrep 'daemon|server'
+# yum info rsyslog
+# rpm -qc rsyslog
+# vim /etc/rsyslog.conf
+```
+
+```bash
+# ls /etc/yum.repos.d /etc/yum/repos.d /etc/distro.repos.d
+# yum repolist 
+No repositories available
+
+# ls -l /var/log
+
+-logger
+# tail -f -n 1 /var/log/secure
+# man logger
+# logger -p authpriv.info today is sat
+
+# ls /etc/logrotate.d/syslog
+```
+
+### 11.1 messages
+
+```bash
+# tail -f /var/log/messages
+```
+
+### 11.2 troubleshoot
+
+**[foundation]**
+
+```bash
+# systemctl restart httpd
+# systemctl status httpd
+# rpm -qc httpd
+# vim /etc/httpd/conf/httpd.conf 
+# systemctl restart httpd || echo no
+1# journalctl -xe
+2# vim /var/log/messages 
+<G>
+TIP: `semanage port -a -t PORT_TYPE -p tcp 83`
+
+# man semanage port | grep semanage.*port
+# semanage port -l
+# semanage port -l | grep -w 80
+# semanage port -a -t http_port_t -p tcp 83
+# systemctl restart httpd && echo ok
+# systemctl status httpd
+```
+
+### 11.4 systemd-journald
+
+```bash
+# systemctl status systemd-journald.service
+
+# man journalctl
+
+# journalctl 
+
+-e, --pager-end
+-x, --catalog
+# journalctl -xe
+
+-n, --lines=
+# journalctl -n 5
+
+-f, --follow
+# journalctl -f
+<Ctrl-C>
+# tail -f /var/log/messages
+<Ctrl-C>
+
+-p, --priority=
+# journalctl -p err
+
+# journalctl --since today
+
+# journalctl --since "-1 hour" 
+
+# journalctl \
+--since "2021-11-07 09:00:00" \
+--until "2021-11-07 12:00:00"
+
+_SYSTEMD_UNIT
+# journalctl _SYSTEMD_UNIT=sshd.service
+# journalctl -u sshd
+```
+
+```bash
+lab3
+# ls /run/log/journal
+
+# systemctl list-unit-files -t service | grep journal
+# systemctl status systemd-journald.service
+# man journald.conf
+# vim /etc/systemd/journald.conf
+# journald.conf
+# ls /run/log/journal /var/log/journal
+
+*# mkdir /var/log/journal
+# ls -ld /run/log/journal
+*# chown root:systemd-journal /var/log/journal
+*1# chmod 2755 /var/log/journal
+*2# chmod u=rwx,g=rxs,o=rx /var/log/journal
+# ls -ld /var/log/journal
+*# systemctl restart systemd-journald.service 
+# systemctl status systemd-journald.service 
+
+# ls /var/log/journal/
+```
+
+### 11.5 chrony
+
+- chrony
+
+**[servera]**
+
+```bash
+确认连通性
+# ping -c 4 materials.example.com
+
+# vim /etc/chrony.conf
+```
+
+```ini
+...
+server materials.example.com iburst
+```
+
+> OPERATION:
+> 
+> 方法1 <kbd>:</kbd><kbd>3</kbd><kbd>,</kbd><kbd>5</kbd><kbd>s</kbd><kbd>/</kbd>`^`<kbd>/</kbd>`#`, 
+> 
+> 方法2 <kbd>j</kbd><kbd>j</kbd>,  <kbd>Ctrl</kbd>+<kbd>V</kbd>, <kbd>j</kbd><kbd>j</kbd>, <kbd>I</kbd>, `#`, <kbd>Esc</kbd>
+> 
+> <kbd>/</kbd><kbd>3</kbd>,  <kbd>c</kbd><kbd>t</kbd><kbd>Space</kbd>, <kbd>Ctrl</kbd>-<kbd>Shift</kbd>-<kbd>V</kbd>, <kbd>Esc</kbd>, <kbd>Z</kbd><kbd>Z</kbd>
+
+```bash
+# systemctl restart chronyd
+# systemctl enable chronyd
+
+# timedatectl set-ntp true
+1# timedatectl
+System clock synchronized: `yes`
+              NTP service: `active`
+2# chronyc sources -v
+`^``*` classroom.example.com
+```
+
+## 12. [RHEL网络管理](http://foundation0.ilt.example.com/slides/)
+
+### 12.1 TCP/IP
+
+![tcp-ip-model-vs-osi-model](https://gitee.com/suzhen99/redhat/raw/master/images/tcp-ip-model-vs-osi-model.svg)
+
+| ID  | ITEM  | EXAMPLE |                            |                   |
+|:---:|:-----:|:-------:|:--------------------------:|:-----------------:|
+| 4   | 应用层   | HTTP    | 真正使用的协议                    | URL               |
+| 3   | 传输层   | TCP、UDP | 传输控制                       | # ss<br># netstat |
+| 2   | 网络层   | IP      | 逻辑地址                       | # ip a s          |
+| 1   | 网络接口层 | 网线、MAC  | 有线、无线，物理地址<br/>判断网卡厂商，全球唯一 | # ip a s          |
+
+```bash
+# systemctl status NetworkManager
+# nmcli device status 
+
+```
+
+```bash
+
+# ifconfig
+# ip address show enp1s0
+```
+
+|             | ipv4              | ipv6                          | mac                   |
+|:-----------:|:-----------------:|:-----------------------------:|:---------------------:|
+| 二进制（位）      | 32                | 128                           | 48                    |
+| 符号（分）       | .                 | :                             | :                     |
+| 进制          | 十进制<BR>[0-9]      | 十六进制<BR>[0-9A-F]              | 十六进制<br>[0-9A-F]      |
+| 组           | 4                 | 8                             | 6                     |
+| **EXAMPLE** | **172.25.250.10** | **fe80::e6c5:468e:edb6:9b52** | **52:54:00:00:fa:0a** |
+
+### ping, ping6
+
+### gateway
+
+```bash
+1# nmcli connection show 'Wired connection 1' | grep -i gateway
+2# ip route
+3# route -n
+4# netstat -nr
+```
+
+### dns
+
+```bash
+# cat /etc/resolv.conf                    #立即生效，临时生效
+# Generated by NetworkManager        #该文件通过NetworkManager服务生成
+search domain250.example.com        #ping node2 #ping node2.domain250.example.com
+nameserver 172.25.250.254                #DNS服务器地址
+```
+
+### hostname
+
+```bash
+RHEL<=6
+# hostname
+# ls /etc/sysconfig/network
+
+RHEL>=7
+# hostnamectl                                        # 永久生效、立即生效
+# ls /etc/hostname
+```
+
+### 1. nmcli
+
+```bash
+# nmcli dev status 
+# nmcli connection show
+
+-dhcp
+# nmcli connection modify 'Wired connection 1' \
+connection.autoconnect yes \
+ipv4.method auto
+# systemctl restart NetworkManager
+# ip a s
+-static
+# nmcli con mod 'Wired connection 1' \
+connection.autoconnect yes \
+ipv4.method manual \
+ipv4.addresses 172.25.250.11/24 \
+ipv4.gateway 172.25.250.254 \
+ipv4.dns 8.8.8.8
+# nmcli connection up 'Wired connection 1' 
+# ip a s
+
+# mandb
+# man -k nmcli
+# man nmcli | grep -A 2 nmcli.*mod
+
++ipv4.addresses,-ipv4.dns
+# nmcli con mod 'Wired connection 1' +ipv4.addresses 172.25.250.10/24
+# ifdown 'Wired_connection_1' && ifup 'Wired_connection_1'
+# ip a s
+# nmcli con mod 'Wired connection 1' -ipv4.addresses 172.25.250.10/24
+# ifdown 'Wired_connection_1' && ifup 'Wired_connection_1'
+# ip a s
+```
+
+```bash
+# nmcli connection add \
+type ethernet \
+ifname eth0 \
+connection.autoconnect yes \
+ipv4.method manual \
+ipv4.addresses 172.25.250.11/24 \
+ipv4.gateway 172.25.250.254 \
+ipv4.dns 8.8.8.8
+```
+
+### 2. nmtui
+
+```bash
+# nmtui
+# nmcli connection up 'Wired connection 1'
+```
+
+### 3. nm-connection-editor
+
+**[foundation|workstation]**
+
+```bash
+$ nm-connection-editor
+```
+
+### 4. ifcfg-*
+
+```bash
+-方法1
+# grep -r BOOTPROTO /usr/share/doc
+# vim /usr/share/doc/initscripts/sysconfig.txt 
+/ifcfg, <Ctrl+F>/<Ctrl+B>
+
+-方法2
+# man -k ifcfg
+ifcfg (8)            - simplistic script which replaces ifconfi...
+nm-settings-ifcfg-rh (5) - Description of ifcfg-rh settings plugin
+# man nm-settings-ifcfg-rh
+
+# vim /etc/sysconfig/network-scripts/ifcfg-Wired_connection_1    #永久生效
+...
+#PREFIX=16
+NETMASK=255.255.0.0
+
+# nmcli connection up 'Wired connection 1' 
+
+# ip a s
+```
+
+### services
+
+```bash
+# systemctl status sshd
+
+-os linux, windows, macOS
+# netstat -antup | grep 22
+-short
+# ss -antup | grep 22
+
+# grep ssh.*22 /etc/services
+ssh             22/tcp                          # The Secure Shell (SSH) Protocol
+```
+
+### hostnamectl
+
+```bash
+RHEL>=7
+# hostnamectl set-hostname sa.example.com
+# hostname
+# cat /etc/hostname
+
+RHEL<7
+# hostname sa.example.com
+# vim /etc/sysconfig/network
+25
+```
+
+### /etc/hosts
+
+> - 本地解析
+> - ip hostname 静态对应列表
+
+```bash
+# grep ^hosts /etc/nsswitch.conf
+hosts:      files dns myhostname
+```
+
+> - files - /etc/hosts
+> - dns - /etc/resolv.conf
+
+### /etc/resolv.conf
+
+```bash
+# cat /etc/resolv.conf 
+# grep -i dns /etc/sysconfig/network-scripts/ifcfg-Wired_connection_1 
+# nmcli con mod 'Wired connection 1' ipv4.dns 8.8.8.8
+# grep -i dns /etc/sysconfig/network-scripts/ifcfg-Wired_connection_1
+
+# cat /etc/resolv.conf && echo no
+1-down
+# nmcli connection up 'Wired connection 1' 
+2-up
+# systemctl restart NetworkManager
+# cat /etc/resolv.conf && echo change
+```
+
+## 13. [归档与系统间复制文件](http://foundation0.ilt.example.com/slides/)
+
+> `Partition`/分区 = `inode`/节点区（文件个数） + `block`/块区（文件容量）
+> 
+> |      |     | COMMENT    |       |
+> |:----:|:---:|:----------:|:-----:|
+> | 文件个数 | 打包  | 多个文件变成一个文件 | inode |
+> | 文件容量 | 压缩  | 大文件变成小文件   | block |
+
+### 13. 1 tar
+
+```bash
+-c `c`reate
+-t lis`t`
+-x e`x`tract    
+# dd if=/dev/zero of=./file1.txt bs=1M count=1
+# dd if=/dev/zero of=./file2.txt bs=1M count=2
+# ls -lh file*
+# du -sh /boot
+
+# man tar
+# tar -cf file.tar file[12].txt /boot
+# echo $?
+
+# tar -tf file.tar 
+# du -sh /boot
+# ls -lh file[12]*
+# ls -lh file*
+
+# rm -rf file[12]*
+# ls -lh file*
+# tar -xf file.tar 
+# ls file*
+# ls -ld boot/
+# du -sh boot/
+# tar -xf file.tar -C /tmp
+# ls -ldh /tmp/{file*,boot}
+
+-z gzip
+-j bzip2
+-J xz
+# man tar
+# tar -czf file.tar.gz file[12]*
+# tar -cjf file.tar.bz2 file[12]*
+# tar -cJf file.tar.zx file[12]*
+# ls -lh file*
+# file file.tar.zx 
+# tar -tf file.tar.zx
+# tar -xf file.tar.zx -C /home
+```
+
+```bash
+# man tar
+# man tar | grep tar.*-c
+# MANWIDTH=120 man tar | grep tar.*-c
+# MANWIDTH=120 man tar | grep gzip
+# MANWIDTH=120 man tar | grep bz2
+# MANWIDTH=120 man tar | grep bzip2
+
+# tar -czf /root/backup.tar.gz /usr/local
+# echo $?
+
+# tar -tf /root/backup.tar.gz
+# file /root/backup.tar.gz
+
+# ls -lh /boot/vmlinuz-4.18.0-193.el8.x86_64 /boot/initramfs-4.18.0-193.el8.x86_64.img
+# tar -cf f4.tar /boot/vmlinuz-4.18.0-193.el8.x86_64 /boot/initramfs-4.18.0-193.el8.x86_64.img
+# tar -tf f4.tar
+# ls -lh /boot/vmlinuz-4.18.0-193.el8.x86_64 /boot/initramfs-4.18.0-193.el8.x86_64.img f4.tar
+
+# tar -xf f4.tar
+# ls
+# tree boot/
+
+-C
+# tar -xf f4.tar -C /tmp
+# tree /tmp/boot/
+
+-z,-j,-J
+# tar -czf f4.tar.txt /boot/vmlinuz-4.18.0-193.el8.x86_64 /boot/initramfs-4.18.0-193.el8.x86_64.img
+# tar -cjf f4.tar.bat /boot/vmlinuz-4.18.0-193.el8.x86_64 /boot/initramfs-4.18.0-193.el8.x86_64.img
+# tar -cJf f4.tar.exe /boot/vmlinuz-4.18.0-193.el8.x86_64 /boot/initramfs-4.18.0-193.el8.x86_64.img
+# ls -lh f4.tar.txt f4.tar.bat f4.tar.exe
+# file f4.tar.txt f4.tar.bat f4.tar.exe
+```
+
+| CMD   | BASE | DIFF    |             |
+|:-----:|:----:|:-------:|:-----------:|
+| scp   | ssh  | 回显 式    | 文件路径明确      |
+| sftp  | ssh  | 交互 式    | 文件路径不明确     |
+| rsync | ssh  | 大量重复的文件 | 反复拷贝，源和目标不变 |
+
+|     | Server    | Client     |
+| --- |:---------:|:----------:|
+|     | Classroom | foundation |
+
+### 13.2 scp -CLI [ Linux | macOS | win10 ] | [winscp](https://winscp.net/eng/docs/interfaces) -GUI [ Windows ]
+![img](https://gitee.com/suzhen99/redhat/raw/master/images/commander.png)
+
+**[kiosk@foundation]**
+
+```bash
+$ man scp 
+
+-local to remote
+$ scp /etc/yum.repos.d/rhel-dvd.repo root@node1:/etc/yum.repos.d
+root@node1\'s password: `flectrag`
+$ ssh root@node1 ls /etc/yum.repos.d
+root@node1\'s password: `flectrag`
+
+-remote to remote
+$ scp root@node1:/etc/yum.repos.d/rhel-dvd.repo root@node2:/etc/yum.repos.d
+root@node1\'s password: `flectrag`
+root@node2\'s password: `P@33w0rd`
+$ ssh root@node2 ls /etc/yum.repos.d
+root@node2\'s password: `P@33w0rd`
+
+-remote to local
+$ scp root@node2:/etc/yum.repos.d/rhel-dvd.repo .
+root@node2\'s password: `P@33w0rd`
+$ ls
+```
+
+### 13.4 sftp
+
+| ID  |                       | COMMENT        |                             |
+|:---:|:---------------------:|:--------------:| --------------------------- |
+| 1   | ftp<br>lftp           | ftp client     | 交互式<br>写脚本                  |
+| 2   | sftp                  | ssh SubService |                             |
+| 3   | **vsftpd**<br> wu-ftp | service        | Very Secure Ftp 安全性<br>功能丰富 |
+
+> | COMMENT  | SERVER    | CLIENT       |
+> |:--------:|:---------:|:------------:|
+> | hostname | classroom | Foundation   |
+> | 切换目录     | cd        | lcd<br>!cd   |
+> | 查看目录中的文件 | ls        | lls<br>!ls   |
+> | 查看当前所在目录 | pwd       | lpwd<br>!pwd |
+> | 上传文件     |           | put          |
+> | 下载文件     | get       |              |
+> | 退出       | exit      |              |
+
+**[root@foundation]**
+
+```bash
+# sftp instructor@classroom.example.com 
+instructor@classroom\'s password: `Asimov`
+sftp> `help`
+sftp> `pwd`
+Remote working directory: /home/instructor
+sftp> `!pwd`
+/root
+sftp> `cd /tmp`
+sftp> `lcd /home/kiosk`
+sftp> `pwd`
+Remote working directory: /tmp
+sftp> `!pwd`
+/home/kiosk
+sftp> `!ls`
+ClassPrep.txt              ...
+sftp> `put ClassPrep.txt`
+Uploading ClassPrep.txt to /tmp/ClassPrep.txt
+ClassPrep.txt    100%   31KB   9.4MB/s   00:00    
+sftp> `ls`
+ClassPrep.txt     NIC1       ...
+sftp> `get NIC1`
+Fetching /tmp/NIC1 to NIC1
+/tmp/NIC1    100%    7     1.6KB/s   00:00    
+sftp> `!ls N*`
+NIC1
+sftp> `exit`
+```
+
+### 13.4 rsync
+
+**[root@foundation]**
+
+```bash
+# man sync
+# man rsync
+
+# rsync -av /boot/ instructor@classroom:~
+instructor@classroom\'s password: `Asimov`
+# rsync -av /boot/ instructor@classroom:~
+instructor@classroom\'s password: `Asimov`
+
+-append
+# echo haha > /boot/new.file
+# rsync -av /boot/ instructor@classroom:~
+instructor@classroom\'s password: `Asimov`
+sending incremental file list
+`./`
+`new.file`
+...
+
+-modify
+# echo hehe > /boot/new.file
+# rsync -av /boot/ instructor@classroom:~
+instructor@classroom\'s password: `Asimov`
+`new.file
+...
+# ssh instructor@classroom cat new.file
+instructor@classroom\'s password: `Asimov`
+hehe
+
+-delete
+# rm -rf /boot/new.file
+# rsync -av /boot/ instructor@classroom:~
+instructor@classroom\'s password: `Asimov`
+`./`
+...
+# ssh instructor@classroom ls new.file
+```
+
+## 14. [安装与升级软件包](http://foundation0.ilt.example.com/slides/)
+
+> 安装方式
+> 
+> - rpm，无基础    redhat, centos, kylinos
+> - 编译，有基础
+> - deb                    debian, ubuntu, kylinos
+
+| RPM包安装方式 | Install     | Diff          |          |                     | query  | uninstall       |
+|:--------:|:-----------:|:-------------:|:--------:| ------------------- |:------:|:---------------:|
+| rpm      | -i          | 不支持依赖包        |          | RPM Package Manager | **-q** | -e              |
+| yum      | **install** | 软件仓库<br>支持依赖包 | 向下兼容     | Yellow dog Updater  | search | erase<br>remove |
+| dnf      | install     | 软件仓库<br>支持依赖包 | Yum 主要分支 | Dandified Yum       | search | erase<br>remove |
+
+> /etc/yum.repos.d/\*.repo
+
+### 14.1 rpm
+
+**[root@foundation]**
+
+```bash
+-q
+# rpm -q vdo
+
+-q query all
+# rpm -qa
+# rpm -qa | grep vdo
+# rpm -qa | grep samba
+
+
+-p package
+-i infomation
+未安装，RHEL7开始可省略
+[root@foundation]
+# find /content/ -name vdo*rpm
+# rpm -qip /content/rhel8.0/x86_64/dvd/BaseOS/Packages/vdo-6.2.0.293-10.el8.x86_64.rpm
+已安装
+# rpm -qi vdo
+
+-l list
+# rpm -qlp /content/rhel8.0/x86_64/dvd/BaseOS/Packages/vdo-6.2.0.293-10.el8.x86_64.rpm
+# rpm -ql vdo
+-f from
+注意：必须是绝对路径
+# whereis vdo
+# rpm -qf /usr/bin/vdo
+-c config
+# rpm -qcp /content/rhel8.0/x86_64/dvd/BaseOS/Packages/openssh-server-7.8p1-4.el8.x86_64.rpm
+# rpm -qc openssh-server
+-d document
+# rpm -qdp /content/rhel8.0/x86_64/dvd/BaseOS/Packages/vdo-6.2.0.293-10.el8.x86_64.rpm
+# rpm -qd vdo
+
+--scripts
+# rpm -qp --scripts /content/rhel8.0/x86_64/dvd/BaseOS/Packages/vdo-6.2.0.293-10.el8.x86_64.rpm
+# rpm -q --scripts vdo
+
+-i install, verbose, hash
+### error ###
+# rpm -ivh /content/rhel8.0/x86_64/dvd/BaseOS/Packages/samba-4.9.1-8.el8.x86_64.rpm
+error: Failed dependencies:
+    libxattr-tdb-samba4.so()(64bit) is needed by samba-0:4.9.1-8.el8.x86_64
+    libxattr-tdb-samba4.so(SAMBA_4.9.1)(64bit) is needed by samba-0:4.9.1-8.el8.x86_64
+    samba-common-tools = 4.9.1-8.el8 is needed by samba-0:4.9.1-8.el8.x86_64
+    samba-libs = 4.9.1-8.el8 is needed by samba-0:4.9.1-8.el8.x86_64
+# echo $?
+1
+# rpm -q samba
+package samba is not installed
+# rpm -ivh \
+/content/rhel8.0/x86_64/dvd/BaseOS/Packages/samba-common-tools-4.9.1-8.el8.x86_64.rpm \
+/content/rhel8.0/x86_64/dvd/BaseOS/Packages/samba-4.9.1-8.el8.x86_64.rpm \
+/content/rhel8.0/x86_64/dvd/BaseOS/Packages/samba-libs-4.9.1-8.el8.x86_64.rpm
+# echo $?
+0
+# rpm -q samba
+samba-4.9.1-8.el8.x86_64
+
+##### 查"文件"来源包，方法一
+http://rpm.pbone.net/
+    单击`Advanced RPM Search`
+    复选`RedHat EL 8`
+    Please enter searched expression `libxattr-tdb-samba4.so`
+    单击`SEARCH`
+##### 查"文件"来源包，方法二
+# 存在yum仓库时
+# yum provides libxattr-tdb-samba4.so
+...
+`samba-libs-4.9.1-8.el8.i686` : Samba libraries
+Repo        : ucf-rhel-8-for-x86_64-baseos-rpms
+Matched from:
+Provide    : libxattr-tdb-samba4.so
+
+# find /content -name samba-common-tools*.rpm
+/content/rhel8.0/x86_64/dvd/BaseOS/Packages/samba-common-tools-4.9.1-8.el8.x86_64.rpm
+# find /content/ -name  samba-libs*.rpm
+/content/rhel8.0/x86_64/dvd/BaseOS/Packages/samba-libs-4.9.1-8.el8.x86_64.rpm
+# rpm -ivh /content/rhel8.0/x86_64/dvd/BaseOS/Packages/samba-common-tools-4.9.1-8.el8.x86_64.rpm /content/rhel8.0/x86_64/dvd/BaseOS/Packages/samba-libs-4.9.1-8.el8.x86_64.rpm /content/rhel8.0/x86_64/dvd/BaseOS/Packages/samba-4.9.1-8.el8.x86_64.rpm
+
+# find /content/ -name dnf-utils*rpm
+/content/rhel8.0/x86_64/dvd/BaseOS/Packages/dnf-utils-4.0.2.2-3.el8.noarch.rpm
+/content/rhel8.2/x86_64/rhel8-additional/rhel-8-for-x86_64-baseos-rpms/Packages/d/dnf-utils-4.0.2.2-3.el8.noarch.rpm
+### OK ###
+# rpm -ivh /content/rhel8.0/x86_64/dvd/BaseOS/Packages/dnf-utils-4.0.2.2-3.el8.noarch.rpm
+...
+Updating / installing...
+   1:dnf-utils-4.0.2.2-3.el8          ################################# [100%]
+# echo $?
+0
+# rpm -q dnf-utils
+dnf-utils-4.0.2.2-3.el8.noarch
+
+-e erase
+# rpm -e dnf-utils
+# rpm -q dnf-utils
+```
+
+### 14.2 yum | dnf
+
+> **url**    = protocol + path
+> 
+> ​    http://x/y
+> 
+> ​    ftp://x/y
+> 
+> ​    file:///path
+
+```bash
+yum配置文件
+# man yum.conf
+yum仓库文件
+# ls /etc/yum.repos.d/
+查看生效的yum仓库
+# yum repolist 
+No repositories available
+
+默认启用签名检查
+# vim /etc/yum.conf
+gpgcheck=1
+
+通过命令做仓库
+-repo: cmd/yum-config-manager
+[kiosk@foundation]
+$ yum provides yum-config-manager    #RHEL8.0
+`dnf-utils-4.0.2.2-3.el8.noarch` : Yum-utils CLI compatibility layer
+...
+Filename    : /usr/bin/yum-config-manager
+$ firefox http://foundation0.ilt.example.com/dvd/BaseOS
+        Packages/
+        <Ctrl-F> / `yum-utils`                #RHEL8.2
+        鼠标右键`copy link location`
+[root@node1]
+-rpm
+# rpm -ivh http://foundation0.ilt.example.com/dvd/BaseOS/Packages/yum-utils-4.0.12-3.el8.noarch.rpm
+-yum
+# yum -y install http://foundation0.ilt.example.com/dvd/BaseOS/Packages/yum-utils-4.0.12-3.el8.noarch.rpm
+
+-yum-config-manager
+# yum-config-manager -h
+...
+Config-manager command-specific options:
+  --add-repo URL        add (and enable) the repo from the specified file or url
+# yum-config-manager --add-repo http://foundation0.ilt.example.com/rhel8.0/x86_64/dvd/BaseOS/
+# ls /etc/yum.repos.d/
+# yum repolist
+
+编辑文件做仓库
+-repo: file/X.repo
+[kiosk@foundation]
+$ scp /etc/yum.repos.d/rhel-dvd.repo root@node1:/etc/yum.repos.d/app.repo
+[root@node1]
+# vim /etc/yum.repos.d/app.repo
+[AppStream]
+name=AppStream
+baseurl=http://foundation0.ilt.example.com/dvd/AppStream
+# ls /etc/yum.repos.d/
+# yum repolist
+
+# yum -y install ftp
+...
+Error: GPG check FAILED
+
+--GPG-KEY1：考试时建议，通过导入文件件检查
+[kiosk@foundation]
+$ ls \
+/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release \
+/content/rhel8.2/x86_64/dvd/RPM-GPG-KEY-redhat-release
+
+*# rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+# yum -y install ftp
+
+# rpm -qa | grep pub
+# rpm -e \
+gpg-pubkey-fd431d51-4ae0493b \
+gpg-pubkey-d4082792-5b32db75
+# yum -y erase ftp
+
+--GPG-KEY2：考试时建议，编辑仓库文件，安装软件时导入检查
+*# vim /etc/yum.repos.d/foundation0.ilt.example.com_dvd_BaseOS.repo 
+...
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+# vim /etc/yum.repos.d/app.repo 
+...
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+# yum -y install ftp
+
+# rpm -qa | grep pub
+# rpm -e \
+gpg-pubkey-fd431d51-4ae0493b \
+gpg-pubkey-d4082792-5b32db75
+# yum -y erase ftp
+
+--GPG-KEY3:考试时不建议，8版本考试时此方法不给分；生产中不建议；测试环境随意
+# vim /etc/yum.conf
+...
+gpgcheck=0
+# vim /etc/yum.repos.d/app.repo 
+...
+#gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+# yum -y install ftp
+```
+
+```bash
+库库的地址，如果有问题，修改后，请clean一下
+# yum clean all
+```
+
+```bash
+INTERNET
+
+-EPEL
+# yum-config-manager --add-repo https://mirrors.tuna.tsinghua.edu.cn/epel/8/Everything/x86_64/
+# rpm --import https://mirrors.tuna.tsinghua.edu.cn/epel/RPM-GPG-KEY-EPEL-8
+
+-CENTOS
+# yum-config-manager --add-repo https://mirrors.tuna.tsinghua.edu.cn/centos/8/AppStream/x86_64/os/
+# yum-config-manager --add-repo https://mirrors.tuna.tsinghua.edu.cn/centos/8/BaseOS/x86_64/os/
+# rpm --import https://mirrors.tuna.tsinghua.edu.cn/centos/RPM-GPG-KEY-CentOS-Official
+
+-下载单独的安装包
+https://pkgs.org/
+```
+
+```bash
+查询安装包是否安装
+# yum list httpd
+# yum list http*
+
+通过关键词搜索安装包名
+# yum search ntp
+
+== rpm -qi chrony
+# yum info chrony.x86_64
+
+== rpm -qf /etc/samba/smb.conf
+# yum provides *smb.conf
+
+== rpm -e autofs
+# yum list autofs
+# yum erase autofs
+# yum list autofs
+# yum -y erase autofs
+
+== rpm -ivh ...
+# yum install autofs
+# yum install -y autofs
+# yum list autofs
+# yum history
+# yum clean all
+
+# yum grouplist
+# yum groupinstall 'Virtualization Host'
+```
+
+## 15. [访问linux文件系统](http://foundation0.ilt.example.com/slides/)
+
+### Disk
+
+|                   | INTERFACE            |                    |
+|:-----------------:|:--------------------:|:------------------:|
+| /dev/**sd**[a-zz] | SATA, SAS, SCSI, USB | 热插拔                |
+| /dev/**hd**[a-zz] | IDE                  |                    |
+| /dev/**vd**[a-zz] | VirtIO               | /dev/**x**vd[a-zz] |
+| /dev/**nvme**0n1  | nvme                 |                    |
+
+### Filesystem
+
+| OS      | NEW              | ORG                                                           |                            |
+|:-------:|:----------------:|:-------------------------------------------------------------:|:--------------------------:|
+| Windows | **ntfs**         | fat16 (single partition <=2GB), <br>fat32 (single file <=4GB) | exfat*(>=Win8)             |
+| Linux   | **xfs**(RHEL>=7) | ext3, **ext4**(RHEL<7)                                        | [exfat](https://pkgs.org/) |
+| MacOS   | **apfs**         | hfs                                                           | exfat*                     |
+
+```bash
+# df -hT
+# df -ht xfs -t vfat
+```
+
+### mount, umount
+
+> Linux：挂载，卸载（临时生效、立即生效）
+> 
+> windows：指派盘符，删除盘符
+
+**[root@foundation]**
+
+```bash
+-local partiton
+本地分区
+# lsblk 
+# blkid  /dev/nvme0n1p1
+
+设备名称
+# mkdir /mnt/dev
+# mount /dev/nvme0n1p1 /mnt/dev
+# ls /mnt/dev
+
+UUID
+# mkdir /mnt/uuid
+# mount UUID="E9D0-6DD5" /mnt/uuid
+# ls /mnt/uuid
+
+# mount | grep mnt
+# umount /mnt/dev
+# umount /mnt/uuid
+# mount | grep mnt
+
+-local *.iso
+本地光盘镜像 == 虚拟光驱
+# find /content -name *.iso
+# mkdir /mnt/iso
+# mount /content/rhel8.0/x86_64/isos/rhel-8.0-x86_64-dvd.iso /mnt/iso
+
+-remote nfs/RH358
+远程 nfs 共享, == 映射网络驱动器
+# ping -c 4 172.25.254.250
+# showmount -e 172.25.254.250
+# mkdir /mnt/nfs
+# mount 172.25.254.250:/content /mnt/nfs
+# ls /mnt/nfs
+# umount /mnt/nfs
+
+-remote samba/RH358
+远程 windows 共享, == 映射网络驱动器
+pysical machine vmnet1: `172.25.254.1`
+# ping -c 4 172.25.254.1
+guest # smbclient -L 172.25.254.1 -N                                        #Nopassword
+user  # smbclient -L 172.25.254.1 -U tom%mima
+# mkdir /mnt/OneDrive
+user  # mount -o username=tom,password=mima //172.25.254.1/OneDrive /mnt/OneDrive
+guest # mount -o guest //172.25.254.1/OneDrive /mnt/OneDrive
+# umount /mnt/OneDrive
+
+# smbclient -L //172.25.254.1 -U tom%mima
+# smbclient //172.25.254.1/OneDrive -U tom%mima
+Try "help" to get a list of possible commands.
+smb: \> `help`
+smb: \> `ls`
+smb: \> `exit`
+```
+
+### locate, find
+
+```bash
+# ls file*
+# locate file.tar || echo no
+# updatedb &
+# jobs
+# locate file.tar && echo ok
+
+# find / -name file.tar
+# find / -name file.tar 2>/dev/null
+# man find
+/TEST
+# find / -user kiosk
+# man find | grep find.*exec
+# find /home/ -user kiosk -exec cp -a {} /mnt/dev \;
+# ls -l /mnt/dev/
+```
+
+### ln
+
+```bash
+# ls -l file2.txt 
+# du -sh .
+
+# ln file2.txt hard
+# ls -lh file2.txt hard
+# du -sh .
+# ls -lih file2.txt hard
+# man find | grep inum
+# find / -inum 540914070
+
+# ln -s file2.txt soft
+# ls -lih file2.txt soft 
+```
+
+### dd, df, du
+
+```bash
+-dd disk dump == win/ghost
+# dd if=rhel-8.2-x86_64-dvd.iso of=/dev/sda
+# dd if=/dev/zero of=file1 bs=1M count=2
+
+-df disk filesystem
+# df -h
+
+-du disk unit
+# du -sh /boot
+```
+
+## 16. [分析服务和获得支持](http://foundation0.ilt.example.com/slides/)
+
+### cockpit
+
+ `firefox http://127.0.0.1:9090`
+
+## A. 附录
+
+### A.2 VMware network
+
+| ID  | VMware<br>foundation0                                                                                        |                    | 物理机<br>PC                                                                  |
+|:---:|:------------------------------------------------------------------------------------------------------------:|:------------------:|:--------------------------------------------------------------------------:|
+| 1   | -                                                                                                            | Bridge             | 真实网卡                                                                       |
+| 2   | 00:0c:29:c7:4a:11<br>VMware `连接网络适配器`<br>**ens192<br>**\$ `nmcli connection up ens192`<br> $ `ip a s ens192` | NAT<br>已复制         | **VMnet8**<br>192.168.121.1<br>（自动配置）<br>X:\\> `ssh kiosk@192.168.121.X`   |
+| 3   | 00:0c:29:c7:4a:07<br>**ens160** == br0<br>172.25.254.250/24                                                  | Host-only<br>`已移动` | VMnet1<br>172.25.254.`1`/24<br>（手动配置）<br>X:\\> `ssh kiosk@192.168.254.250` |
+
+### A.6 SERVICE
+
+| step  | CMD                                                   | DEMO                                                                                  | COMMENT                                                                         |
+|:-----:|:-----------------------------------------------------:|:-------------------------------------------------------------------------------------:|:-------------------------------------------------------------------------------:|
+| 1     | yum search KEYWORD                                    | ssh                                                                                   | server\|daemon -=><br> `openssh-server.x86_64`                                  |
+| 1.1   | yum list PKG<br>rpm -q PKG                            | openssh-server                                                                        | Installed Packages                                                              |
+| 1.2   | yum -y install PKG <br>\| rpm -ivh PATH/PKG           | openssh-server                                                                        |                                                                                 |
+| 2     | rpm -qc PKG                                           | openssh-server                                                                        | config\|cfg\|conf -=><br>`/etc/ssh/sshd_config`                                 |
+| **3** | vim CFG                                               | /etc/ssh/sshd_config                                                                  |                                                                                 |
+| 4     | **A**<br>rpm -ql PKG \| grep service                  | openssh-server                                                                        | **B**<br>systemctl list-unit-files \| grep ssh<br>systemctl status sshd.service |
+| 5     | systemctl restart DAEMON                              | sshd                                                                                  |                                                                                 |
+| 6     | systemctl enable DAEMON                               |                                                                                       |                                                                                 |
+| **7** | firewall-cmd --permanent ...<br>firewall-cmd --reload | --add-service=ssh<br>--add-port=82/tcp                                                | port                                                                            |
+| **8** | security<br>(filesystem<br>+ selinux)                 | chmod, chown, setfacl<br>semange fcontext ...<br>semange port ...<br>setsebool -P ... | selinux(filesystem+port+service)                                                |
+
+### A.7 Simulation - 『培训环境 』转成 『练习环境，模拟考试环境』
+
+| NO  | OPERATION                                                                                | COMMENT           |
+|:---:| ---------------------------------------------------------------------------------------- | ----------------- |
+| 1   | VMware/<br>  snapshot :arrow_right: `INIT`                                               | 快照恢复              |
+| 1.a | VMware/ <br> `CPU*?` + `MEM=?`                                                           | 建议修改配置,<br>启动虚拟机  |
+| 2   | VMware /<br>  Step1. CDROM / `EX200.iso`,<br>  Step2. 复选`连接 CD/DVD 驱动器`<br>$ df /dev/sr0 | 插入光盘镜像<br>连接光盘，确认 |
+| 3   | \$ ssh root@localhost yum -y install /run/media/kiosk/CDROM/*                            | root 身份安装         |
+| 4   | 上步完成后，关机                                                                                 |                   |
+| 5   | VMware/<br/>  snapshot :arrow_right: 拍摄快照`EX200`                                         | 创建快照              |
+| E   | <kbd>Win</kbd> / <kbd>View Exam</kbd>                                                    | 练习题               |
+| E   | \$ exam-grade                                                                            | 判分脚本（练习环境）        |
+
+<div style="background: #dbfaf4; padding: 12px; line-height: 24px; margin-bottom: 24px;">
+<dt style="background: #1abc9c; padding: 6px 12px; font-weight: bold; display: block; color: #fff; margin: -12px; margin-bottom: -12px; margin-bottom: 12px;" >Hint - 提示</dt>
+$ whereis exam-grade<br>
+$ vim /usr/local/bin/exam-grade<br>
+/
+</div>
+|     VM     |   root   |      |
+| :--------: | :------: | ---- |
+| foundation | P@33w0rd |      |
+| classroom  | P@33w0rd |      |
+|   node1    | flectrag |      |
+|   node2    | P@33w0rd |      |
+
+### A.8 ACCOUNT
+
+| VM          | root   | student | Instructor | kiosk  |
+|:-----------:|:------:|:-------:|:----------:|:------:|
+| foundation  | Asimov | -       | -          | redhat |
+| classroom   | Asimov | -       | Asimov     | -      |
+| bastion     | redhat | student | -          | -      |
+| workstation | redhat | student | -          | -      |
+| server{a-e} | redhat | student | -          | -      |
+
+### A10. 挂载优盘
+
+物理机插入优盘
+
+VMware / 连接到『Linux虚拟机』
+
+**[root@foundation]**
+
+```bash
+# lsblk
+# umount /dev/sda1
+# umount /run/media/kiosk/EFI
+# lsblk
+
+# mkdir /mnt/usb
+# mount /dev/sda1 /mnt/usb
+# ls /mnt/usb
+# umount /mnt/usb
+# eject /dev/sda
+```
+
+VMware 虚拟机USB，移除优盘
+
+物理机拔掉优盘

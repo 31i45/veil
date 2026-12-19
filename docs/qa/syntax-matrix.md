@@ -66,22 +66,22 @@
 
 | 组 | 章节 | 条数 |
 |---|---|---:|
-| BLK | 块级 | 35 |
-| INL | 行内 | 20 |
-| LNK | 链接 | 9 |
-| IMG | 图片 | 11 |
+| BLK | 块级 | 46 |
+| INL | 行内 | 24 |
+| LNK | 链接 | 10 |
+| IMG | 图片 | 12 |
 | TBL | 表格 | 18 |
-| CODE | 代码 | 10 |
-| EXT | 扩展 | 18 |
+| CODE | 代码 | 12 |
+| EXT | 扩展 | 22 |
 | CJK | 中文与全角 | 15 |
-| EDGE | 边界 | 15 |
-| SEC | 安全 | 12 |
+| EDGE | 边界 | 16 |
+| SEC | 安全 | 13 |
 | ADV | 对抗性组合 | 12 |
-| 合计 | — | 175 |
+| 合计 | — | 200 |
 
 ---
 
-## 1. 块级（BLK，35 条）
+## 1. 块级（BLK，46 条）
 
 ### CASE-BLK-001 一级标题
 - 源：
@@ -449,9 +449,125 @@ title = "测试"
 - 表面：ALL
 - 检查：html_contains=<blockquote>; html_contains=<li>甲</li>; html_contains=<li>乙</li>
 
+### CASE-BLK-036 无序列表（加号标记）
+- 源：
+```md
++ 甲
++ 乙
+```
+- 期望：加号标记与连字符/星号等价，渲染为同一个无序列表，标记不显示。
+- 表面：ALL
+- 检查：blocks=2; kinds=ListItem,ListItem; html_contains=<ul>; html_contains=<li>乙</li>
+
+### CASE-BLK-037 有序列表起始号非 1
+- 源：
+```md
+3. 甲
+4. 乙
+```
+- 期望：起始号 3 被保留（导出 `start="3"`），列表项文本不丢。
+- 表面：ALL
+- 检查：blocks=2; kinds=ListItem,ListItem; html_contains=<ol start="3">; html_contains=<li>甲</li>
+
+### CASE-BLK-038 有序列表右括号分隔符
+- 源：
+```md
+1) 甲
+2) 乙
+```
+- 期望：`1)` 与 `1.` 同为有序列表标记，编号与文本正确。
+- 表面：ALL
+- 检查：blocks=2; kinds=ListItem,ListItem; html_contains=<ol>; html_contains=<li>乙</li>
+
+### CASE-BLK-039 分隔线（字符间夹空格）
+- 源：
+```md
+- - -
+```
+- 期望：同一字符间可夹空格，仍识别为分隔线，不误判为列表。
+- 表面：ALL
+- 检查：blocks=1; kinds=ThematicBreak; html_contains=<hr
+
+### CASE-BLK-040 Setext 二级标题（连字符下划线）
+- 源：
+```md
+甲
+---
+```
+- 期望：正文行后紧跟 `---` 构成二级标题；块起始的 `---` 才是分隔线。
+- 表面：ALL
+- 检查：blocks=1; kinds=SetextHeading; html_contains=<h2
+
+### CASE-BLK-041 HTML 块注释（类型 2）
+- 源：
+```md
+<!-- 注释内容 -->
+
+正文
+```
+- 期望：注释行成立 HtmlBlock；导出剥除注释源码，后续段落不受影响。
+- 表面：ALL
+- 检查：blocks=2; kinds=HtmlBlock,Paragraph; html_not_contains=<!--; html_contains=<p>正文</p>
+
+### CASE-BLK-042 HTML 块 CDATA（类型 5）
+- 源：
+```md
+<![CDATA[甲]]>
+
+正文
+```
+- 期望：CDATA 段成立 HtmlBlock 并整段剥除，不泄漏到正文。
+- 表面：ALL
+- 检查：blocks=2; kinds=HtmlBlock,Paragraph; html_not_contains=<![CDATA[; html_contains=<p>正文</p>
+
+### CASE-BLK-043 HTML 块处理指令（类型 3）
+- 源：
+```md
+<?php echo 1; ?>
+
+正文
+```
+- 期望：处理指令成立 HtmlBlock 并整段剥除，不执行、不残留。
+- 表面：ALL
+- 检查：blocks=2; kinds=HtmlBlock,Paragraph; html_not_contains=<?php; html_contains=<p>正文</p>
+
+### CASE-BLK-044 HTML 块块级标签（类型 6）
+- 源：
+```md
+<div>
+甲
+</div>
+
+正文
+```
+- 期望：块级结构标签原样输出（CommonMark §4.6 不转义），块内文本不丢；空行终止块。
+- 表面：ALL
+- 检查：blocks=2; kinds=HtmlBlock,Paragraph; html_contains=<div>; html_contains=甲; html_contains=<p>正文</p>
+
+### CASE-BLK-045 任务列表（大写 X）
+- 源：
+```md
+- [X] 甲
+```
+- 期望：`[X]` 与 `[x]` 等价，渲染为已勾选复选框。
+- 表面：ALL
+- 检查：blocks=1; kinds=ListItem; html_contains=type="checkbox"; html_contains=checked
+
+### CASE-BLK-046 连续空行不产生空块
+- 源：
+```md
+甲
+
+
+乙
+```
+- 期望：连续多个空行只起分隔作用，不产生空块，两段各自成立。
+- 表面：ALL
+- 检查：blocks=2; kinds=Paragraph,Paragraph; html_contains=<p>乙</p>
+
 ---
 
-## 2. 行内（INL，20 条）
+## 2. 行内（INL，24 条）
 
 ### CASE-INL-001 斜体
 - 源：
@@ -633,9 +749,45 @@ H<sub>2</sub>O
 - 表面：ALL
 - 检查：html_contains=<code>a`b</code>
 
+### CASE-INL-021 行内 HTML 白名单全量标签
+- 源：
+```md
+<u>甲</u> <q>乙</q> <cite>丙</cite> <var>丁</var> <samp>戊</samp> <small>己</small> <ins>庚</ins> <s>辛</s> <del>壬</del> <b>子</b> <i>丑</i> <font color="#c00">寅</font>
+```
+- 期望：白名单行内标签全部原样保留（语义标签不被改写、不被转义）；`font` 的 color 属性归一为受控 style。
+- 表面：ALL
+- 检查：blocks=1; html_contains=<u>甲</u>; html_contains=<q>乙</q>; html_contains=<cite>丙</cite>; html_contains=<var>丁</var>; html_contains=<samp>戊</samp>; html_contains=<small>己</small>; html_contains=<ins>庚</ins>; html_contains=<s>辛</s>; html_contains=<del>壬</del>; html_contains=<b>子</b>; html_contains=<i>丑</i>; html_contains=<font style="color:#cc0000">寅</font>
+
+### CASE-INL-022 转义方括号不构成链接
+- 源：
+```md
+\[不是链接\]
+```
+- 期望：方括号被转义后是字面文本，不产生链接节点。
+- 表面：ALL
+- 检查：blocks=1; html_contains=[不是链接]; html_not_contains=<a href
+
+### CASE-INL-023 强调标记成对转义
+- 源：
+```md
+\*\*不粗\*\*
+```
+- 期望：星号逐字符转义后不构成强调，字面星号可见。
+- 表面：ALL
+- 检查：blocks=1; html_contains=**不粗**; html_not_contains=<strong
+
+### CASE-INL-024 行内代码内反斜杠原样
+- 源：
+```md
+`a\*b`
+```
+- 期望：代码跨度内不做转义处理，反斜杠与星号都原样显示。
+- 表面：ALL
+- 检查：blocks=1; html_contains=<code>a\*b</code>
+
 ---
 
-## 3. 链接与图片（LNK 9 条 + IMG 11 条，共 20 条）
+## 3. 链接与图片（LNK 10 条 + IMG 12 条，共 22 条）
 
 ### CASE-LNK-001 行内链接
 - 源：
@@ -721,6 +873,15 @@ H<sub>2</sub>O
 - 期望：链接内 strong 与 code 都生效，链接样式不吞掉内层样式。
 - 表面：ALL
 - 检查：html_contains=<strong>粗体</strong>; html_contains=<code>code</code>
+
+### CASE-LNK-010 尖括号自动链接（非 ASCII 路径）
+- 源：
+```md
+<https://a.test/甲>
+```
+- 期望：链接文字保留原文，href 按 URI 规则做百分号编码，不产生裸尖括号。
+- 表面：ALL
+- 检查：blocks=1; html_contains=<a href="https://a.test/%E7%94%B2"; html_contains=https://a.test/甲
 
 ### CASE-IMG-001 相对本地图片
 - 源：
@@ -822,6 +983,15 @@ H<sub>2</sub>O
 - 期望：尖括号目标中的空格被正确解析；需真实 `my file.png` 才能显示。
 - 表面：ALL
 - 检查：html_contains=alt="截图"; html_not_contains=<my file.png>
+
+### CASE-IMG-012 Typora 尺寸语法（=宽x高）不被识别时保留原文
+- 源：
+```md
+![甲](a.png =100x50)
+```
+- 期望：本版不支持 Typora 的 `=宽x高` 尺寸语法（显式尺寸仅经 `<img width height>`）；不识别时整段保留为字面文本，不产生图片、不吞字符。
+- 表面：ALL
+- 检查：blocks=1; kinds=Paragraph; html_contains=![甲](a.png =100x50); html_not_contains=<img
 
 ---
 
@@ -1035,7 +1205,7 @@ A | B
 
 ---
 
-## 5. 代码（CODE，10 条）
+## 5. 代码（CODE，12 条）
 
 ### CASE-CODE-001 无语言围栏
 - 源：
@@ -1146,9 +1316,31 @@ fn main() {}
 - 表面：ALL
 - 检查：blocks=1; kinds=FencedCode; html_contains=class="language-rust"
 
+### CASE-CODE-011 波浪线围栏
+- 源：
+```md
+~~~rust
+甲
+~~~
+```
+- 期望：波浪线围栏与反引号围栏等价，语言标注生效。
+- 表面：ALL
+- 检查：blocks=1; kinds=FencedCode; html_contains=<pre><code class="language-rust">
+
+### CASE-CODE-012 info string 含属性
+- 源：
+````md
+```rust title="a"
+fn main() {}
+```
+````
+- 期望：语言取首词用于高亮，属性串不进入正文（既不显示也不成为 DOM 属性）。
+- 表面：ALL
+- 检查：blocks=1; kinds=FencedCode; html_contains=language-rust; html_not_contains=title="a"
+
 ---
 
-## 6. 扩展（EXT，18 条）
+## 6. 扩展（EXT，22 条）
 
 ### CASE-EXT-001 Mermaid 流程图
 - 源：
@@ -1383,6 +1575,46 @@ fn main() {}
 - 表面：ALL
 - 检查：blocks=2; kinds=Details,FencedCode; html_contains=<details>; html_contains=fn main
 
+### CASE-EXT-019 未支持的扩展语法按字面保留
+- 源：
+```md
+:smile: ^上^ ~下~ {++diff++}
+```
+- 期望：emoji 短代码、上下标简写、行内 diff 均为未支持扩展；不产生 sup/sub/del 节点，四段源码逐字保留，不吞字符、不崩溃。
+- 表面：ALL
+- 检查：blocks=1; kinds=Paragraph; html_contains=:smile:; html_contains=^上^; html_contains=~下~; html_contains={++diff++}; html_not_contains=<sup; html_not_contains=<sub; html_not_contains=<del
+
+### CASE-EXT-020 JSON front matter（;;;）不被识别
+- 源：
+```md
+;;;
+title = x
+;;;
+
+正文
+```
+- 期望：本版只识别 YAML/TOML front matter；`;;;` 不是元数据围栏，元数据行按正文可见，不被吞掉。
+- 表面：ALL
+- 检查：blocks=2; kinds=Paragraph,Paragraph; html_contains=title = x; html_contains=<p>正文</p>
+
+### CASE-EXT-021 TeX 反斜杠分隔符（\(…\)）不被识别
+- 源：
+```md
+行内 \(x+y\) 公式
+```
+- 期望：本版只支持 `$…$` 与 `$$…$$`；`\(…\)` 按反斜杠转义显示为普通括号文本，不产生公式节点、不崩。
+- 表面：ALL
+- 检查：blocks=1; kinds=Paragraph; html_contains=(x+y); html_not_contains=math-inline
+
+### CASE-EXT-022 行内脚注（^[...]）不被识别
+- 源：
+```md
+甲^[行内脚注] 乙
+```
+- 期望：本版只支持 `[^id]` + 定义块；行内脚注写法按字面保留，不产生脚注编号、不吞字符。
+- 表面：ALL
+- 检查：blocks=1; kinds=Paragraph; html_contains=^[行内脚注]; html_not_contains=<sup
+
 ---
 
 ## 7. 中文与全角输入（CJK，15 条）
@@ -1525,7 +1757,7 @@ Veil 是 Rust 写的 Markdown 编辑器，启动快。
 
 ---
 
-## 8. 边界（EDGE，15 条）
+## 8. 边界（EDGE，16 条）
 
 ### CASE-EDGE-001 空文档
 - 源：
@@ -1679,9 +1911,19 @@ Veil 是 Rust 写的 Markdown 编辑器，启动快。
 - 表面：ALL
 - 检查：blocks=1; kinds=Paragraph; html_contains=😀; html_contains=🇨🇳
 
+### CASE-EDGE-016 文末两空格不产生硬换行
+- 源：
+```md
+甲  
+```
+- 期望：行尾两空格只在行间构成硬换行；位于文档末尾时不产生空行或多余 br。
+- 表面：ALL
+- 字节：no-final-newline
+- 检查：blocks=1; kinds=Paragraph; html_contains=<p>甲</p>; html_not_contains=<br
+
 ---
 
-## 9. 安全（SEC，12 条）
+## 9. 安全（SEC，13 条）
 
 ### CASE-SEC-001 javascript 链接
 - 源：
@@ -1797,6 +2039,17 @@ Veil 是 Rust 写的 Markdown 编辑器，启动快。
 - 期望：三种绕过都不产生可执行链接，链接文字保留。
 - 表面：ALL
 - 检查：html_not_contains=JaVaScRiPt; html_not_contains=java%0ascript; html_not_contains=javascript&#58
+
+### CASE-SEC-013 块级 HTML 事件属性剥离
+- 源：
+```md
+<div onclick="alert(1)">
+甲
+</div>
+```
+- 期望：块级结构标签按原文输出，但 `on*` 事件属性被剥除，不残留可执行脚本。
+- 表面：ALL
+- 检查：blocks=1; kinds=HtmlBlock; html_contains=<div>; html_not_contains=onclick; html_not_contains=alert(1)
 
 ---
 

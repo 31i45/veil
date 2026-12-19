@@ -1,0 +1,1494 @@
+## <strong style='color: #00B9E4'>重要配置信息</strong>
+
+在练习期间，除了您就坐位置的台式机之外，还将使用多个虚拟系统。您不具有台式机系统的根访问权，但具有对虚拟系统的完全根访问权。
+
+### 系统信息
+
+|           系统            |     IP 地址     |
+| :-----------------------: | :-------------: |
+| `servera.lab.example.com` | `172.25.250.10` |
+| `serverb.lab.example.com` | `172.25.250.11` |
+
+您使用的系统属于 DNS 域 `lab.example.com`。该域中的所有系统都位于 `172.25.250.0/255.255.255.0` 子网中，该子网中的所有系统都位于 `lab.example.com` 中。
+
+针对这些系统列出的 IP 地址是应该分配给系统的地址。您可能需要为一个或两个系统配置网络，以便能够通过上述地址访问您的地址。
+
+### 帐户信息
+
+root 密码已经设置为 `redhat` 。
+
+除非另有指定，否则这将是用于访问其他系统和服务的密码。此外，除非另有指定，否则应将该密码用于您创建的什么问题帐户或者需要设置密码的任意服务。
+
+### 其他信息
+
+您可以通过 SSH 或控制台访问练习系统（参见下文所述）。请注意，SSH 访问权可能取决于您解答其他练习项目的情况。
+
+### 重要评测信息
+
+您的系统会在重新引导后进行评测，因此务必确保您实施的的所有配置和服务在重新引导后仍然保留。服务必须在没有人工干预的情况下启动。
+
+同样，本次练习使用的所有虚拟实例都必须 能够重新引导至适当的多用户目标，而无需任何人工辅助。<strong style="color: red">在无法引导或无法进行无人干预引导的系统上完成的所有操作都将为零分。</strong>
+
+
+
+## <strong style='color: #00B9E4'>练习要求</strong>
+
+在您的系统上执行以下所有步骤
+
+[toc]
+
+### 1.  恢复对加密磁盘的访问
+
+> 系统 `servera` 上有⼀个加密的磁盘镜像 `/root/official.img` 。该镜像有⼀个备份头 ⽂件，位于：`/root/backup` 
+>
+> 按以下要求恢复对该镜像的访问：
+>
+> - [ ] 必须能够使⽤密码 `redhat2026` 解密该磁盘镜像
+> - [ ] 该磁盘镜像上的数据必须保持不变
+
+> [!tip]
+>
+> - 注意  capital 大写 **`YES`**
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@servera]**
+
+1. 恢复
+
+   ```bash
+    # man cryptsetup-luksHeaderRestore | grep -iA 1 synopsis
+   SYNOPSIS
+          cryptsetup luksHeaderRestore --header-backup-file <file> [<options>] <device>
+   ```
+
+   ```bash
+   *# cryptsetup luksHeaderRestore --header-backup-file /root/backup /root/official.img
+   
+   WARNING!
+   ========
+   设备 /root/official.img already contains LUKS2 header. Replacing header will destroy existing keyslots.
+   
+   Are you sure? (Type 'yes' in capital letters): `YES`
+   ```
+
+2. 解锁加密设备
+
+   ```bash
+    # man cryptsetup-open | grep -iA1 synopsis
+   SYNOPSIS
+          cryptsetup open --type <device_type> [<options>] <device> <name>
+   ```
+   
+3. 验证
+
+   ```bash
+    # cryptsetup luksOpen /root/official.img data
+   Enter passphrase for /root/official.img: `redhat2026`
+   
+    # lsblk
+   NAME       MAJ:MIN RM  SIZE RO TYPE  MOUNTPOINTS
+   loop0        7:0    0   50M  0 loop
+   └─`data`  253:0    0   34M  0 crypt
+   ...
+   
+   *# cryptsetup luksClose data
+   ```
+   
+   
+
+### 2.  创建系统报告
+
+> **在 servera 上创建⼀个 sos report 压缩包， 以便发送给外部⽀持⼈员进⾏分析**
+>
+> - [ ] 报告名称中包含字符串： `evidence`
+> - [ ] 该报告包含有关 `nfs` 子系统的信息
+> - [ ] 该报告不得包含有关 `alternatives` 子系统的信息
+> - [ ] 该报告创建在 servera 上的 `/var/tmp` 目录中
+
+> [!tip]
+>
+> `/var/tmp` 这个目录是默认保存的目录
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@servera]**
+
+1. 配置
+
+   ```bash
+    # sos report -h \
+      | egrep '\-name|\-enable|\-skip'
+     `-e` ENABLE_PLUGINS, --enable-plugins ENABLE_PLUGINS
+     --label LABEL, `--name` LABEL
+     `-n` SKIP_PLUGINS, --skip-plugins SKIP_PLUGINS
+   ```
+
+   ```bash
+   *# sos report \
+      --name evidence \
+      -e nfs \
+      -n alternatives
+   ```
+
+   ```bash
+   ...
+   按 ENTER 键继续，或者 CTRL-C 组合键退出。
+   `<ENTER>`
+   Please enter the case id that you are generating this report for []: `<ENTER>`
+   ...
+   Your sosreport has been generated and saved in:
+   	/var/tmp/sosreport-servera-`evidence`-yyyy-mm-dd-ccccccc.tar.xz
+   ...
+   ```
+
+2. 验证
+
+   > [!note]
+   >
+   > - 启用的插件，命令**有**输出
+   > - 未启用的插件，命令**无**输出
+   
+   ```bash
+    # tar -tf /var/tmp/sosreport-servera-evidence-*.tar.xz \
+     | grep sos_commands/nfs
+   sosreport-servera-evidence-yyyy-mm-dd-ccccccc/sos_commands/nfs/
+   sosreport-servera-evidence-yyyy-mm-dd-ccccccc/sos_commands/nfs/rpcinfo_-p_localhost
+   sosreport-servera-evidence-yyyy-mm-dd-ccccccc/sos_commands/nfs/nfsstat_-o_all
+   sosreport-servera-evidence-yyyy-mm-dd-ccccccc/sos_commands/nfs/exportfs_-v
+   ```
+   
+   ```bash
+    # tar -tf /var/tmp/sosreport-servera-evidence-*.tar.xz \
+     | grep sos_commands/alternatives
+   ```
+   
+   
+
+### 3. 分析网络应用程序
+
+> **servera 上运行着一个应用程序，它与 utility 上运⾏的远程侦听器 交换认证信息。该应⽤程序每分钟运行⼀次。你怀疑该应⽤程序以明⽂这种不安全的⽅式发送认证 凭证。**
+>
+> - 交换的密码是什么？\____
+>
+> 填写值后点击 <kbd>submit answers</kbd> 提交答案。
+
+> [!tip]
+>
+> -  考试时，需要在英语界面中填入查到的密码（不可以在中文界面提交）
+> -  练习环境中，密码存在 `/root/app.mima` 文件中
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@servera]**
+
+1. 配置
+
+   ```bash
+   *# dnf install -y tcpdump
+   ```
+   
+   ```bash
+    # man tcpdump | grep -wA 3 \\-X
+   ...
+          -X     When parsing and printing, in addition to printing the headers of each packet,  print  the  data  of each  packet  (minus  its link level header) in hex and ASCII.  This is very handy for analysing new protocols.
+   
+   *# tcpdump -X -vvv 'host utility and ! icmp and ! port 53'
+   ```
+   
+   ```bash
+   dropped privs to tcpdump
+   tcpdump: listening on enp1s0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+   07:12:01.816005 IP (tos 0x0, ttl 64, id 26518, offset 0, flags [DF], proto TCP (6), length 60)
+       servera.lab.example.com.40200 > utility.lab.example.com.virtualuser: Flags [S], cksum 0x4d49 (incorrect -> 0x505e), seq 3377267327, win 64240, options [mss 1460,sackOK,TS val 181741245 ecr 0,nop,wscale 7], length 0
+   	0x0000:  4500 003c 6796 4000 4006 860b ac19 fa0a  E..<g.@.@.......
+   	0x0010:  ac19 fadc 9d08 152f c94d 027f 0000 0000  ......./.M......
+   	0x0020:  a002 faf0 4d49 0000 0204 05b4 0402 080a  ....MI..........
+   	0x0030:  0ad5 26bd 0000 0000 0103 0307            ..&.........
+   07:12:01.817909 IP (tos 0x0, ttl 64, id 0, offset 0, flags [DF], proto TCP (6), length 60)
+       utility.lab.example.com.virtualuser > servera.lab.example.com.40200: Flags [S.], cksum 0x4d49 (incorrect -> 0xafbd), seq 2446048686, ack 3377267328, win 65160, options [mss 1460,sackOK,TS val 903616417 ecr 181741245,nop,wscale 7], length 0
+   	0x0000:  4500 003c 0000 4000 4006 eda1 ac19 fadc  E..<..@.@.......
+   	0x0010:  ac19 fa0a 152f 9d08 91cb bdae c94d 0280  ...../.......M..
+   	0x0020:  a012 fe88 4d49 0000 0204 05b4 0402 080a  ....MI..........
+   	0x0030:  35dc 17a1 0ad5 26bd 0103 0307            5.....&.....
+   07:12:01.818010 IP (tos 0x0, ttl 64, id 26519, offset 0, flags [DF], proto TCP (6), length 52)
+       servera.lab.example.com.40200 > utility.lab.example.com.virtualuser: Flags [.], cksum 0x4d41 (incorrect -> 0xdb1a), seq 1, ack 1, win 502, options [nop,nop,TS val 181741247 ecr 903616417], length 0
+   	0x0000:  4500 0034 6797 4000 4006 8612 ac19 fa0a  E..4g.@.@.......
+   	0x0010:  ac19 fadc 9d08 152f c94d 0280 91cb bdaf  ......./.M......
+   	0x0020:  8010 01f6 4d41 0000 0101 080a 0ad5 26bf  ....MA........&.
+   	0x0030:  35dc 17a1                                5...
+   07:12:01.818271 IP (tos 0x0, ttl 64, id 26520, offset 0, flags [DF], proto TCP (6), length 91)
+       servera.lab.example.com.40200 > utility.lab.example.com.virtualuser: Flags [P.], cksum 0x4d68 (incorrect -> 0xb55d), seq 1:40, ack 1, win 502, options [nop,nop,TS val 181741248 ecr 903616417], length 39
+   	0x0000:  4500 005b 6798 4000 4006 85ea ac19 fa0a  E..[g.@.@.......
+   	0x0010:  ac19 fadc 9d08 152f c94d 0280 91cb bdaf  ......./.M......
+   	0x0020:  8018 01f6 4d68 0000 0101 080a 0ad5 26c0  ....Mh........&.
+   	0x0030:  35dc 17a1 7573 6572 3d64 6176 6964 656c  5...user=davidel
+   	0x0040:  0a70 6173 733d 7061 7072 696b 610a 7573  .pass=`paprika`.us
+   	0x0050:  6572 3d64 6176 6964 656c 0a              er=davidel.
+   ```
+   
+   <kbd>CTRL</kbd>-<kbd>C</kbd>
+   
+2. 保存结果（考试时，直接把答案写在网页中）
+
+   ```bash
+    $ echo paprika > /root/app.mima
+   ```
+
+   
+
+
+### 4. 分析 sos report 数据
+
+> **从以下位置下载 sos report压缩包的副本： `http://172.25.0.250/materials/sosreport-A.tar.xz` **
+>
+> **使用该报告中提供的数据回答以下问题：**
+>
+> - [ ] 最有可能出现问题的`文件系统`是哪一个？\____
+> - [ ] 除了 root 外，还有`哪个用户`登录了该系统 \____
+> - [ ] 该用户登录了`多少次` \____
+> - [ ] 生成报告时，`httpd` 服务是否正在运行？(yes/no) \____
+> - [ ] 与此sos report关联的`案例编号`是什么？\____
+>
+> 填写值后点击 <kbd>submit answers</kbd> 提交答案。
+
+> [!tip]
+>
+> - 练习环境中，按顺序保存在 `/root/analyse.sos` 文件中
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@servera]**
+
+- 配置
+
+  ```bash
+  *# wget http://172.25.0.250/materials/sosreport-A.tar.xz
+  
+  *# tar xf sosreport-A.tar.xz
+  
+  *# ls
+  ... sosreport-servera-`00001`-yyyy-mm-dd-ccccccc ...
+  ```
+
+  ```bash
+  *# cd sos<Tab>
+  
+  *# cat sos_commands/filesys/df_-al_-x_autofs | grep 100%
+  /dev/mapper/vgroup-root  13347912 12679872         0 100% `/`
+  
+  *# grep -v root sos_commands/login/last
+  wrong    pts/0        172.24.10.254    Wed Sep  1 13:17 - 13:18  (00:00)
+  wrong    pts/0        172.24.10.254    Wed Sep  1 13:17 - 13:17  (00:00)
+  wrong    pts/0        172.24.10.254    Wed Sep  1 13:15 - 13:16  (00:00)
+  wrong    pts/0        172.24.10.254    Wed Sep  1 13:13 - 13:13  (00:00)
+  wrong    pts/0        172.24.10.254    Wed Sep  1 12:41 - 12:41  (00:00)
+  reboot   system boot  4.18.0-305.el8.x Wed Sep  1 12:29   still running
+  reboot   system boot  4.18.0-305.el8.x Wed Sep  1 11:37 - 11:51  (00:13)
+  
+  *# cat sos_commands/apache/systemctl_status_httpd
+  * httpd.service - The Apache HTTP Server
+     Loaded: loaded (/usr/lib/systemd/system/httpd.service; disabled; vendor preset: disabled)
+     Active: `active (running)` ...
+  
+   # cd
+  ```
+
+- 保存结果（考试时，直接把答案写在网页中）
+
+  ```bash
+   # cat > /root/analyse.sos <<EOF
+  /
+  wrong
+  5
+  yes
+  00001
+  EOF
+  ```
+  
+  
+
+### 5. 诊断问题并排查服务故障
+
+> **在 servera 上进行诊断并做出任何必要的纠正，使以下服务正常工作： HTTPD服务**
+>
+> **HTTPD服务**
+>
+> - [ ] 该服务在引导时可用
+> - [ ] 请勿对该服务的内容或配置文件做出任何更改
+>
+> **RSYNC服务**
+>
+> - [ ] 可以通过以下命令匿名地将数据上传到 servera 上的上传目录
+> - [ ] rsync filename_to_copy servera::rawfile
+> - [ ] 上传的文件放置在 servera 上的 /var/rsync/rawfile 下，该服务在引导时可用
+>
+> 请勿对该服务的内容或配置文件做出任何更改
+
+> [!tip]
+>
+> - SELinux port
+> - SELinux boolean
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@servera]**
+
+1. Apache
+
+   ```bash
+   *# systemctl enable --now httpd
+   
+   A# systemctl status httpd
+   B# journalctl -u httpd
+   ...
+   (13)Permission denied: AH00072: make_sock: could not bind to address 0.0.0.0:`8888`
+   
+    # man semanage port | grep \#
+          # semanage port -l
+          # semanage port -a -t http_port_t -p tcp 81
+   
+   *# semanage port -a -t http_port_t -p tcp 8888
+   
+   *# systemctl restart httpd
+   ```
+
+2. rsync
+
+   ```bash
+    # systemctl status rsyncd
+   
+   *# systemctl enable --now rsyncd
+    
+    # rsync /etc/fstab servera::rawfile
+   rsync: [receiver] mkstemp "/.fstab.AVi0s2" (in rawfile) failed: Permission denied (13)
+   rsync error: some files/attrs were not transferred (see previous errors) (code 23) at main.c(1338) [sender=3.4.1]
+   
+   A# sealert -a /var/log/audit/audit.log
+   ...
+   setsebool -P rsync_full_access 1
+   B# vim /var/log/messages
+   
+   *# setsebool -P rsync_full_access 1
+   ```
+
+3. 确认
+
+   ```bash
+    # curl localhost:8888
+   hello
+    
+    # rsync /etc/fstab servera::rawfile
+   
+    # ll /var/rsync/rawfile
+   ...
+   -rw-r--r--. 1 nobody nobody 142 Nov 30 07:43 fstab
+   ```
+
+   
+
+### 6. 分析预先录制的会话
+
+> 在 servera 上，管理用户 `localadmin` 创建并配置了用户 `ricky`。
+>
+> - [ ] 用户 ricky 反映无法在其日志目录 `/home/ricky/logdir` 中创建任何文件或目录
+>
+> 在 servera 上，管理员的 RHEL Web Console 中，可查看创建该用户时录制的会话。
+>
+> - [ ] 请查看这段预先录制的会话并修复该问题。
+> - [ ] 两个用户的密码都是 `redhat2026`
+
+> [!tip]
+>
+> - cockpit 驾驶仓
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'><img width=24 align=left  src='http://k8s.ruitong.cn/Redhat/apps/VMware.png'>**[kiosk@foundation0 ~]$**
+
+1. firefox https://servera:9090
+   Warning: Potential Security Risk Ahead /
+     <kbd>Advanced...</kbd> / <kbd>Accept the Risk and Continue</kbd>
+
+2. User name：`localadmin`；Password：`redhat2026`
+
+3. <kbd>Limited access</kbd> / <kbd>Close</kbd>
+
+4. <kbd>Session Recording</kbd>
+
+5. <a>localadmin</a>
+
+8. <kbd>play</kbd>
+
+```bash
+*# chown ricky:ricky /home/ricky/logdir
+```
+
+
+
+### 7. 排查 IPv6 网络问题
+
+> servera 和 serverb 之间已配置了 IPv6 网络，请诊断并纠正配置中的所有问题，使得在重启之后，可以使用 IPv6 地址或节点 FQDN，在这两个节点之间执行IPv6 ping操作
+
+> [!tip]
+>
+> - 网段相同
+> - 多个网络连接，注意选择
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@servera]**
+
+1. 查看
+
+   ```bash
+    # ip a | grep -w inet6
+       inet6 ::1/128 scope host
+       inet6 2001:ac18::105/`64` scope global noprefixroute
+       inet6 fe80::4460:8e8d:1e09:d9ad/64 scope link noprefixroute
+   ```
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@serverb]**
+
+1. 测试
+
+   ```bash
+    # ip a
+   ...
+   3: enp2s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000
+       link/ether 52:54:00:01:fa:0b brd ff:ff:ff:ff:ff:ff
+       altname enx52540001fa0b
+       inet 172.24.250.11/24 brd 172.24.250.255 scope global noprefixroute enp2s0
+          valid_lft forever preferred_lft forever
+       inet6 2001:ac18::106/128 ...
+   
+    # nmcli con show
+   NAME                   UUID                                  TYPE      DEVICE
+   ilt-student            10c302c0-5659-4364-8755-00f0484783b0  ethernet  enp1s0
+   `ilt-storage_network`  6a9d6767-5b63-40b1-a625-76b337d98a61  ethernet  enp2s0
+   ```
+
+2. 配置
+
+   ```bash
+   *# nmcli con modify ilt-storage_network ipv6.addresses 2001:ac18::106/64
+   
+   *# nmcli con up ilt-storage_network
+   ```
+   
+3. 验证
+
+   ```bash
+    # ping -c 1 2001:ac18::105
+   ```
+
+   
+
+### 8. 排查服务器访问问题
+
+> 在 serverb 上执行任何必要的操作，使以下命令 `wget http://classroom.example.com/content/mydata.dsk` 能够无报错运行
+
+> [!tip]
+>
+> - nsswitch.conf 解析顺序
+> - files == /etc/hosts
+> - dns == /etc/resolv.conf
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@serverb]**
+
+1. 测试
+
+   ```bash
+    # wget http://classroom.example.com/content/mydata.dsk
+   --yyyy-mm-dd HH:MM:ss--  http://classroom.example.com/content/mydata.dsk
+   Resolving classroom.example.com (classroom.example.com)... failed: Name or service not known.
+   wget: `unable to resolve` host address ‘classroom.example.com’
+   ```
+
+   ```bash
+    # cat /etc/resolv.conf
+   ...
+   search lab.example.com
+   nameserver 172.25.250.220
+   ```
+
+   ```bash
+    # host classroom.example.com 172.25.250.220
+   Using domain server:
+   Name: 172.25.250.220
+   Address: 172.25.250.220#53
+   Aliases:
+   
+   classroom.example.com has address 172.25.254.254
+   ```
+
+   ```bash
+    # man resolv.conf
+    ...
+    SEE ALSO
+          gethostbyname(3), resolver(3), host.conf(5), hosts(5), `nsswitch.conf`(5), hostname(7), named(8)
+   ```
+
+2. 配置
+
+   ```bash
+   *# vim /etc/nsswitch.conf
+   ```
+
+   ```ini
+   ...
+   #hosts:      myhostname
+   hosts: files dns myhostname
+   ```
+
+3. 验证
+
+   ```bash
+    # wget http://classroom.example.com/content/mydata.dsk
+   --yyyy-mm-dd HH:MM:ss--  http://classroom.example.com/content/mydata.dsk
+   Resolving classroom.example.com (classroom.example.com)... 172.25.254.254
+   Connecting to classroom.example.com (classroom.example.com)|172.25.254.254|:80... connected.
+   HTTP request sent, awaiting response... 200 OK
+   Length: 6
+   Saving to: ‘mydata.dsk’
+   
+   mydata.dsk      100%[=====>]       6  --.-KB/s    in 0s
+   
+   --yyyy-mm-dd HH:MM:ss-- (1.02 MB/s) - ‘mydata.dsk’ saved [6/6]
+   ```
+
+   
+
+### 9. 排查账户创建问题
+
+> **在 serverb 上，目前无法创建新的用户账户**
+>
+> 请执行必要的操作，使得：
+>
+> - [ ] 存在一个名为 `testuser` 的用户
+> - [ ] testuser 能够使用密码 `redhat2026` 登录该系统
+
+> [!tip]
+>
+> - 重新装软件包
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@serverb]**
+
+1. 测试
+
+   ```bash
+    # useradd testuser
+   -bash: /usr/sbin/useradd: cannot execute binary file: Exec format error
+   ```
+
+   ```bash
+    # dnf provides useradd
+   ...
+   `shadow-utils`-2:4.15.0-11.el10.x86_64 : Utilities for managing
+        ...: accounts and shadow password files
+   Repo        : @System
+   Matched from:
+   Filename    : /usr/sbin/useradd
+   
+   `shadow-utils`-2:4.15.0-11.el10.x86_64 : Utilities for managing
+        ...: accounts and shadow password files
+   Repo        : rhel-10.2-for-x86_64-baseos-rpms
+   Matched from:
+   Filename    : /usr/sbin/useradd
+   ```
+   
+   ```bash
+   *# dnf reinstall -y shadow-utils
+   
+   *# useradd testuser
+   
+   *# echo redhat2026 | passwd --stdin testuser
+   ```
+   
+2. 验证
+
+   ```bash
+    # ssh testuser@localhost id
+   ...
+   Are you sure you want to continue connecting (yes/no/[fingerprint])? `yes`
+   ...
+   testuser@localhost\'s password: `redhat2026`
+   uid=1003(testuser) gid=1003(testuser) groups=1003(testuser) ...
+   ```
+
+
+
+### 10. 排查引导问题
+
+> **workstation 系统无法引导。请解决所有问题，使得：**
+>
+> - [ ] 无需人工干预即可引导至可用且已联网的状态
+> - [ ] 用户 `ossian`，密码 `redhat2026`，可以通过 ssh 登录 workstation
+> - [ ] 用户 `ossian` 能够在 `/var/tmp` 目录中创建至少 `50` 个大小为 `1MiB` 的文件
+>- [ ] 如果 `/var/tmp` 是一个单独的文件系统，必须保持这种状态
+> 
+
+> [!tip]
+>
+> - 使用可启动的内核为默认内核，并更改引导超时时间
+>   考试时请选择第一个菜单；第二个菜单为rescue，不选；默认为第三个菜单，
+> - 配置防火墙
+> - 删除大文件
+
+> [!important]
+>
+> **练习环境准备**
+>
+> - 这个题要单独做
+> 
+>```bash
+> [root@workstation ~]# rh342-10
+> ```
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@workstation ~]**
+
+1. 打开 **workstation** 计算机控制台
+
+   ```bash
+   ...
+   [18.942004] ---[ end `Kernel panic` - not syncing: VFS: Unable to mount root fs on "UUID=4a57ff75-9f8f-479b-b58e-5e3b8f363f6d" or unknown-block(0,0) ]---
+   ```
+   
+2. 选择`第一个`菜单，启动
+
+3. 查看
+
+   ```bash
+    # grubby --info=ALL
+   index=0
+   kernel="/boot/vmlinuz-6.12.0-211.7.3.el10_2.x86_64"
+   args="console=tty0 console=ttyS0,115200n8 crashkernel=2G-64G:256M,64G-:512M $tuned_params"
+   root="UUID=4a57ff75-9f8f-479b-b58e-5e3b8f363f6d"
+   initrd="/boot/initramfs-6.12.0-211.7.3.el10_2.x86_64.img $tuned_initrd"
+   title="Red Hat Enterprise Linux (6.12.0-211.7.3.el10_2.x86_64) 10.2 (Coughlan)"
+   id="ffffffffffffffffffffffffffffffff-6.12.0-211.7.3.el10_2.x86_64"
+   index=1
+   kernel="/boot/vmlinuz-test_kernel"
+   args="console=tty0 console=ttyS0,115200n8 crashkernel=2G-64G:256M,64G-:512M $tuned_params"
+   root="UUID=4a57ff75-9f8f-479b-b58e-5e3b8f363f6d"
+   initrd="/boot/initramfs-test_kernel.img"
+   title="Red Hat Enterprise Linux (test_kernel) 10.2(Coughlan)"
+   id="19731dd445da4014850f7862e6038329-test_kernel"
+   index=2
+   kernel="/boot/vmlinuz-rescue"
+   args="console=tty0 console=ttyS0,115200n8 crashkernel=2G-64G:256M,64G-:512M $tuned_params"
+   root="UUID=4a57ff75-9f8f-479b-b58e-5e3b8f363f6d"
+   initrd="/boot/initramfs-rescue.img"
+   title="Red Hat Enterprise Linux rescue 10.2(Coughlan)"
+   id="19731dd445da4014850f7862e6038329-rescue"
+   ```
+
+4. 配置
+
+   ```bash
+   *# grubby --set-default-index=0
+   The default is /boot/loader/entries/ffffffffffffffffffffffffffffffff-6.12.0-211.7.3.el10_2.x86_64.conf with index 0 and kernel /boot/vmlinuz-6.12.0-211.7.3.el10_2.x86_64
+   ```
+   
+   ```bash
+   *# vim /etc/default/grub
+   ```
+   
+   ```ini
+   ...
+   # GRUB_TIMEOUT=300
+   GRUB_TIMEOUT=10
+   ```
+
+   ```bash
+   *# grub2-mkconfig -o /boot/grub2/grub.cfg
+   
+    # sync
+   
+   *# reboot
+   ```
+   
+   ```bash
+   *# firewall-cmd --permanent --add-service=ssh
+   
+   *# firewall-cmd --reload
+   ```
+   
+   ```bash
+    # df -h
+   Filesystem      Size  Used Avail Use% Mounted on
+   /dev/sda3        20G   20G  128K 100% /
+   ...
+   
+    # find /var/tmp -size +1G 2>/dev/null
+   /var/tmp/core
+   
+   *# rm -f /var/tmp/core
+   ```
+   
+5. 验证
+
+   ```bash
+    # grubby --default-kernel
+   /boot/vmlinuz-6.12.0-211.7.3.el10_2.x86_64
+   
+    # sshpass -p redhat2026 ssh ossian@workstation id
+   ...
+   Are you sure you want to continue connecting (yes/no/[fingerprint])? `yes`
+   ...
+   ```
+   
+   
+
+### 11. 配置 Ansible 以进行远程日志记录
+
+> **在 workstation 上配置 Ansible，按照以下要求从 servera 和 serverb 收集日志数据：**
+>
+> - [ ] 用户 `student` 是此 `ansible` 配置的管理员
+> - [ ] 使用 `/home/student/ansible/ansible_playbooks` 作为工作目录进行操作
+> - [ ] 在 `/home/student/ansible/ansible_playbooks` 中可以找到预先配置 ansible.cfg
+> - [ ] `workstation` 将从 inventory 中的主机收集 user facility 的日志
+> - [ ] 将 playbook 从 http://172.25.0.250/materials/ansible-rsyslog.yml 下载到 `/home/student/ansible/ansible_playbooks/ansible-rsyslog.yml`
+>
+> 注意：请勿更改该 playbook 的文件名和内容
+>
+> - [ ] 不要更改 playbook 的文件名和内容
+> - [ ] 在 workstation 上运行 `ansible-playbook /home/student/ansible/ansible_playbooks/ansible-rsyslog.yml`后，来自可用服务器的远程日志将存储在 workstation 上的 `/var/log/remotelog` 下
+
+> [!tip]
+>
+> - 根据剧本，生成清单文件
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[student@workstation  ansible_playbooks]$**
+
+1. 查看
+
+   ```bash
+   *$ cd ansible/ansible_playbooks
+   
+   *$ cat ansible.cfg
+   [defaults]
+   inventory = `inventory`    # 清单文件路径和文件名称
+   remote_user = root
+   host_key_checking = False
+   ...
+   ```
+
+   ```bash
+   *$ wget http://classroom.example.com/content/ansible-rsyslog.yml
+   
+   *$ grep hosts ansible-rsyslog.yml
+     hosts: `central_server`
+     hosts: `remote_servers`
+   ```
+
+2. 配置
+
+   ```bash
+    $ ansible-doc -t inventory -l
+   
+    $ ansible-doc -t inventory ansible.builtin.ini
+   
+   *$ vim inventory
+   ```
+
+   ```ini
+   [central_server]
+   workstation
+   
+   [remote_servers]
+   servera
+   serverb
+   ```
+
+   ```bash
+    $ ansible-inventory --graph
+   @all:
+     |--@ungrouped:
+     |--@central_server:
+     |  |--workstation
+     |--@remote_servers:
+     |  |--servera
+     |  |--serverb
+   
+   *$ ansible-playbook ansible-rsyslog.yml
+   ...
+   PLAY RECAP **********************************************************************
+   servera                    : ok=5    changed=3    ...
+   serverb                    : ok=5    changed=3    ...
+   workstation                : ok=8    changed=5    ...
+   ```
+
+3. 验证
+
+   ```bash
+    $ sudo ls /var/log/remotelog
+   `servera`  `serverb`  `workstation`
+   ```
+
+
+
+
+### 12. 使用角色
+
+> 在 workstation 上创建一个名为 `/home/student/ansible/ansible_playbooks/selinux.yml` 的 playbook，要 求：
+>
+> - [ ] 在所有受管节点上运行
+> - [ ] 使用 `selinux` ⻆⾊
+> - [ ] 将 SELinux 策略配置为 `targeted`
+> - [ ] 将 SELinux 状态设置为 `enforcing`
+
+> [!tip] 
+>
+> - 安装软件包
+> - 复制示例
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[student@workstation  ansible_playbooks]$**
+
+1. 安装应用
+
+   ```bash
+    $ dnf search role
+   ...
+   rhel-system-roles.noarch : Set of interfaces for unified system management
+   
+   *$ sudo dnf -y install rhel-system-roles
+   ```
+
+2. 编辑剧本
+
+   ```bash
+    $ rpm -ql rhel-system-roles | grep selinux.*example.*yml
+   /usr/share/doc/rhel-system-roles/selinux/example-confined_users-playbook.yml
+   `/usr/share/doc/rhel-system-roles/selinux/example-selinux-playbook.yml`
+   
+   *# cp /usr/share/doc/rhel-system-roles/selinux/example-selinux-playbook.yml selinux.yml
+   
+   *# vim selinux.yml
+   ```
+
+   ```yaml
+   ---
+   - name: Manage SELinux policy example
+     hosts: all
+     vars:
+       selinux_policy: targeted
+       selinux_state: enforcing
+     tasks:
+       - name: Execute the role and reboot in a rescue block
+         block:
+           - name: Include selinux role
+             include_role:
+               name: rhel-system-roles.selinux
+         rescue:
+           - name: >-
+               Fail if failed for a different reason than selinux_reboot_required
+             fail:
+               msg: "role failed"
+             when: not selinux_reboot_required
+   
+           - name: Restart managed host
+             reboot:
+   
+           - name: Wait for managed host to come back
+             wait_for_connection:
+               delay: 10
+               timeout: 300
+   
+           - name: Reapply the role
+             include_role:
+               name: rhel-system-roles.selinux
+   ```
+
+3. 运行剧本
+
+   ```bash
+   *$ ansible-playbook selinux.yml
+   ...
+   PLAY RECAP *********************************************************
+   servera                    : ok=17   changed=1    ...
+   serverb                    : ok=17   changed=1    ...
+   workstation                : ok=17   changed=1    ...
+   ```
+
+4. 验证
+
+   ```bash
+    $ ansible all -a 'getenforce'
+   serverb | CHANGED | rc=0 >>
+   `Enforcing`
+   servera | CHANGED | rc=0 >>
+   `Enforcing`
+   workstation | CHANGED | rc=0 >>
+   `Enforcing`
+   
+    $ ansible all -a 'grep ^SELINUX= /etc/selinux/config'
+   serverb | CHANGED | rc=0 >>
+   SELINUX=`enforcing`
+   servera | CHANGED | rc=0 >>
+   SELINUX=`enforcing`
+   workstation | CHANGED | rc=0 >>
+   SELINUX=`enforcing`
+   ```
+
+
+
+
+### -13. 配置内核崩溃转储
+
+> 在 serverb 上配置 `kdump` 服务，使其在发生 kernel panic 时自动捕获内核内存状态，以便对将来的系统崩溃进行原因分析。为 crash kernel 预留 `256M` 内存
+
+> [!tip]
+>
+> - 更新内核参数，重启生效
+> - 启动服务，开机自启
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@serverb]**
+
+1. 更新参数
+
+   ```bash
+   *# grubby --update-kernel=ALL --args="crashkernel=256M"
+   ```
+
+2. 启动服务
+
+   ```bash
+   *# systemctl enable --now kdump
+   ```
+
+3. 重启
+
+   ```bash
+   *# reboot
+   ```
+
+4. 验证
+
+   ```bash
+    # kdumpctl showmem
+   kdump: Reserved `256MB` memory for crash kernel
+   
+    # systemctl is-active kdump
+   `active`
+   ```
+
+
+
+### 14. 配置入侵检测
+
+> 在 workstation 上创建一个名 为 `/home/student/ansible/ansible_playbooks/aide.yml` 的playbook，要求： 
+>
+> - [ ] 在受管节点 servera 上运行
+> - [ ] 安装 `aide` 软件包
+> - [ ] 初始化 AIDE 数据库
+> - [ ] 该 playbook 监控 servera 上文件和目录的更新
+
+> [!tip]
+>
+> - ansible-doc -l | grep KEYWORD
+> - ansible-doc dnf
+> - ansible-doc template
+> - ansible-doc command
+> - ansible-doc copy
+> - 题意中没说模板；当前目录存在，那就使用模板
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[student@workstation  ansible_playbooks]$**
+
+1. 查看存在模板文件
+
+   ```bash
+    $ ls templates/aide.conf.j2
+   ```
+
+2. 编辑剧本
+
+   ```bash
+    $ cp ansible-rsyslog.yml aide.yml
+   
+   *$ vim aide.yml
+   ```
+
+   ```yaml
+   ---
+   - hosts: servera                          # 在受管节点 servera 上运行
+     tasks:
+     - ansible.builtin.dnf:                  # 安装      软件包
+         name: aide                          #     aide
+         state: present
+     - ansible.builtin.template:             # ls templates
+         src: templates/aide.conf.j2         # :r!ls tem<Tab>/<Tab>
+         dest: /etc/aide.conf                # rpm -qc aide
+     - ansible.builtin.command: aide --init  # 初始化 AIDE 数据库
+     - ansible.builtin.copy:                 # aide -C
+         src: /var/lib/aide/aide.db.new.gz
+         dest: /var/lib/aide/aide.db.gz
+         remote_src: yes                     # servera:aide.db.new.gz -=> servera:aide.db.gz
+   ```
+
+3. 运行剧本
+
+   ```bash
+   *$ ansible-playbook aide.yml
+   ...
+   PLAY RECAP *************************************************
+   servera                    : ok=5    changed=4    ...
+   ```
+
+4. 确认
+
+   ```bash
+    $ ansible servera -a 'ls /var/lib/aide'
+   servera | CHANGED | rc=0 >>
+   aide.db.gz
+   aide.db.new.gz
+   ```
+
+
+
+### 15. 收集硬件信息
+
+> 生产环境中的 RHEL 服务器 servera 一直出现间歇性的应用程序变慢问题。运维团队需要在开始任何调查之前，快速获取该系统硬件和软件概况的快照。请在 workstation 上创建一个 ansible playbook `/home/student/ansible/ansible_playbooks/hardware_check.yml`， 从 servera 收集以下信息： 
+>
+> - [ ] CPU 型号和核心数
+> - [ ] 固件(BIOS/UEFI)厂商和版本操作系统名称和版本
+> - [ ] 该 playbook 将收集到的 fact 保存到 workstation 上的 JSON 文件 `/home/student/ansible/ansible_playbooks/hardware_check.json` 中
+
+> [!tip]
+>
+> - ansible-doc setup
+> - ansible-doc copy
+> - 没有在线手册，需背住 `delegate_to`, `nice_to_json`
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[student@workstation  ansible_playbooks]$**
+
+1. 查找关键词
+
+   ```bash
+    $ ansible all -m setup > all.setup
+    
+    $ egrep 'proc|bios|distr' all.setup
+   ```
+
+2. 编辑剧本
+
+   ```bash
+    $ cp ansible-rsyslog.yml hardware_check.yml
+   
+   *$ vim hardware_check.yml
+   ```
+
+   ```yaml
+   - hosts: servera                                     # 从 servera 收集以下信息
+     gather_facts: false                                # 不收集事实变量 
+     tasks:
+     - ansible.builtin.setup:                           # 收集指定的事实变量 
+         filter:
+         - "ansible_processor*"
+         - "ansible_bios*"
+         - "ansible_distribution*"
+     - ansible.builtin.copy:
+         content: "{{ ansible_facts | to_nice_json }}"  # ansible-doc filter -l | grep json
+         dest: /home/student/ansible/ansible_playbooks/hardware_check.json
+       delegate_to: workstation    # 委派 给 workstation，文件生成在 workstation 上
+                                   # ansible-doc keyword -l | grep dele
+   ```
+
+3. 运行剧本
+
+   ```bash
+   *$ ansible-playbook hardware_check.yml
+   ...
+   PLAY RECAP ******************************************************
+   servera                    : ok=2    changed=1    ...
+   ```
+
+4. 验证
+
+   ```bash
+    $ file hardware_check.json
+   hardware_check.json: JSON text data
+   
+    $ cat hardware_check.json
+   ```
+
+   ```json
+   {
+       ...
+       "bios_vendor": "SeaBIOS",
+       "bios_version": "1.16.3-7.el10",
+       ...
+       "distribution": "RedHat",
+       ...
+       "distribution_version": "10.2",
+       "processor": [
+           "Intel Core Processor (Skylake, IBRS)",
+           ...
+       ],
+       "processor_cores": 1,
+       ...
+   }
+   ```
+
+   
+
+### 16. 配置登录延迟
+
+> 配置 servera，使得同一个非 root 账户连续 `4` 次登录失败后，该账户被锁定 `2` 分钟。无论失败的尝试来自本地控制台还是通过网络使用 SSH，都必须如此
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@servera]**
+
+1. 查看当前配置
+
+   > [!note]
+   >
+   > 考试时，提示 [error] 字样
+
+   ```bash
+    # authselect current
+   ```
+
+2. 将系统的认证配置（PAM）切换为“仅本地用户”模式
+
+   ```bash
+   *# authselect select local
+    
+    # authselect current
+   Profile ID: local
+   Enabled features: `None`
+   ```
+
+3. 编辑配置文件
+
+   ```bash
+    # man -k faillock
+    # man faillock.conf
+    
+   *# vim /etc/security/faillock.conf
+   ```
+
+   ```ini
+   # deny = 3
+   deny = 4
+   # unlock_time = 600
+   unlock time = 120
+   ...
+   ```
+
+4. 在当前激活的认证配置（Profile）中，启用“账户锁定”功能
+
+   ```bash
+   *# authselect enable-feature with-faillock
+   ```
+
+5. 验证
+
+   ```bash
+    # authselect current
+    Profile ID: local
+    Enabled features:
+    - `with-faillock`
+   ```
+
+   ```bash
+    # useradd test1
+    
+    # echo redhat2026 | passwd --stdin test1
+    
+    # ssh test1@localhost
+   test1@localhost\'s password: `<ENTER>`
+   aPermission denied, please try again.
+   test1@localhost\'s password: `<ENTER>`
+   Permission denied, please try again.
+   test1@localhost\'s password: `<ENTER>`
+   test1@localhost: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password).
+   
+    # ssh test1@localhost
+   test1@localhost\'s password: `<ENTER>`
+   Permission denied, please try again.
+   test1@servera\'s password: `redhat2026`
+   test1@localhost: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password).
+   ```
+
+   
+
+### -17a. 排查服务故障
+
+> 诊断并纠正运行在 http://serverb.lab.example.com 上的 Web 服务器的所有问题。要 求： 
+>
+> - [ ] `httpd` 服务能够正常启动，并向本地和远程客户端提供现有内容
+> - [ ] `/var/www/html` 中现有的 Web 内容，必须保持完整且不被修改
+> - [ ] 该服务在重启后自动可用
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@serverb]**
+
+1. 查看服务状态
+
+   ```bash
+    # systemctl status httpd
+   ○ httpd.service - The Apache HTTP Server
+        Loaded: loaded (/usr/lib/systemd/system/httpd.service; disabled; preset: disabled)
+       Drop-In: /etc/systemd/system/httpd.service.d
+                └─10-dependencies.conf
+        Active: inactive (dead)
+   ```
+
+2. 查看配置文件
+
+   ```bash
+    # cat /etc/systemd/system/httpd.service.d/10-dependencies.conf
+   ```
+
+   ```ini
+   [Unit]
+   After=named.service
+   Requires=named.service
+   ```
+
+3. 删除文件
+
+   ```bash
+   *# rm -rf /etc/systemd/system/httpd.service.d/10-dependencies.conf
+   ```
+
+4. 重新加载单元文件
+
+   ```bash
+   *# systemctl daemon-reload
+   ```
+
+5. 重启服务，开机自启
+
+   ```bash
+   *# systemctl enable --now httpd
+   ```
+
+6. 本地或远程客户端访问
+
+   ```bash
+   *# firewall-cmd --permanent --add-service=http
+   
+   *# firewall-cmd --reload
+   ```
+
+7. 验证
+
+   ```bash
+    # curl http://localhost
+   ```
+
+   ```html
+   <html>
+   <head/>
+   <body>
+   <h3>node2</h3>
+   RH342 Training Practice
+   </body>
+   </html>
+   ```
+
+   
+
+### 17b. 配置内核崩溃转储到远程NFS共享目录
+
+> 公司要求生产环境中的 RHEL 服务器将内核崩溃转储捕获到一个集中位置以供分析
+>
+> 已在 serverb 上的 `serverb:/var/crash/remote` 配置了一个NFS共享
+>
+> 请配置 servera ，将其崩溃转储发送到该远程 NFS 共享
+
+<img width=38 align=left src='http://k8s.ruitong.cn/Redhat/apps/virt-viewer.png'>**[root@servera]**
+
+1. 查看当前配置
+
+   ```bash
+    # kdumpctl showmem
+   kdump: Reserved `256MB` memory for crash kernel
+   ```
+
+2. 查看共享
+
+   ```bash
+    # showmount -e serverb
+   Export list for serverb:
+   /var/crash/remote *
+   ```
+
+3. 修改 kdump 的配置文件
+
+   ```bash
+   *# vim /etc/kdump.conf
+   ```
+
+   > [!tip]
+   >
+   > 参照示例格式，只修改一行
+
+   ```ini
+   #nfs my.server.com:/export/tmp
+   nfs serverb:/var/crash/remote
+   auto_reset_crashkernel yes
+   #path /var/crash
+   path /
+   core_collector makedumpfile -l --message-level 7 -d 31
+   ```
+
+4. 重启服务
+
+   > [!tip]
+   >
+   > 服务默认已经启动
+
+   ```bash
+    # systemctl status kdump
+   
+   *# systemctl restart kdump
+   ```
+
+5. 验证
+
+   ```bash
+    # systemctl status kdump
+   ● kdump.service - Crash recovery kernel arming
+        Loaded: loaded (/usr/lib/systemd/system/kdump.service; `enabled`; preset: enabled)
+        Active: `active` (exited)
+   ```
+
+
+
+
+
+## <strong style='color: #00B9E4'>附录</strong>
+
+### A0.  考试说明
+
+> [!important]
+>
+> - AB卷，共 17 题（包含 1 随机题）
+>
+> - 我考了16题。13，17a 我考试时没考
+>
+> - 中文考题
+>
+> - 考试时间：4 小时
+>
+> - 所有填空题，需要将语言切回 **英文**
+>
+> - 熟练程度：2 小时内，不看答案能完成所有题目
+>
+> - 考试时要仔细审题，不要做错机器
+>
+> - 能复制粘贴，不要手写
+>
+> - 做完所有题目后，需要重启 kvm 虚拟机，再进行检查
+>
+> - 考试环境说明
+>
+>   |  KVM  |                                                              |      |
+>   | :---: | ------------------------------------------------------------ | ---- |
+>   | node1 | 2.  创建系统报告<br />5. 诊断问题并排查服务故障<br />7. 排查 IPv6 网络问题<br />16. 配置登录延迟 |      |
+>   | node2 | 3. 分析网络应用程序<br />6. 分析预先录制的会话<br />7. 排查 IPv6 网络问题 |      |
+>   | node3 | 1. 恢复对加密磁盘的访问<br />8. 排查服务器访问问题<br />9. 排查账户创建问题 |      |
+>   |  dev  | 11. 配置 Ansible 以进行远程日志记录<br />12. 使用角色<br />14. 配置入侵检测<br />15. 收集硬件信息 |      |
+>   | node4 | 10. 排查引导问题                                             |      |
+>   | node5 |                                                              |      |
+>   |  ANY  | 4. 分析 sos report 数据                                      |      |
+>
+
+
+
+### A1. 培训环境切换到练习环境
+
+<img width=24 align=left  src='http://k8s.ruitong.cn/Redhat/apps/VMware.png'>**[kiosk@foundation0 ~]$**
+
+```bash
+until host k8s.ruitong.cn &>/dev/null; do sleep 1; done && \
+bash -c "$(curl -s http://kiosk:redhat@k8s.ruitong.cn/Redhat/rhce/rh342v10-setup)"
+```
+
+- 恢复快照：练习环境
+
+  ```bash
+  $ rht-vmctl restore all -y
+  ```
+
+### A2. 练习环境判分
+
+<img width=24 align=left  src='http://k8s.ruitong.cn/Redhat/apps/VMware.png'>**[kiosk@foundation0 ~]$**
+
+```bash
+rh342v10-grade
+```
+
+### A3. 练习环境关机，启动
+
+<img width=24 align=left  src='http://k8s.ruitong.cn/Redhat/apps/VMware.png'>**[kiosk@foundation0 ~]$**
+
+```bash
+# >>>> 关机
+rht-vmctl poweroff all -y
+sudo shutdown -h 0
+```
+
+```bash
+# >>>> 启动
+rht-vmctl start all
+```
+
+### A4. VMware tools
+
+> 功能：
+>
+> 1. 包含显卡驱动：窗口可以自动适配和最大化
+> 2. 剪贴版共享：物理机和虚拟机可以相互复制粘贴
+
+<img width=24 align=left  src='http://k8s.ruitong.cn/Redhat/apps/VMware.png'>**[kiosk@foundation0 ~]$**
+
+```bash
+ssh root@localhost “
+  dnf -y install open-vm-tools-desktop
+  systemctl restart gdm
+”
+```
+
+### A5. 远程桌面
+
+- **RHEL10**
+
+- <img width=24 align=left  src='http://k8s.ruitong.cn/Redhat/apps/VMware.png'>**[kiosk@foundation0 ~]**
+
+  ```bash
+  $ ip a | grep inet.*192
+      inet `192.168.194.133`/24 brd ... ens160
+  ```
+
+  ```bash
+  $ gnome-control-center sharing
+  ```
+
+  ​	<kbd>Remote Desktop</kbd> /
+  ​          How to Connect
+  ​             Port `3390`
+
+- **Windows**
+  <kbd>Win</kbd>+<kbd>R</kbd> /
+
+  ```cmd
+  mstsc /v:192.168.194.133 /admin /port:3390
+  ```
+
+  用户名：`kiosk`
+  密码：`redhat`
+
+### A6. ssh
+
+- **RHEL10**
+
+- <img width=24 align=left  src='http://k8s.ruitong.cn/Redhat/apps/VMware.png'>**[kiosk@foundation0 ~]**
+
+  ```bash
+  $ ip a | grep inet.*192
+      inet `192.168.194.133`/24 brd ... ens160
+  ```
+
+- **Windows**
+
+  ```cmd
+  C:\ > ssh kiosk@192.168.194.133
+  ```
+
+
+### A7. 更新判分脚本
+
+<img width=24 align=left  src='http://k8s.ruitong.cn/Redhat/apps/VMware.png'>**[kiosk@foundation0 ~]$**
+
+```bash
+sudo curl -o /usr/local/bin/rh342v10-grade \
+  -s http://kiosk:redhat@k8s.ruitong.cn/Redhat/rhce/rh342v10-grade
+```

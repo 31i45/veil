@@ -11,9 +11,9 @@
 |---|---|---|---|
 | CommonMark 官方例 | `crates/veil-core/tests/conformance/examples` | 652 例 | 规范一致性 |
 | GFM 扩展例 | `crates/veil-core/tests/conformance/gfm` | 23 例 | 表格/任务列表/删除线/自动链接 |
-| 真实文档 | `crates/veil-core/tests/conformance/real` | 47 篇 | 差分 oracle / 真实结构 |
-| 语法矩阵 | `docs/qa/syntax-matrix.md` | 175 条契约 | 7 表面断言 |
-| 生成式相邻 | `crates/veil/tests/syntax_matrix.rs` | 2148 用例 | AB/BA 相邻组合 |
+| 真实文档 | `crates/veil-core/tests/conformance/real` | 51 篇（46 公开仓库 + 5 用户课堂笔记） | 差分 oracle / 真实结构 |
+| 语法矩阵 | `docs/qa/syntax-matrix.md` | 200 条契约 | 7 表面断言 |
+| 生成式相邻 | `crates/veil/tests/syntax_matrix.rs` | 2009 用例（18 块 × 18 × 2 边界 + 12 行内 × 12 × 2/6 边界 + 容器/嵌套） | AB/BA 相邻组合 |
 | 病态输入 | `crates/veil-core/tests/pathological.rs` | 10 类 | 鲁棒性（ignored/release） |
 | 对抗片段 | `crates/veil-core/tests/g4_adversarial.rs` | 固定噪声 | 字符串边界 |
 | HTML 金样 | `docs/qa/golden/html` | 295 份 | 导出回归 |

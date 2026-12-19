@@ -562,6 +562,8 @@ fn menu_definitions_cover_shortcuts() {
             MenuAction::Separator,
             MenuAction::ToggleRemoteImages,
             MenuAction::Separator,
+            MenuAction::DocumentStats,
+            MenuAction::Separator,
             MenuAction::Settings,
         ]
     );
@@ -690,6 +692,7 @@ fn menu_shortcuts_match_winit_mapping_and_real_dispatch() {
                         | MenuAction::ToggleFocus
                         | MenuAction::ToggleTypewriter
                         | MenuAction::ToggleRemoteImages
+                        | MenuAction::DocumentStats
                         | MenuAction::About
                         | MenuAction::ExportDiagnostics
                         | MenuAction::CheckUpdate
@@ -790,6 +793,7 @@ fn menu_command_matrix_maps_each_action_to_its_real_shortcut() {
         (MenuAction::ToggleFocus, Key::Empty),
         (MenuAction::ToggleTypewriter, Key::Empty),
         (MenuAction::ToggleRemoteImages, Key::Empty),
+        (MenuAction::DocumentStats, Key::Empty),
         (MenuAction::About, Key::Empty),
         (MenuAction::ExportDiagnostics, Key::Empty),
         (MenuAction::CheckUpdate, Key::Empty),
@@ -829,7 +833,7 @@ fn menu_command_matrix_maps_each_action_to_its_real_shortcut() {
             }
         }
     }
-    assert_eq!(seen.len(), 40, "主菜单应覆盖 40 个静态动作");
+    assert_eq!(seen.len(), 41, "主菜单应覆盖 41 个静态动作");
     assert_eq!(shown, 30, "矩阵内显示快捷键的动作数与既有红线一致");
 
     // 最近文件是动态项：出现在菜单里但没有（也不应有）快捷键提示。
@@ -1499,6 +1503,7 @@ fn theme_menu_marks_current_mode() {
             MenuAction::ToggleFocus,
             MenuAction::ToggleTypewriter,
             MenuAction::ToggleRemoteImages,
+            MenuAction::DocumentStats,
             MenuAction::Settings,
         ]
     );

@@ -196,6 +196,15 @@ impl App {
             MenuAction::ToggleTypewriter => self.toggle_typewriter(),
             MenuAction::ToggleSourceMode => self.toggle_source_mode(),
             MenuAction::ToggleRemoteImages => self.toggle_remote_images(),
+            MenuAction::DocumentStats => {
+                // 契约 §十一 第 7 条：退场态下统计必须能从菜单取得。
+                let caret = self.editor.caret();
+                let (line, col) = self.editor.session().line_col(caret).unwrap_or((1, 1));
+                let text = crate::chrome::status_stats(self.ui_state.writing.words, line, col);
+                self.ui_state
+                    .chrome
+                    .notify(text, crate::chrome::NoticeKind::Info);
+            }
             MenuAction::ZoomIn => self.zoom_step(1),
             MenuAction::ZoomOut => self.zoom_step(-1),
             MenuAction::ZoomReset => self.zoom_reset(),

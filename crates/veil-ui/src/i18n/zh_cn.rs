@@ -57,6 +57,7 @@ zh_entries! {
     MenuViewFocusMode => "专注模式";
     MenuViewTypewriter => "打字机模式";
     MenuViewAllowRemoteImages => "允许远程图片";
+    MenuViewDocumentStats => "文档统计（字数/行列）";
     MenuViewSettings => "设置…";
     MenuHelp => "帮助";
     MenuHelpAbout => "关于 Veil";

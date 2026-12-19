@@ -141,6 +141,8 @@ fn collect(nodes: &[InlineNode], block: Range, out: &mut Vec<(usize, usize, Styl
             // FootnoteRef 的 `[n]` 是 layout 层替换文本，由 layout 按其替换区间补链接色；
             // 样式层不置 link（否则表格单元格等纯文本降级路径也会被染色）。
             InlineKind::Image | InlineKind::Math | InlineKind::FootnoteRef => Style::default(),
+            // `:smile:` 由 layout 层整段替换为字形，样式与正文同式（emoji 字形走字体回退）。
+            InlineKind::Emoji => Style::default(),
             // Task 3-5：行内白名单 HTML（开+闭）。
             // kbd: 粗体；code: 等宽；a: 链接色；sub/sup/mark/br/abbr/img 不在 Style 层处理
             // （sub/sup 的字体缩放+基线偏移、mark 底色、br 断行、abbr 下划线、img 占位

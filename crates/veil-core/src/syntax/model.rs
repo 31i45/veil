@@ -790,6 +790,10 @@ pub enum InlineKind {
     /// `[^id]`（GFM 脚注引用）：`content` 为 id 文本区间（不含 `[^` / `]`）。
     /// 解析层不校验定义是否存在——缺失定义仍产出节点，由视图按编号表降级。
     FootnoteRef,
+    /// `:smile:`（GitHub 风格 emoji 短代码）：`content` 为短代码文本区间（不含两侧
+    /// 冒号）。字形由 [`crate::emoji_glyph`] 查表得到，解析层已确认短代码存在，
+    /// 未知短代码根本不产出本节点（按字面文本回退）。
+    Emoji,
     /// 行内白名单成对 HTML：`<kbd>Ctrl</kbd>` / `<sub>1</sub>` / `<abbr title="...">X</abbr>`
     /// / `<code>x</code>` / `<a href="...">` / `<details><summary>` 等。
     /// 子节点递归解析；未闭合或白名单外退回 InlineKind::Text（整段源码原样）。

@@ -584,6 +584,8 @@ impl LayoutEngine {
             collect_br_subs(inlines, block, &mut subs);
             // `<q>` 双引号：非激活态在内容两端插入可见引号（激活态显源码，不插）。
             collect_q_subs(inlines, block, caret, &mut subs);
+            // `:smile:` 短代码：非激活态整段替换为字形（激活态显源码，与 br/img 同策略）。
+            collect_emoji_subs(inlines, block, caret, body, &mut subs);
             // `<img>` 无可用位图（远程 src 被解析层置空 / 本地缺失 / 加载失败）时，
             // 整段替换为 `[alt]` 文本占位，并登记占位框装饰（paint 画浅灰底）。
             // 带题注的图片改用通用占位：alt 已由下方题注给出，避免重复显示。

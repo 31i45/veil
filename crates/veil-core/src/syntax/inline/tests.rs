@@ -1523,6 +1523,100 @@ fn sup_sub_multibyte_offsets_are_bytes() {
     assert_eq!(&text[ns[0].content.start..ns[0].content.end], "甲");
 }
 
+// ===== 修订标记：`{++新增++}` / `{--删除--}` =====
+
+#[test]
+fn ins_del_basic() {
+    let text = "甲{++乙++}丙{--丁--}戊";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 2);
+    assert_eq!(sup_sub_tag(&ns[0]), Some(HtmlTag::Ins));
+    assert_eq!(sup_sub_tag(&ns[1]), Some(HtmlTag::Del));
+    assert_eq!(&text[ns[0].content.start..ns[0].content.end], "乙");
+    assert_eq!(&text[ns[1].content.start..ns[1].content.end], "丁");
+}
+
+#[test]
+fn ins_del_children_are_parsed() {
+    let ns = parse("{++**a**++}");
+    assert_eq!(ns.len(), 1);
+    assert_eq!(sup_sub_tag(&ns[0]), Some(HtmlTag::Ins));
+    assert_eq!(ns[0].children[0].kind, InlineKind::Strong);
+}
+
+#[test]
+fn ins_del_reject_empty_unclosed_cross_line_and_mismatch() {
+    assert_eq!(sexp(&parse("{++++}")), ""); // 空内容
+    assert_eq!(sexp(&parse("{++a}")), ""); // 缺 `++}`
+    assert_eq!(sexp(&parse("{++a\nb++}")), ""); // 跨行不成节点
+    assert_eq!(sexp(&parse("{++a--}")), ""); // 闭标记必须同类
+    assert_eq!(sexp(&parse("\\{++a++}")), ""); // 开标记被转义，保持字面
+}
+
+#[test]
+fn ins_del_adjacent_splits() {
+    let text = "{++甲++}{++乙++}";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 2);
+    assert!(ns.iter().all(|n| sup_sub_tag(n) == Some(HtmlTag::Ins)));
+    assert_eq!(&text[ns[0].content.start..ns[0].content.end], "甲");
+    assert_eq!(&text[ns[1].content.start..ns[1].content.end], "乙");
+}
+
+/// 结构一致性：`{++x++}` 与手写 `<ins>x</ins>` 的节点标签相同，说明三通道共用
+/// 同一条渲染路径（视图下划线、HTML `<ins>`、PDF 下划线样式）。
+#[test]
+fn ins_del_shares_tag_with_html() {
+    assert_eq!(sup_sub_tag(&parse("{++a++}")[0]), Some(HtmlTag::Ins));
+    assert_eq!(sup_sub_tag(&parse("<ins>a</ins>")[0]), Some(HtmlTag::Ins));
+    assert_eq!(sup_sub_tag(&parse("{--a--}")[0]), Some(HtmlTag::Del));
+    assert_eq!(sup_sub_tag(&parse("<del>a</del>")[0]), Some(HtmlTag::Del));
+}
+
+// ===== Emoji 短代码：`:smile:` =====
+
+#[test]
+fn emoji_shortcode_basic() {
+    let text = "甲 :smile: 乙";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 1);
+    assert_eq!(ns[0].kind, InlineKind::Emoji);
+    assert_eq!(&text[ns[0].content.start..ns[0].content.end], "smile");
+    assert_eq!((ns[0].range.start, ns[0].range.end), (4, 11));
+}
+
+#[test]
+fn emoji_unknown_shortcode_and_time_are_literal() {
+    assert_eq!(sexp(&parse(":not_an_emoji:")), "");
+    assert_eq!(sexp(&parse("12:30:99")), "");
+    assert_eq!(sexp(&parse("::smile::")), "");
+}
+
+#[test]
+fn emoji_requires_boundary_and_skips_code() {
+    // 紧邻 ASCII 字母/数字：不识别（避免切开标识符、端口写法）
+    assert_eq!(sexp(&parse("a:smile:b")), "");
+    assert_eq!(sexp(&parse("x:80:smile:")), "");
+    // 代码段内不替换
+    assert_eq!(sexp(&parse("`:smile:`")), "Code[0..9 c=1..8]");
+    // 中文可直接相邻
+    let text = "甲:smile:乙";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 1);
+    assert_eq!(ns[0].kind, InlineKind::Emoji);
+}
+
+#[test]
+fn emoji_glyph_lookup_matches_table() {
+    assert_eq!(veil_core_emoji_glyph("smile"), Some("😄"));
+    assert_eq!(veil_core_emoji_glyph("thumbsup"), Some("👍"));
+}
+
+/// 便捷包装：码表查询（与 UI/导出同一入口）。
+fn veil_core_emoji_glyph(name: &str) -> Option<&'static str> {
+    crate::emoji_glyph(name)
+}
+
 // ===== TeX 分隔符别名：`\(…\)` / `\[…\]` =====
 
 #[test]

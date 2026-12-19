@@ -268,8 +268,10 @@ impl<'a> InlineParser<'a> {
                     .or_else(|| self.try_math())
                     .or_else(|| self.try_strikethrough(depth))
                     .or_else(|| self.try_highlight(depth))
+                    .or_else(|| self.try_ins_del(depth))
                     .or_else(|| self.try_sup_sub(depth))
                     .or_else(|| self.try_footnote_ref())
+                    .or_else(|| self.try_emoji())
                     .or_else(|| self.try_image())
                     .or_else(|| {
                         if allow_link {
@@ -689,6 +691,55 @@ impl<'a> InlineParser<'a> {
         ))
     }
 
+    /// `{++新增++}` / `{--删除--}`（CriticMarkup 修订子集）：Typora 与 MarkText 都不
+    /// 识别这两种标记，本产品作为差异能力提供。
+    ///
+    /// 产出与作者手写 `<ins>` / `<del>` 同一种 `InlineKind::Html`，视图（下划线/删除线）、
+    /// HTML 导出（`<ins>`/`<del>`）与 PDF 沿用既有分支，不为简写另开渲染路径。
+    /// 边界：内容非空、不跨行；闭标记与开标记同类（`{++` 只由 `++}` 闭合）；
+    /// 开标记的 `{` 被转义（`\{++x++}`）时由主循环转义分支消费，保持字面。
+    fn try_ins_del(&mut self, depth: usize) -> Option<InlineNode> {
+        let rest = &self.s[self.pos..];
+        let (tag, close) = if rest.starts_with("{++") {
+            (HtmlTag::Ins, "++}")
+        } else if rest.starts_with("{--") {
+            (HtmlTag::Del, "--}")
+        } else {
+            return None;
+        };
+        let start = self.pos;
+        self.pos = start + 3;
+        // 与删除线/高亮同源：内层 parse_until 会重建括号索引，返回后须还原。
+        let saved_pairs = std::mem::take(&mut self.bracket_pairs);
+        let saved_prefix = std::mem::take(&mut self.resolved_prefix);
+        let saved_runs = std::mem::take(&mut self.backtick_runs);
+        let children = self.parse_until(Some(close), true, depth + 1);
+        self.bracket_pairs = saved_pairs;
+        self.resolved_prefix = saved_prefix;
+        self.backtick_runs = saved_runs;
+        let content_start = start + 3;
+        let content_end = self.pos;
+        let closed = content_end > content_start
+            && self.s[content_end..].starts_with(close)
+            && !self.s[content_start..content_end].contains('\n');
+        if !closed {
+            self.pos = start; // 未闭合/空内容/跨行：开标记按纯文本
+            return None;
+        }
+        self.pos = content_end + 3;
+        Some(self.node(
+            InlineKind::Html {
+                tag,
+                attrs: Default::default(),
+            },
+            start,
+            content_start,
+            content_end,
+            None,
+            children,
+        ))
+    }
+
     /// `^上^` 上标 / `~下~` 下标（Typora 简写语法）：内容非空、不含空白、不跨行；
     /// 闭标记是任意一个未转义的同类定界符（`~~` 在开标记位置归删除线，故下标只在
     /// 单 `~` 处开启）。
@@ -759,6 +810,55 @@ impl<'a> InlineParser<'a> {
             close,
             None,
             children,
+        ))
+    }
+
+    /// `:smile:`（GitHub 风格 emoji 短代码）：短代码必须命中码表（[`crate::emoji_glyph`]），
+    /// 未知短代码不产出节点、按字面文本回退——`12:30:` / `http://a:80` 这类文本因此不受影响。
+    ///
+    /// 边界：短代码字符集 `[a-z0-9_+-]`、长度 2..=50；前后不得紧邻 ASCII 字母/数字/`_`/`:`
+    /// （避免切开标识符与端口写法），中文可直接相邻（`甲:smile:乙` 仍成节点）。
+    /// 代码段与自动链接在本分支之前消费，反引号内与 URL 内的 `:` 不受影响。
+    fn try_emoji(&mut self) -> Option<InlineNode> {
+        let b = self.s.as_bytes();
+        if b.get(self.pos) != Some(&b':') {
+            return None;
+        }
+        if self.pos > 0 {
+            let prev = b[self.pos - 1];
+            if prev.is_ascii_alphanumeric() || prev == b'_' || prev == b':' {
+                return None;
+            }
+        }
+        let rest = &self.s[self.pos + 1..];
+        let mut len = 0usize;
+        for (off, c) in rest.char_indices() {
+            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '+' || c == '-' {
+                len = off + 1;
+            } else {
+                break;
+            }
+        }
+        if !(2..=50).contains(&len) || rest.as_bytes().get(len) != Some(&b':') {
+            return None;
+        }
+        crate::emoji_glyph(&rest[..len])?;
+        if b.get(self.pos + 1 + len + 1)
+            .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b':')
+        {
+            return None;
+        }
+        let start = self.pos;
+        let content_start = start + 1;
+        let content_end = content_start + len;
+        self.pos = content_end + 1;
+        Some(self.node(
+            InlineKind::Emoji,
+            start,
+            content_start,
+            content_end,
+            None,
+            Vec::new(),
         ))
     }
 

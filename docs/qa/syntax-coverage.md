@@ -16,22 +16,22 @@
    Callout、ThematicBreak、LinkRefDef、FootnoteDef、HtmlBlock、Details、FrontMatter。
    生成式矩阵 `ADJB`（324 有序对，空行边界）与 `ADJN`（324 有序对，单换行边界）按 **A×B 全排列双向**覆盖，
    每个有序对都有块序列断言与 HTML/PDF 断言。
-2. **行内闭集 = `InlineKind` 的 12 个变体**：Strong、Emph、Code、Link、Image、Math、Strikethrough、
-   Highlight、FootnoteRef、Html、HtmlSelfClosed、HtmlLiteral。`ADJI`（14×14×2 边界）+ `ADJI2`（14×14×6 边界）
-   按全排列双向覆盖；比闭集多出的 2 个单元是上标/下标简写（`^x^`/`~x~`），解析层复用 `Html` 变体，
-   因此不新增 `InlineKind`。
+2. **行内闭集 = `InlineKind` 的 13 个变体**：Strong、Emph、Code、Link、Image、Math、Strikethrough、
+   Highlight、FootnoteRef、Emoji、Html、HtmlSelfClosed、HtmlLiteral。`ADJI`（17×17×2 边界）+ `ADJI2`（17×17×6 边界）
+   按全排列双向覆盖；比闭集多出的 4 个单元是上标/下标简写（`^x^`/`~x~`）与修订标记（`{++…++}`/`{--…--}`），
+   解析层复用 `Html` 变体（`Sup`/`Sub`/`Ins`/`Del`），因此不新增 `InlineKind`。
 3. **容器闭集 = ListItem / BlockQuote / Details / Admonition / Callout**：`ADJC`（5×18）、`ADJC2`（5×18 自相邻 +
    5×4 跨类型）、`ADJX`（3×3 嵌套）覆盖。
 4. 矩阵单元即闭集本身：新增一个 `BlockKind`/`InlineKind` 变体会立刻让编译器与条数断言暴露缺口，
    所以「闭集 100%」是可复算的，不靠人工声明。
 
-生成式用例合计 **2425** 条（ADJB 324 + ADJN 324 + ADJI 392 + ADJI2 1176 + ADJC 90 + ADJC2 110 + ADJX 9）。
+生成式用例合计 **3169** 条（ADJB 324 + ADJN 324 + ADJI 578 + ADJI2 1734 + ADJC 90 + ADJC2 110 + ADJX 9）。
 
 ## 1. 语料规模（可复算）
 
 | 层 | 位置 | 规模 | 命令 |
 |---|---|---:|---|
-| 契约语料 | `docs/qa/syntax-matrix.md` | 200 条 × 7 表面 | `cargo test -p veil --test syntax_matrix` |
+| 契约语料 | `docs/qa/syntax-matrix.md` | 209 条 × 7 表面 | `cargo test -p veil --test syntax_matrix` |
 | CommonMark 官方 | `crates/veil-core/tests/conformance/examples` | 652 例（含期望 HTML） | `cargo test -p veil-core --test conformance` |
 | GFM 扩展 | `crates/veil-core/tests/conformance/gfm` | 23 例 | `cargo test -p veil-core --test gfm_conformance` |
 | 真实文档 | `crates/veil-core/tests/conformance/real` | 51 篇（46 公开仓库 + 5 用户课堂笔记） | `cargo test -p veil-core --test parser_differential` |
@@ -80,7 +80,7 @@
 | P3-37 | 图片上传图床 | — | 不实现（离线定位，R8） |
 | P3-38 | 图片文件操作 | — | 不实现 |
 | P3-39 | 行内公式 | `CASE-INL-014/015/016`、`CASE-EXT-012/021` | 支持·断言（`$…$` 与别名 `\(…\)`；Typora 侧内联公式同为默认关闭的可选项且只认 `$…$`，`\(…\)` 未出现在其文档与开关示例中） |
-| P3-40 | Emoji 语法与补全 | `CASE-EXT-019`、`CASE-EDGE-015`、`CASE-ADV-009` | 不支持短代码·断言（Unicode emoji 正常） |
+| P3-40 | Emoji 语法与补全 | `CASE-INL-028/029/030`、`CASE-EXT-019`、`ADJI`/`ADJI2` 的 Emoji 单元 | 部分支持·断言（`:name:` 短代码渲染为字形，311 条常用码表；未知短代码/代码段内/紧邻 ASCII 字母数字时字面回退。**补全弹窗未实现**：Typora 键入 `:` 后弹候选，Veil 暂无补全交互） |
 | P3-41 | 转义与 HTML 实体 | `CASE-INL-008/009/022`、652 例官方语料 | 支持·断言 |
 | P3-42 | 下划线 | `CASE-INL-021`（`<u>`） | 部分支持·断言（仅 HTML 形式） |
 | P3-43 | 媒体嵌入（视频/音频/网页） | — | 不实现（离线定位） |
@@ -116,11 +116,11 @@
 | B-23 | 脚注 | `CASE-EXT-013/014/015` | 支持·断言 |
 | B-24 | Front matter（YAML/TOML/JSON） | `CASE-BLK-030/031`、`CASE-EXT-020` | 支持·断言（`---`/`+++`/`;;;`；`;;;` 要求 body 为 JSON 对象/数组，否则不吞正文；Typora 实测不识别 `;;;`，按三行正文原样显示） |
 | B-25 | GitHub Alerts | `CASE-BLK-017/018/019`、`CASE-EXT-016` | 支持·断言 |
-| B-26 | Emoji 短代码 | `CASE-EXT-019` | 不支持·断言（字面回退） |
+| B-26 | Emoji 短代码 | `CASE-INL-028/029/030`、`ADJI`/`ADJI2` 的 Emoji 单元 | 支持·断言（`emoji.rs` 码表 311 条，未知短代码字面回退；补全弹窗未实现，见 P3-40） |
 | B-27 | 高亮 `==…==` | `CASE-INL-006` | 支持·断言 |
 | B-28 | 上标/下标（`^x^`/`~x~`） | `CASE-EXT-019`、`CASE-INL-010/011` | 支持·断言 |
 | B-29 | 下划线（`<u>`） | `CASE-INL-021` | 部分支持·断言 |
-| B-30 | 行内 diff | `CASE-EXT-019` | 不支持·断言（字面回退） |
+| B-30 | 行内 diff | `CASE-INL-025/026/027`、`ADJI`/`ADJI2` 的 Ins/Del 单元 | 支持·断言（`{++新增++}`→`<ins>` 下划线、`{--删除--}`→`<del>` 删除线；空内容/未闭合/跨行按字面回退；与手写 `<ins>/<del>` 共用同一条渲染路径） |
 | B-31 | 粗体 | `CASE-INL-002` | 支持·断言 |
 | B-32 | 斜体 | `CASE-INL-001` | 支持·断言 |
 | B-33 | 行内代码 | `CASE-INL-007/018/020/024` | 支持·断言 |
@@ -147,13 +147,12 @@
 | 图床上传、媒体嵌入、Pandoc 外部进程 | 破坏「文档不出机器」的可验证承诺 | 登记 R8 |
 | RTL 双向文本 | 排版栈未建模 bidi，属能力缺口而非缺陷 | 登记（能力缺口） |
 | 严格模式、方言开关、代码行号 | 与「行为可预测、测试矩阵可控」冲突 | 登记 R-14 |
-| Emoji 短代码、行内 diff `{++…++}` | 需维护码表与块内 diff 模型，收益低于成本；字面回退已有断言（`CASE-EXT-019`） | 登记 R-14 |
 | 物理打印 | 无实体打印机；只断言分页模型 | 登记 R-20 |
 
 ## 5. 复算命令
 
 ```bash
-# 契约语料 200 条 × 7 表面 + 生成式矩阵 2425 条
+# 契约语料 209 条 × 7 表面 + 生成式矩阵 3169 条
 cargo test -p veil --test syntax_matrix
 
 # 规范一致性（652 + 23）与真实文档差分（51 篇）

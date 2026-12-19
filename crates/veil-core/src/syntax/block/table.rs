@@ -255,6 +255,10 @@ fn push_visible(
             InlineKind::Code | InlineKind::Math => out.push_str(&src[cs..ce]),
             // 脚注引用的可见文本暂取 id（视图层有编号表时按编号渲染）
             InlineKind::FootnoteRef => out.push_str(&src[cs..ce]),
+            // 单元格可见文本取 emoji 字形（与预览/导出同一口径）。
+            InlineKind::Emoji => {
+                out.push_str(crate::emoji_glyph(&src[cs..ce]).unwrap_or(&src[cs..ce]));
+            }
             InlineKind::Html { tag, .. } => {
                 // `<q>` 的可见文本带双引号（与预览/PDF 的引号语义一致）。
                 if tag == crate::syntax::model::HtmlTag::Q {

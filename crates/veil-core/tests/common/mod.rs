@@ -534,6 +534,8 @@ pub fn actual_inline(s: &Session) -> Counts {
                 InlineKind::Highlight => {}
                 InlineKind::Math => {}
                 InlineKind::FootnoteRef => {}
+                // `:smile:` 是 Veil 扩展（参照实现按字面文本），不计数。
+                InlineKind::Emoji => {}
                 // Task 3-5：Html 标签在既有 inline 计数中不单独统计，子节点由递归覆盖
                 InlineKind::Html { .. }
                 | InlineKind::HtmlSelfClosed { .. }
@@ -575,7 +577,7 @@ pub fn actual_inline_structure(s: &Session) -> Vec<(&'static str, usize)> {
                 InlineKind::Strikethrough => Some("del"),
                 // 高亮是 Veil 扩展，参照侧无标签：作为透明容器（子节点同深度）。
                 InlineKind::Highlight => None,
-                InlineKind::Math | InlineKind::FootnoteRef => None,
+                InlineKind::Math | InlineKind::FootnoteRef | InlineKind::Emoji => None,
                 // 行内 HTML 在参照侧是 raw HTML 事件：标签自身不计数，子节点按原深度透视
                 // （与 Suite C 的 `actual_inline` 递归口径一致，否则 `<del>*foo*</del>`
                 // 的子 Emphasis 会被整棵跳过）。

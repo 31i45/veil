@@ -134,6 +134,15 @@ impl super::Renderer<'_> {
             InlineKind::Link => self.render_link(text, base, node),
             InlineKind::Image => self.render_image(text, base, node),
             InlineKind::FootnoteRef => self.render_footnote_ref(text, base, node, raw),
+            // `:smile:` → 字形（与 Typora 导出同口径：输出 Unicode 字符本身）。
+            // 一致性档（非产品档）按参考实现字面保留短代码源码。
+            InlineKind::Emoji => {
+                let name = &text[node.content.start - base..node.content.end - base];
+                match crate::emoji_glyph(name) {
+                    Some(glyph) if self.enrich() => glyph.to_string(),
+                    _ => raw.to_string(),
+                }
+            }
             InlineKind::Html { tag, attrs } => {
                 if self.enrich() {
                     self.render_html_node(text, base, node, tag, attrs)

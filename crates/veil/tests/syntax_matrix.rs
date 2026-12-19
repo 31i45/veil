@@ -1,7 +1,7 @@
 #![cfg(windows)]
 //! T5：语料驱动测试 harness。
 //!
-//! 读取仓库已提交的 `docs/qa/syntax-matrix.md`（200 条用例），自行解析用例结构，
+//! 读取仓库已提交的 `docs/qa/syntax-matrix.md`（209 条用例），自行解析用例结构，
 //! 在 PARSE / HTML / PDF / PRINT / WYSIWYG / FOCUS / TYPEWRITER 表面执行断言，
 //! 并把汇总写入 `docs/qa/report-2026-11-27.md`；HTML 金样写入/比对
 //! `docs/qa/golden/html/<CASE>.html`（`UPDATE_GOLDEN=1` 时强制更新）。
@@ -32,9 +32,9 @@ const ADJ_TOTAL: usize = ADJ_UNITS * ADJ_UNITS;
 const ADJ_FRONT_MATTER: usize = 17;
 const ADJ_NA_REASON: &str = "FrontMatter 仅识别于文档首块";
 
-/// 生成式行内相邻矩阵（ADJI）：14 个行内单元 × 14 × 2 种边界 = 392 个用例。
+/// 生成式行内相邻矩阵（ADJI）：17 个行内单元 × 17 × 2 种边界 = 578 个用例。
 const ADJI_GROUP: &str = "ADJI";
-const ADJ_INLINE_UNITS: usize = 14;
+const ADJ_INLINE_UNITS: usize = 17;
 const ADJ_INLINE_BOUNDARIES: usize = 2;
 const ADJI_TOTAL: usize = ADJ_INLINE_UNITS * ADJ_INLINE_UNITS * ADJ_INLINE_BOUNDARIES;
 
@@ -53,7 +53,7 @@ const ADJC_GOLDEN: [usize; 20] = [
 const ADJN_GROUP: &str = "ADJN";
 const ADJN_TOTAL: usize = ADJ_TOTAL;
 
-/// 生成式行内边界矩阵（ADJI2）：14×14×6 = 1176。
+/// 生成式行内边界矩阵（ADJI2）：17×17×6 = 1734。
 const ADJI2_GROUP: &str = "ADJI2";
 const ADJI2_BOUNDARIES: [&str; 6] = ["\n", "。", "，", "）", ".", ","];
 const ADJI2_TOTAL: usize = ADJ_INLINE_UNITS * ADJ_INLINE_UNITS * ADJI2_BOUNDARIES.len();
@@ -134,7 +134,7 @@ const CHECK_KEYS: [&str; 12] = [
 ];
 
 /// 行内顶层节点序列断言可用的类型名（`None` 表示空序列）。
-const INLINE_KIND_NAMES: [&str; 12] = [
+const INLINE_KIND_NAMES: [&str; 13] = [
     "Strong",
     "Emph",
     "Code",
@@ -144,6 +144,7 @@ const INLINE_KIND_NAMES: [&str; 12] = [
     "Strikethrough",
     "Highlight",
     "FootnoteRef",
+    "Emoji",
     "Html",
     "HtmlSelfClosed",
     "HtmlLiteral",
@@ -287,7 +288,7 @@ fn load_matrix() -> Vec<Case> {
     }
     let expected: [(&str, usize); 11] = [
         ("BLK", 46),
-        ("INL", 24),
+        ("INL", 33),
         ("LNK", 10),
         ("IMG", 12),
         ("TBL", 18),
@@ -304,8 +305,8 @@ fn load_matrix() -> Vec<Case> {
             panic!("组 {group} 条数不符：契约 {n}，实际 {got}");
         }
     }
-    if cases.len() != 200 {
-        panic!("用例总数不符：契约 200，实际 {}", cases.len());
+    if cases.len() != 209 {
+        panic!("用例总数不符：契约 209，实际 {}", cases.len());
     }
     cases
 }
@@ -675,6 +676,7 @@ fn inline_kind_name(k: &veil_core::InlineKind) -> &'static str {
         InlineKind::Strikethrough => "Strikethrough",
         InlineKind::Highlight => "Highlight",
         InlineKind::FootnoteRef => "FootnoteRef",
+        InlineKind::Emoji => "Emoji",
         InlineKind::Html { .. } => "Html",
         InlineKind::HtmlSelfClosed { .. } => "HtmlSelfClosed",
         InlineKind::HtmlLiteral => "HtmlLiteral",
@@ -1721,7 +1723,7 @@ struct InlineUnitSpec {
     pdf_label: bool,
 }
 
-/// 14 个行内单元。标签恒为 CJK（甲/乙），图片复用 `image_fixture_dir` 的 1×1 PNG。
+/// 16 个行内单元。标签恒为 CJK（甲/乙），图片复用 `image_fixture_dir` 的 1×1 PNG。
 const INLINE_UNITS: [InlineUnitSpec; ADJ_INLINE_UNITS] = [
     InlineUnitSpec {
         name: "Strong",
@@ -1829,6 +1831,30 @@ const INLINE_UNITS: [InlineUnitSpec; ADJ_INLINE_UNITS] = [
         label_html: LabelHtml::Present,
         pdf_label: true,
     },
+    // 修订标记 `{++…++}` / `{--…--}`：与手写 `<ins>` / `<del>` 共用节点与渲染路径。
+    InlineUnitSpec {
+        name: "Ins",
+        kind: Some("Html"),
+        marker: Some("<ins"),
+        label_html: LabelHtml::Present,
+        pdf_label: true,
+    },
+    InlineUnitSpec {
+        name: "Del",
+        kind: Some("Html"),
+        marker: Some("<del"),
+        label_html: LabelHtml::Present,
+        pdf_label: true,
+    },
+    // `:smile:` 短代码：夹具用真实短代码（甲/乙 不是合法短代码），因此没有
+    // 甲/乙 标签可断言；结构与字形分别由 corpus 用例与 `emoji` 单测钉死。
+    InlineUnitSpec {
+        name: "Emoji",
+        kind: Some("Emoji"),
+        marker: None,
+        label_html: LabelHtml::Ignore,
+        pdf_label: false,
+    },
 ];
 
 /// 行内单元夹具。`label` 为该单元的甲/乙标签（HtmlSelfClosed 无标签）。
@@ -1848,6 +1874,9 @@ fn inline_unit_source(unit: usize, label: &str) -> String {
         11 => format!("<foo>{label}</foo>"),
         12 => format!("^{label}^"),
         13 => format!("~{label}~"),
+        14 => format!("{{++{label}++}}"),
+        15 => format!("{{--{label}--}}"),
+        16 => ":smile:".to_string(),
         _ => unreachable!("未知行内单元序号 {unit}"),
     }
 }
@@ -1862,7 +1891,7 @@ struct InlineMerge {
     rule: &'static str,
 }
 
-const ADJ_INLINE_MERGES: [InlineMerge; 3] = [
+const ADJ_INLINE_MERGES: [InlineMerge; 4] = [
     InlineMerge {
         a: 0,
         b: 0,
@@ -1884,6 +1913,15 @@ const ADJ_INLINE_MERGES: [InlineMerge; 3] = [
         expected: &["Code"],
         rule: "CommonMark 代码跨度：闭反引号串长度必须与开启串相同；中间长度 2 的串不匹配，最终长度 1 的串闭合首个开启串，`` `` `` 作为代码内容字面保留",
     },
+    // 两个短代码直接相接（`::` 边界）时两侧都不成节点：短代码前后不得紧邻 `:`
+    // （避免切开端口/时间写法），故 `:smile::smile:` 整体按字面文本保留。
+    InlineMerge {
+        a: 16,
+        b: 16,
+        source: ":smile::smile:",
+        expected: &[],
+        rule: "短代码边界规则：`:name:` 前后不得紧邻 `:`，`::` 相接处两侧都不满足边界，整段按字面文本保留",
+    },
 ];
 
 fn inline_merge(a: usize, b: usize, no_space: bool) -> Option<&'static InlineMerge> {
@@ -1893,6 +1931,10 @@ fn inline_merge(a: usize, b: usize, no_space: bool) -> Option<&'static InlineMer
 }
 
 fn inline_expected_kinds(a: usize, b: usize, no_space: bool) -> Vec<&'static str> {
+    // `[^甲]` + `:smile:` 无缝相接构成脚注定义（块级优先）：没有段落、没有行内节点。
+    if a == 8 && b == 16 && no_space {
+        return Vec::new();
+    }
     if let Some(merge) = inline_merge(a, b, no_space) {
         return merge.expected.to_vec();
     }
@@ -1910,7 +1952,7 @@ fn inline_expected_kinds(a: usize, b: usize, no_space: bool) -> Vec<&'static str
 /// 曾是「既不开也不闭」的死区，整段降级为纯文本；`try_highlight` 现允许该 4 连 run
 /// 的前两个闭合、后两个开启，解析为两个 Highlight（见报告「已修复」条目）。
 const ADJI_FIXED_DEFECTS: [(usize, &str); 1] = [(
-    212,
+    254,
     "Highlight + Highlight（无空格，`==甲====乙==`）：`=` run 长度 4 曾既不能开也不能闭，整段降级为纯文本；`try_highlight` 的 4 连等号边界规则已修复，现解析出两个 Highlight 并导出两个 `<mark>`",
 )];
 
@@ -1941,7 +1983,13 @@ fn adjacency_inline_cases() -> Vec<Case> {
                 }
 
                 let mut checks: Vec<(String, String)> = Vec::new();
-                let (blocks, kinds) = if a == 8 && b == 8 {
+                // 夹具退化：`[^甲]` 与 `:smile:` 无缝相接恰好构成脚注定义 `[^甲]:smile:`
+                // （块级构造优先于行内解析），两个定义各成一块。属规范允许的合并，
+                // 不是产品缺陷——此时行内节点与标签断言全部不适用。
+                let def_degeneracy = a == 8 && b == 16 && no_space;
+                let (blocks, kinds) = if def_degeneracy {
+                    (2, "FootnoteDef,FootnoteDef")
+                } else if a == 8 && b == 8 {
                     (3, "Paragraph,FootnoteDef,FootnoteDef")
                 } else if a == 8 || b == 8 {
                     (2, "Paragraph,FootnoteDef")
@@ -1951,16 +1999,21 @@ fn adjacency_inline_cases() -> Vec<Case> {
                 checks.push(("blocks".to_string(), blocks.to_string()));
                 checks.push(("kinds".to_string(), kinds.to_string()));
                 let expected = inline_expected_kinds(a, b, no_space);
-                checks.push((
-                    "inline_kinds".to_string(),
-                    if expected.is_empty() {
-                        "None".to_string()
-                    } else {
-                        expected.join(",")
-                    },
-                ));
+                if !def_degeneracy {
+                    checks.push((
+                        "inline_kinds".to_string(),
+                        if expected.is_empty() {
+                            "None".to_string()
+                        } else {
+                            expected.join(",")
+                        },
+                    ));
+                }
 
                 for (unit, label) in [(a, label_a), (b, label_b)] {
+                    if def_degeneracy {
+                        break;
+                    }
                     let spec = &INLINE_UNITS[unit];
                     if let Some(marker) = spec.marker {
                         checks.push(("html_contains".to_string(), marker.to_string()));
@@ -1985,7 +2038,7 @@ fn adjacency_inline_cases() -> Vec<Case> {
                     .filter(|(unit, _)| INLINE_UNITS[*unit].label_html == LabelHtml::Present)
                     .map(|(_, label)| label)
                     .collect();
-                if !visible.is_empty() {
+                if !visible.is_empty() && !def_degeneracy {
                     checks.push(("html_label_once".to_string(), visible.join(",")));
                     checks.push(("html_label_order".to_string(), visible.join(",")));
                 }
@@ -4724,9 +4777,10 @@ fn write_report(rows: &[Row], stats: &MatrixStats, adj_na: &[&Case], adjn_na: &[
         })
         .unwrap_or(0);
     let mut out = String::new();
+    let inl_u = ADJ_INLINE_UNITS;
     out.push_str("# 语法矩阵测试报告（2026-11-27）\n\n");
     out.push_str(&format!(
-        "- 语料：`docs/qa/syntax-matrix.md`（契约 200 条，解析校验通过 {corpus_cases}）\n- 生成式块级相邻（ADJB）：{adj_total} 个有序对（18×18），执行 {adj_exec}，N/A {}\n- 生成式行内相邻（ADJI）：{adji_total} 个用例（14×14×2 边界），执行 {adji_exec}，N/A 0\n- 生成式容器内容（ADJC）：{adjc_total} 个用例（5 类容器×18 单元），执行 {adjc_exec}，N/A 0\n- 生成式块级单换行（ADJN）：{adjn_total} 个有序对（18×18），执行 {adjn_exec}，N/A {}\n- 生成式行内边界（ADJI2）：{adji2_total} 个用例（14×14×6 边界），执行 {adji2_exec}，N/A 0\n- 生成式容器内相邻（ADJC2）：{adjc2_total} 个用例（5×18 自相邻 + 5×4 跨类型），执行 {adjc2_exec}，N/A 0\n- 嵌套容器（ADJX）：{adjx_total} 个组合（3×3），执行 {adjx_exec}，N/A 0\n- 用例总数：{total_cases}\n- 金样：`docs/qa/golden/html/<CASE>.html`（{golden_count} 份；ADJB/ADJI/ADJC/ADJN/ADJI2/ADJC2/ADJX 抽样，`UPDATE_GOLDEN=1` 时更新）\n- 相邻矩阵全量 HTML 摘要：`docs/qa/adjacency-digest.txt`（{adj_exec}+{adji_exec}+{adjc_exec}+{adjn_exec}+{adji2_exec}+{adjc2_exec}+{adjx_exec} 行 SHA-256，运行时重算比对）\n- 命令：`cargo test -p veil --test syntax_matrix`\n\n",
+        "- 语料：`docs/qa/syntax-matrix.md`（契约 209 条，解析校验通过 {corpus_cases}）\n- 生成式块级相邻（ADJB）：{adj_total} 个有序对（18×18），执行 {adj_exec}，N/A {}\n- 生成式行内相邻（ADJI）：{adji_total} 个用例（{inl_u}×{inl_u}×2 边界），执行 {adji_exec}，N/A 0\n- 生成式容器内容（ADJC）：{adjc_total} 个用例（5 类容器×18 单元），执行 {adjc_exec}，N/A 0\n- 生成式块级单换行（ADJN）：{adjn_total} 个有序对（18×18），执行 {adjn_exec}，N/A {}\n- 生成式行内边界（ADJI2）：{adji2_total} 个用例（{inl_u}×{inl_u}×6 边界），执行 {adji2_exec}，N/A 0\n- 生成式容器内相邻（ADJC2）：{adjc2_total} 个用例（5×18 自相邻 + 5×4 跨类型），执行 {adjc2_exec}，N/A 0\n- 嵌套容器（ADJX）：{adjx_total} 个组合（3×3），执行 {adjx_exec}，N/A 0\n- 用例总数：{total_cases}\n- 金样：`docs/qa/golden/html/<CASE>.html`（{golden_count} 份；ADJB/ADJI/ADJC/ADJN/ADJI2/ADJC2/ADJX 抽样，`UPDATE_GOLDEN=1` 时更新）\n- 相邻矩阵全量 HTML 摘要：`docs/qa/adjacency-digest.txt`（{adj_exec}+{adji_exec}+{adjc_exec}+{adjn_exec}+{adji2_exec}+{adjc2_exec}+{adjx_exec} 行 SHA-256，运行时重算比对）\n- 命令：`cargo test -p veil --test syntax_matrix`\n\n",
         adj_total - adj_exec,
         adjn_total - adjn_exec
     ));
@@ -4855,14 +4909,15 @@ fn write_report(rows: &[Row], stats: &MatrixStats, adj_na: &[&Case], adjn_na: &[
     out.push_str("### 矩阵缺陷分流表\n\n");
     out.push_str("| 类别 | CASE | 现象 | 处置 |\n|---|---|---|---|\n");
     out.push_str("| 真实缺陷（已修复） | `CASE-ADJB-086`、`CASE-ADJB-239` | HTML 导出把跨块 link-ref 定义收集为 `defs` 前缀并紧贴正文，紧随的 4 空格缩进行被 pulldown 当作定义段落的懒续行（缩进代码不能打断段落），`IndentedCode` 降级为 `<p>`、`<pre>` 消失 | `export.rs` 新增 `with_defs()`：`defs` 非空时与正文之间补一个空行（定义段落终止），覆盖普通块 / 列表项 / Callout / 标题四处拼接点；`defs` 为空时输出不变。结构断言已全量恢复 |\n");
-    out.push_str("| 真实缺陷（已修复） | `CASE-ADJI-184` | `==甲====乙==` 中长度 4 的 `=` run 既不可作开标记也不可作闭标记，整段降级为纯文本，`Highlight` 节点与 `<mark>` 同时消失 | `veil-core` 的 `try_highlight` 增加「4 连等号边界」规则：run 恰为 4 时前两个闭合当前高亮、后两个开启下一个，解析出两个 `Highlight` 并导出两个 `<mark>`；长度 3 或 ≥5 的 run 维持原行为 |\n");
+    out.push_str("| 真实缺陷（已修复） | `CASE-ADJI-254` | `==甲====乙==` 中长度 4 的 `=` run 既不可作开标记也不可作闭标记，整段降级为纯文本，`Highlight` 节点与 `<mark>` 同时消失 | `veil-core` 的 `try_highlight` 增加「4 连等号边界」规则：run 恰为 4 时前两个闭合当前高亮、后两个开启下一个，解析出两个 `Highlight` 并导出两个 `<mark>`；长度 3 或 ≥5 的 run 维持原行为 |\n");
     out.push_str("| 规范允许合并（非缺陷） | `CASE-ADJB-077`、`CASE-ADJB-149`、`CASE-ADJB-257` | 两单元在块边界无空行时按 CommonMark 合并为单块：缩进代码+缩进代码因块内空行不终止缩进代码而合并；列表项+缩进代码因 4 列行仅比内容列多 2 列按项内段落续块；脚注定义+缩进代码因定义续行要求缩进 ≥4 列被并入定义正文 | 按解析器真实块序列断言（见「ADJB 规范合并」条目），不登记为缺陷 |\n");
-    out.push_str("| 规范允许合并（非缺陷） | `CASE-ADJI-002`、`CASE-ADJI-028`、`CASE-ADJI-054` | 无空格边界下 Strong+Strong / Emph+Emph / Code+Code 按 CommonMark「rule of 3」或代码跨度等长规则退化为单个节点 | 按规范预期节点序列断言（见「ADJI 规范合并例外」表，逐条附规范依据） |\n");
+    out.push_str("| 规范允许合并（非缺陷） | `CASE-ADJI-002`、`CASE-ADJI-038`、`CASE-ADJI-074` | 无空格边界下 Strong+Strong / Emph+Emph / Code+Code 按 CommonMark「rule of 3」或代码跨度等长规则退化为单个节点 | 按规范预期节点序列断言（见「ADJI 规范合并例外」表，逐条附规范依据） |\n");
+    out.push_str("| 夹具退化（非缺陷） | `CASE-ADJI-306` | `[^甲]` 与 `:smile:` 无空格相接恰好构成脚注定义 `[^甲]:smile:`（加文末定义共两块），块级构造优先于行内解析 | 按 `FootnoteDef + FootnoteDef` 断言块序列，行内节点与标签断言不适用（与「规范允许合并」同类） |\n");
     out.push_str("| 模型边界（非缺陷） | ADJB 的 Callout 单元 | 默认 `callouts.json` 为空且 ADJB 不注入 registry，`> [!FIXME]` 无法产生自定义 Callout 块型，实测回退为 `BlockQuote` | 该单元覆盖未知标记回退路径；真实自定义 Callout 的 7 表面断言由 ADJC 的 Callout 容器组覆盖 |\n");
     out.push_str("| 模型边界（非缺陷） | ADJC 容器内的 Math / 嵌套 Admonition | 容器展开把 `Table`（ListItem / BlockQuote / Details）、`Mermaid`（全部 5 类容器）与 `Details`（全部 5 类容器）提升为独立块；容器内 Math 与内层 Admonition/Callout 仍按容器正文渲染，不产生独立块 | 对应结构标记仅在真正成为独立块的 Details 容器中断言，其余容器登记 Ignore（既有解析模型边界；Callout/Admonition 内 `<details>` 自 Task 7 起与普通引用同规则提升） |\n");
     out.push_str("| 真实缺陷（已修复） | `CASE-ADJN-008` | 单换行 `甲\\n| 乙 | b |\\n| --- | --- |…` 中，GFM 参考实现（cmark-gfm/pulldown）用分隔行把段落最后一行提升为表头，产出「段落 + 表格」；`veil-core` 块解析把整段并入段落，导致 WYSIWYG/PDF 显示管道文本而 HTML 显示真实表格 | 复刻 cmark-gfm 的 `try_inserting_table_header_paragraph`：段落扫描遇到分隔行且上一行含未转义竖线、列数一致时，截断段落并让表头行由外层重新扫描为 `Table`；`block.rs` 单测 `table_from_paragraph_tail` 同步收紧为「Paragraph + Table」 |\n");
     out.push_str("| 规范允许合并（非缺陷） | ADJN（78 条有序对） | 单换行边界下，B 的行按 CommonMark/GFM 构造规则并入 A 的开放块（段落续行、Setext 下划线、懒续行、HTML 块吞并、表格体延续等） | 按规范推导的块序列断言，逐条登记于「ADJN 规范构造例外」表，不登记为缺陷 |\n");
-    out.push_str("| 模型边界（非缺陷） | `CASE-ADJI2-*`（12 条） | `<br />` 独占一行时满足 HTML 块类型 7 起始条件，吞并至空行；A 单元为 HtmlSelfClosed 且边界为换行时不再产生段落与行内节点 | 按 `HtmlBlock` 断言（块序列 + `<br` + 后续行内标记不得出现 + 标签可见性），不登记为缺陷 |\n");
+    out.push_str("| 模型边界（非缺陷） | `CASE-ADJI2-*`（17 条） | `<br />` 独占一行时满足 HTML 块类型 7 起始条件，吞并至空行；A 单元为 HtmlSelfClosed 且边界为换行时不再产生段落与行内节点 | 按 `HtmlBlock` 断言（块序列 + `<br` + 后续行内标记不得出现 + 标签可见性），不登记为缺陷 |\n");
     out.push('\n');
 
     out.push_str("- 断言口径（D4）：`html_contains`/`html_not_contains` 比较前对正文与期望片段做开始标签属性归一（h1–h6、details、summary、th、td、table、thead、tbody、tr、ul、ol、li、p、pre、code、figure、blockquote、mark），使 `<h1 id=…>` ≡ `<h1>`、`<details open>` ≡ `<details>`、`<th style=…>` ≡ `<th>`；属性类原文片段（`class=`、`id=`、`alt=` 等）仍按原文严格命中，纯文本片段不归一。\n");

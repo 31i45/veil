@@ -145,6 +145,32 @@ pub(super) fn collect_br_subs(nodes: &[InlineNode], block: Range, out: &mut Vec<
     }
 }
 
+/// `:smile:` 短代码替换：非激活整段替换为字形（源码偏移区间 → 字形文本），
+/// 激活态显源码（与 `<br>` / 图片占位同一策略：光标进入时不隐藏作者写的东西）。
+/// 与导出同源：字形只取 [`veil_core::emoji_glyph`]，解析层已保证短代码存在。
+pub(super) fn collect_emoji_subs(
+    nodes: &[InlineNode],
+    block: Range,
+    caret: usize,
+    body: &str,
+    out: &mut Vec<Sub>,
+) {
+    for n in nodes {
+        if n.kind == InlineKind::Emoji && !node_active(n.range, caret) {
+            let rs = n.range.start.saturating_sub(block.start);
+            let re = n.range.end.saturating_sub(block.start);
+            let cs = n.content.start.saturating_sub(block.start);
+            let ce = n.content.end.saturating_sub(block.start);
+            if rs < re && ce <= body.len() {
+                if let Some(glyph) = veil_core::emoji_glyph(&body[cs..ce]) {
+                    out.push(Sub::fill(rs, re, glyph));
+                }
+            }
+        }
+        collect_emoji_subs(&n.children, block, caret, body, out);
+    }
+}
+
 /// `<q>` 双引号插入：非激活节点的内容两端各插入零宽 `“`/`”`。
 /// 与 [block::push_visible] 的表格可见文本口径一致（表格单元格同样补引号）。
 pub(super) fn collect_q_subs(nodes: &[InlineNode], block: Range, caret: usize, out: &mut Vec<Sub>) {

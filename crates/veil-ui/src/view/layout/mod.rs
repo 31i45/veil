@@ -1046,9 +1046,9 @@ use block::{
 };
 pub(crate) use inline::{attrs_of, attrs_of_plain};
 use inline::{
-    collect_br_subs, collect_code_spans, collect_elide, collect_html_img_subs, collect_q_subs,
-    deep_active_flat, footnote_def_decor, footnote_ref_subs, with_container_code_spans,
-    with_link_spans,
+    collect_br_subs, collect_code_spans, collect_elide, collect_emoji_subs, collect_html_img_subs,
+    collect_q_subs, deep_active_flat, footnote_def_decor, footnote_ref_subs,
+    with_container_code_spans, with_link_spans,
 };
 #[cfg(test)]
 use linebreak::is_cjk;

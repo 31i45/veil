@@ -567,7 +567,7 @@ title = "测试"
 
 ---
 
-## 2. 行内（INL，24 条）
+## 2. 行内（INL，33 条）
 
 ### CASE-INL-001 斜体
 - 源：
@@ -784,6 +784,87 @@ H~2~O
 - 期望：代码跨度内不做转义处理，反斜杠与星号都原样显示。
 - 表面：ALL
 - 检查：blocks=1; html_contains=<code>a\*b</code>
+
+### CASE-INL-025 修订标记 `{++新增++}` / `{--删除--}`
+- 源：
+```md
+甲{++乙++}丙{--丁--}戊
+```
+- 期望：`{++…++}` 渲染为 `<ins>`（下划线）、`{--…--}` 渲染为 `<del>`（删除线），标记符号本身不显示。
+- 表面：ALL
+- 检查：blocks=1; html_contains=<ins>乙</ins>; html_contains=<del>丁</del>; html_not_contains={++
+
+### CASE-INL-026 修订标记空内容与未闭合保持字面
+- 源：
+```md
+{++++} 与 {++未闭合
+```
+- 期望：空内容与未闭合的修订标记都不构成节点，按源码字面显示。
+- 表面：ALL
+- 检查：blocks=1; html_contains={++++}; html_contains={++未闭合; html_not_contains=<ins
+
+### CASE-INL-027 修订标记内嵌套强调与转义开标记
+- 源：
+```md
+{++**粗**++} \{++字面++}
+```
+- 期望：修订标记内解析子节点（`<ins><strong>粗</strong></ins>`）；开标记的 `{` 被转义时整段保持字面。
+- 表面：ALL
+- 检查：blocks=1; html_contains=<ins><strong>粗</strong></ins>; html_contains={++字面++}
+
+### CASE-INL-028 Emoji 短代码
+- 源：
+```md
+甲 :smile: 乙
+```
+- 期望：已知短代码渲染为对应字形（Typora 默认开启同一语法），源码短代码不显示。
+- 表面：ALL
+- 检查：blocks=1; inline_kinds=Emoji; html_contains=😄; html_not_contains=:smile:
+
+### CASE-INL-029 未知短代码与时间/端口写法按字面保留
+- 源：
+```md
+时间 12:30:99 与 :not_an_emoji:
+```
+- 期望：未知短代码不产出节点、字面保留；数字冒号不受影响（短代码表里没有纯数字项）。
+- 表面：ALL
+- 检查：blocks=1; kinds=Paragraph; html_contains=12:30:99; html_contains=:not_an_emoji:
+
+### CASE-INL-030 代码段内与标识符紧邻的短代码不成节点
+- 源：
+```md
+`:smile:` 与 a:smile:b
+```
+- 期望：代码段内不做短代码替换；紧邻 ASCII 字母/数字时也不识别（避免切开标识符与端口写法）。
+- 表面：ALL
+- 检查：blocks=1; html_contains=<code>:smile:</code>; html_contains=a:smile:b; html_not_contains=😄
+
+### CASE-INL-031 闭 `$` 后紧跟数字不成公式
+- 源：
+```md
+$5$6
+```
+- 期望：首个 `$` 的内容是 `5`，但闭 `$` 后紧跟数字，按 pandoc 边界规则不成公式；第二个 `$` 无闭合，整行按字面保留。
+- 表面：ALL
+- 检查：blocks=1; kinds=Paragraph; html_contains=$5$6
+
+### CASE-INL-032 公式定界符内侧空格不成公式
+- 源：
+```md
+$ a$ 与 $b $
+```
+- 期望：开 `$` 后紧跟空格、闭 `$` 前是空格的写法都不构成公式，三段全部按字面保留。
+- 表面：ALL
+- 检查：blocks=1; kinds=Paragraph; html_contains=$ a$ 与 $b $
+
+### CASE-INL-033 字母紧邻边界仍成公式
+- 源：
+```md
+a$b$c
+```
+- 期望：`$` 前后紧邻字母但内侧无空白、闭 `$` 后不是数字，按 pandoc 规则构成行内公式。
+- 表面：ALL
+- 检查：blocks=1; inline_kinds=Math
 
 ---
 
@@ -1580,9 +1661,9 @@ fn main() {}
 ```md
 :smile: ^上^ ~下~ {++diff++}
 ```
-- 期望：emoji 短代码与行内 diff 仍属未支持扩展，按字面保留；`^上^` 与 `~下~` 已支持，分别渲染为上标/下标。
+- 期望：`^上^`/`~下~` 渲染为上标/下标，`{++diff++}` 渲染为 `<ins>` 下划线，`:smile:` 渲染为字形。
 - 表面：ALL
-- 检查：blocks=1; kinds=Paragraph; html_contains=:smile:; html_contains=<sup>上</sup>; html_contains=<sub>下</sub>; html_contains={++diff++}; html_not_contains=^上^; html_not_contains=~下~
+- 检查：blocks=1; kinds=Paragraph; html_contains=😄; html_contains=<sup>上</sup>; html_contains=<sub>下</sub>; html_contains=<ins>diff</ins>; html_not_contains=^上^; html_not_contains=~下~
 
 ### CASE-EXT-020 JSON front matter（;;;）
 - 源：

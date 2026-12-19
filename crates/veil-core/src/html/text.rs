@@ -735,6 +735,14 @@ fn plain_node(text: &str, base: usize, node: &InlineNode) -> String {
             plain_region(src, 0, &nodes)
         }
         InlineKind::FootnoteRef => text[node.range.start - base..node.range.end - base].to_string(),
+        // 纯文本口径取字形（与预览/PDF 的可见文本一致）。
+        InlineKind::Emoji => {
+            let name = &text[node.content.start - base..node.content.end - base];
+            crate::emoji_glyph(name).map_or_else(
+                || text[node.range.start - base..node.range.end - base].to_string(),
+                str::to_string,
+            )
+        }
         InlineKind::Html { .. } => plain_region_children(text, base, node),
         InlineKind::HtmlSelfClosed { .. } | InlineKind::HtmlLiteral => String::new(),
     }

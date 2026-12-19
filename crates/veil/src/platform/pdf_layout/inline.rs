@@ -312,6 +312,26 @@ impl<'a> Ctx<'a> {
                         ),
                     }
                 }
+                // `:smile:`：与预览/HTML 同口径输出字形（逐字符走回退字体选择，
+                // emoji 字形由回退字体提供，主字体缺字不会降级为 `?`）。
+                InlineKind::Emoji => {
+                    let name = text
+                        .get(
+                            node.content.start.saturating_sub(base)
+                                ..node.content.end.saturating_sub(base),
+                        )
+                        .unwrap_or("");
+                    match veil_core::emoji_glyph(name) {
+                        Some(glyph) => {
+                            for c in glyph.chars() {
+                                out.push(LItem::Ch(c, style));
+                            }
+                        }
+                        None => {
+                            push_chars(out, text, base, node.range.start, node.range.end, style)
+                        }
+                    }
+                }
                 // Task 3-5：PDF 渲染层按 tag 分派 Html 标签。
                 // kbd: 粗体（kbd 外框在 PDF 里简化为粗体+深色字，paint.rs 才画描边）
                 // sub/sup: 缩放 0.7（PDF 暂只缩字，偏移留后续）

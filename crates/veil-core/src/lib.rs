@@ -6,6 +6,7 @@
 
 mod buffer;
 mod callouts;
+mod emoji;
 mod history;
 pub mod html;
 mod link_safety;
@@ -17,6 +18,7 @@ mod syntax;
 pub mod toc;
 
 pub use callouts::CalloutRegistry;
+pub use emoji::{emoji_glyph, EMOJI_SHORTCODES};
 pub use link_safety::{link_scheme, link_url_is_safe, normalize_link_url, percent_decode_path};
 pub use mermaid::{
     detect_type, MermaidTemplate, CLASS_TEMPLATE, ER_TEMPLATE, FLOWCHART_TEMPLATE,

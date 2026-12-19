@@ -14,6 +14,8 @@
 
 [中文](README.zh-CN.md)
 
+Current internal candidate: **v3.1.5-rc.1** (unsigned-beta, not published; see `docs/facts/status.md`).
+
 ## Why Veil
 
 Veil was born because **Typedown** — my favorite Markdown editor on Windows, bar none — takes **tens of seconds to minutes** to launch, every single time. A WinUI app that starts cold faster than you finish sipping your coffee should not exist, yet here we are.

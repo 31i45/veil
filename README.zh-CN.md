@@ -14,6 +14,8 @@
 
 [English](README.md)
 
+当前内部候选：**v3.1.5-rc.1**（unsigned-beta，未发布；见 `docs/facts/status.md`）。
+
 ## Veil 的起源
 
 Veil 的灵感来自 Typedown — Typedown 是我最喜欢的 Windows Markdown 编辑器，没有之一，但是它启动需要几十秒到数分钟，每次都让人崩溃。Typedown 是 WinUI 框架实现的应用，冷启动快过你完成一杯咖啡的时间本该是理所当然的事，但现实并非如此。

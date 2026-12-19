@@ -1,12 +1,12 @@
 # 当前事实与证据状态
 
-> 最后核对：2026-12-18 · 对应源码：`main` @ `7ca5f82`（workspace `version = "3.1.5"`）
+> 最后核对：2026-12-19 · 对应源码：`main` @ `398b89b`（workspace `version = "3.1.5-rc.1"`）
 >
 > 本页只记录当前可核对事实。历史数字、日期化报告与旧版本 CHANGELOG 条目不是本页的替代来源。
 
 ## 版本
 
-- 当前源码版本：`3.1.5`（`Cargo.toml` 的 `[workspace.package] version`，四个 workspace crate 共用）。
+- 当前源码版本：`3.1.5-rc.1`（`Cargo.toml` 的 `[workspace.package] version`，四个 workspace crate 共用）。
 - 唯一发行产物：单文件 `veil.exe`；可选 per-user 安装器 `veil-setup-<version>.exe`。
 - 发布通道：Windows-only；Linux/macOS 不在当前版本范围，P2 之后再评估，不作永久放弃承诺。
 
@@ -67,7 +67,7 @@
 <!-- facts:begin -->
 | key | value |
 |---|---|
-| version | 3.1.5 |
+| version | 3.1.5-rc.1 |
 | normal_external_deps | 10 |
 | advisory_exceptions | 1 |
 | tests_passed | 2391 |

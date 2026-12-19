@@ -29,11 +29,8 @@ pub(crate) use crate::paint_table::{
     join_row, parse_aligns, split_row, table_append_row, table_cell_img_seeds,
 };
 
-/// 专注模式压暗强度：背景色以该 alpha 覆盖非光标块（越大越暗，255 = 全遮）。
-///
-/// 取契约 §5 阶梯的 40% 档（原 160，62.7%，不在阶梯内）：被压暗正文按次要文字档
-/// 验收 ≥ 3:1（浅色正文 3.90:1、深色 5.43:1），压暗层不再把正文压到可读下限之下。
-pub(crate) const FOCUS_DIM_ALPHA: u8 = crate::tokens::alpha::SCRIM;
+// 专注模式压暗强度由配置档位决定（契约 §十二：闭集 28/40/48%，默认 40%），
+// 见 `tokens::alpha::focus_dim_alpha`；绘制层不再保留固定单值。
 
 /// 待排版图片：(节点区间, url, 显式宽高, 对齐)。显式宽高仅来自 HTML
 /// `<img width height>`，对齐仅来自 `<img align>`；Markdown 图片两者皆无。
@@ -761,7 +758,9 @@ impl App {
             let focused = self.caret_block_index().map(|i| self.index.blocks[i].id);
             let dim = {
                 let bg = crate::tokens::palette::surface_base(&theme);
-                [bg[0], bg[1], bg[2], FOCUS_DIM_ALPHA]
+                // 档位取自配置闭集 {28,40,55}%，默认 40%（契约 §十二）。
+                let alpha = crate::tokens::alpha::focus_dim_alpha(self.config.focus_dim_percent);
+                [bg[0], bg[1], bg[2], alpha]
             };
             for g in &self.index.blocks[vis_focus] {
                 if focused == Some(g.id) {

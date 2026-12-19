@@ -119,6 +119,14 @@ impl SettingsState {
         }
         match (&f.kind, &mut f.value) {
             (FieldKind::Toggle, FieldValue::Toggle(b)) => *b = !*b,
+            (FieldKind::FocusDim, FieldValue::Number(v)) => {
+                // 闭集三档循环：28% → 40% → 48% → 28%（契约 §十二）。
+                *v = match *v as u8 {
+                    28 => 40.0,
+                    40 => 48.0,
+                    _ => 28.0,
+                };
+            }
             (FieldKind::ThemeMode, FieldValue::ThemeMode(m)) => {
                 *m = match *m {
                     ThemeMode::System => ThemeMode::Light,

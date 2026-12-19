@@ -291,7 +291,9 @@ pub(super) fn field_value_display(f: &SettingsField) -> String {
             UiLanguage::EnUs => t(Key::SettingsLangEnUs).into(),
         },
         FieldValue::Number(v) => {
-            if let FieldKind::Number(range) = &f.kind {
+            if matches!(f.kind, FieldKind::FocusDim) {
+                format!("{}%", *v as u8)
+            } else if let FieldKind::Number(range) = &f.kind {
                 if range.integers_only {
                     format!("{}", *v as i32)
                 } else {

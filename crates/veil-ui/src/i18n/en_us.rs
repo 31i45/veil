@@ -1139,6 +1139,10 @@ fn main() {
         Key::SettingsSourcePlainLines,
         "Source Mode: Plain-Text Line View",
     ),
+    (
+        Key::SettingsFocusDim,
+        "Focus Mode: Dimming (28% / 40% / 48%)",
+    ),
     (Key::NoticeSettingsSaved, "Settings saved"),
     (
         Key::NoticeUiLanguageRestart,

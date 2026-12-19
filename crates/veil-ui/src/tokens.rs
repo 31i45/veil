@@ -23,6 +23,8 @@ pub(crate) mod alpha {
         P28,
         /// 40%：遮罩、深色选区。
         P40,
+        /// 48%：焦点压暗最高档（浅色主题仍满足 ≥3:1，见契约 §十二）。
+        P48,
         /// 55%：半透明强调、mark 底轻档。
         P55,
         /// 70%：mark 底、高存在感半透明。
@@ -39,6 +41,7 @@ pub(crate) mod alpha {
             AlphaStep::P20,
             AlphaStep::P28,
             AlphaStep::P40,
+            AlphaStep::P48,
             AlphaStep::P55,
             AlphaStep::P70,
             AlphaStep::P100,
@@ -52,6 +55,7 @@ pub(crate) mod alpha {
                 AlphaStep::P20 => 20,
                 AlphaStep::P28 => 28,
                 AlphaStep::P40 => 40,
+                AlphaStep::P48 => 48,
                 AlphaStep::P55 => 55,
                 AlphaStep::P70 => 70,
                 AlphaStep::P100 => 100,
@@ -72,6 +76,27 @@ pub(crate) mod alpha {
     pub const MARK: u8 = AlphaStep::P70.byte();
     /// 100% 档：不透明。
     pub const OPAQUE: u8 = AlphaStep::P100.byte();
+
+    /// 焦点压暗档位闭集（契约 §十二）：28% / 40% / 48%，默认 40%。
+    /// 48% 是「更强压暗」档：55% 在浅色主题合成后只有 2.81:1，低于 3.0 门禁。
+    pub const FOCUS_DIM_TIERS: [AlphaStep; 3] =
+        [AlphaStep::P28, AlphaStep::P40, AlphaStep::P48];
+    /// 焦点压暗默认百分比（契约 §十二 第 1 条）。
+    pub const FOCUS_DIM_DEFAULT_PERCENT: u8 = 40;
+
+    /// 百分比是否属于压暗档位闭集。
+    pub fn is_focus_dim_percent(percent: u8) -> bool {
+        FOCUS_DIM_TIERS.iter().any(|s| s.percent() == percent)
+    }
+
+    /// 百分比 → 压暗 alpha 字节；闭集外的值按默认档（40%）处理。
+    pub fn focus_dim_alpha(percent: u8) -> u8 {
+        match percent {
+            28 => AlphaStep::P28.byte(),
+            48 => AlphaStep::P48.byte(),
+            _ => AlphaStep::P40.byte(),
+        }
+    }
 }
 
 /// surface 设计令牌（不可配置）：浮层（右键菜单 / 快速打开 / 大纲 / 搜索条）共用几何。
@@ -641,6 +666,21 @@ mod tests {
 
     use super::{alpha, motion, space, state, stroke, typography};
 
+    /// 焦点压暗档位（契约 §十二）：闭集 {28,40,48}%，默认 40%，闭集外回落默认档。
+    #[test]
+    fn focus_dim_tiers_are_closed_set_and_default_is_p40() {
+        let percents: Vec<u8> = alpha::FOCUS_DIM_TIERS.iter().map(|s| s.percent()).collect();
+        assert_eq!(percents, vec![28, 40, 48]);
+        assert_eq!(alpha::FOCUS_DIM_DEFAULT_PERCENT, 40);
+        assert_eq!(alpha::focus_dim_alpha(40), alpha::AlphaStep::P40.byte());
+        assert!(!alpha::is_focus_dim_percent(55), "55% 不属于压暗闭集");
+        assert_eq!(
+            alpha::focus_dim_alpha(55),
+            alpha::AlphaStep::P40.byte(),
+            "闭集外必须回落到默认档，不得引入第四档"
+        );
+    }
+
     /// alpha 阶梯（契约 §5）：百分比 → alpha 字节必须逐档等于 `round(p × 255 / 100)`，
     /// 且自轻到重严格递增、互不相同。
     #[test]
@@ -651,6 +691,7 @@ mod tests {
             (alpha::AlphaStep::P20, 20, 51),
             (alpha::AlphaStep::P28, 28, 71),
             (alpha::AlphaStep::P40, 40, 102),
+            (alpha::AlphaStep::P48, 48, 122),
             (alpha::AlphaStep::P55, 55, 140),
             (alpha::AlphaStep::P70, 70, 179),
             (alpha::AlphaStep::P100, 100, 255),

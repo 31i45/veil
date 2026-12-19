@@ -137,6 +137,18 @@ pub fn parse_config(text: &str) -> ConfigParse {
                 Some(v) if v == 2 || v == 4 => out.config.tab_width = v as u8,
                 _ => out.ignored += 1,
             },
+            // 焦点压暗档位（契约 §十二）：只接受闭集 28/40/48，其它值视为无法识别。
+            "focus_dim_percent" => match value.as_integer() {
+                Some(v) if (0..=255).contains(&v) => {
+                    let p = v as u8;
+                    if crate::tokens::alpha::is_focus_dim_percent(p) {
+                        out.config.focus_dim_percent = p;
+                    } else {
+                        out.ignored += 1;
+                    }
+                }
+                _ => out.ignored += 1,
+            },
             // 已移除的旧键（图片缓存上限）：已固化为常量 DEFAULT_IMAGE_CACHE_LIMIT_MB，
             // 任何值静默忽略，不改变行为、不产生「无法识别」提示。
             "image_cache_limit_mb" => {}

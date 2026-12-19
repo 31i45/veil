@@ -17,6 +17,8 @@ pub(crate) enum FieldKind {
     Number(NumberRange),
     /// 开关：布尔 toggle。
     Toggle,
+    /// 焦点压暗档位：三选一（28% / 40% / 48%，契约 §十二 闭集）。
+    FocusDim,
     /// 字体族下拉：四档预置 + 任意已安装字族（逐个切换）。
     FontFamily,
     /// 版心：五选一（紧凑/标准/宽松/全宽/自定义）。
@@ -258,6 +260,12 @@ impl SettingsForm {
                 label: Key::SettingsSourcePlainLines,
                 kind: FieldKind::Toggle,
                 value: FieldValue::Toggle(cfg.source_plain_lines),
+                read_only: false,
+            },
+            SettingsField {
+                label: Key::SettingsFocusDim,
+                kind: FieldKind::FocusDim,
+                value: FieldValue::Number(f32::from(cfg.focus_dim_percent)),
                 read_only: false,
             },
             SettingsField {
@@ -586,6 +594,17 @@ impl SettingsForm {
                     if let FieldValue::Number(v) = f.value {
                         let v = v as u8;
                         out.tab_width = if v == 2 || v == 4 { v } else { 4 };
+                    }
+                }
+                Key::SettingsFocusDim => {
+                    if let FieldValue::Number(v) = f.value {
+                        let p = v as u8;
+                        // 闭集外的值回落到默认档，不把非法档位写进配置。
+                        out.focus_dim_percent = if crate::tokens::alpha::is_focus_dim_percent(p) {
+                            p
+                        } else {
+                            crate::tokens::alpha::FOCUS_DIM_DEFAULT_PERCENT
+                        };
                     }
                 }
                 // 几何字段参与 apply（DEF-T07-002）：清除/恢复默认后的 None 必须

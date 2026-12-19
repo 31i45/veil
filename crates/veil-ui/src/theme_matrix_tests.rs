@@ -284,30 +284,34 @@ fn semi_transparent_alphas_come_from_ladder() {
     assert_eq!(state::focus_bg(&light)[3], 179, "焦点底 → 70% 档");
 }
 
-/// 专注/拖放压暗层：`paint.rs` 的 `FOCUS_DIM_ALPHA` 与 `DROP_DIM_ALPHA` 以主题底色
-/// 半透明覆盖正文（`paint.rs` 的专注模式分支、`paint_overlay.rs::paint_drop_hint`）。
+/// 专注/拖放压暗层：专注档位取自契约 §十二 闭集 `{28,40,48}%`（默认 40%），
+/// 拖放固定 `DROP_DIM_ALPHA`（`paint_overlay.rs::paint_drop_hint`）。
 ///
 /// 压暗属于「内容压制态」：被压暗正文按次要文字档 ≥ 3:1 验收，不适用正文 7:1。
 /// 真实缺陷来源：专注压暗原用 alpha 160（62.7%），浅色主题下压暗后正文仅约 2.2:1，
 /// 低于可读下限；且该值不在契约 §5 阶梯内。此处把两个压暗 alpha 一并钉在阶梯上并
-/// 断言合成后对比度。
+/// 断言三主题 × 三档合成后对比度。
 #[test]
 fn dim_overlay_keeps_text_above_secondary_contrast() {
-    use crate::paint::{DROP_DIM_ALPHA, FOCUS_DIM_ALPHA};
+    use crate::paint::DROP_DIM_ALPHA;
     use crate::tokens::alpha::AlphaStep;
 
     let ladder: Vec<u8> = AlphaStep::ALL.iter().map(|s| s.byte()).collect();
-    let dims = [("focus", FOCUS_DIM_ALPHA), ("drop", DROP_DIM_ALPHA)];
-    for (dim_name, alpha) in dims {
+    let mut dims: Vec<(String, u8)> = crate::tokens::alpha::FOCUS_DIM_TIERS
+        .iter()
+        .map(|s| (format!("focus-{}%", s.percent()), s.byte()))
+        .collect();
+    dims.push(("drop".to_string(), DROP_DIM_ALPHA));
+    for (dim_name, alpha) in &dims {
         assert!(
-            ladder.contains(&alpha),
+            ladder.contains(alpha),
             "{dim_name} 压暗 alpha {alpha} 不在契约 §5 阶梯 {ladder:?}"
         );
         for (name, make) in MODES {
             let t = make();
             let bg = rgb(t.bg);
             // 压暗层：主题底色 + 阶梯 alpha，src-over 到已绘制的文字像素上。
-            let dim = [bg[0], bg[1], bg[2], alpha];
+            let dim = [bg[0], bg[1], bg[2], *alpha];
             for (fg_name, fg) in [("fg", t.fg), ("text", t.text)] {
                 let shown = over(dim, fg);
                 let ratio = contrast(shown, bg);

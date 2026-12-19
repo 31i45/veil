@@ -911,6 +911,7 @@ mod tests {
             Key::SettingsDocMarginPx,
             Key::SettingsAllowRemoteImages,
             Key::SettingsSourcePlainLines,
+            Key::SettingsFocusDim,
             Key::SettingsWindowGeom,
             Key::SettingsExportPageNumbers,
             Key::SettingsExportToc,

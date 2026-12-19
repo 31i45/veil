@@ -598,6 +598,7 @@ zh_entries! {
     SettingsExportMarginMm => "导出 PDF 页边距（毫米，5–50）";
     SettingsTabWidth => "制表符宽度（2 或 4）";
     SettingsSourcePlainLines => "源码模式：纯文本行视图";
+    SettingsFocusDim => "专注模式：压暗强度（28% / 40% / 48%）";
     NoticeSettingsSaved => "设置已保存";
     NoticeUiLanguageRestart => "界面语言已更改，重启后生效";
     NoticeSettingsSaveFailed => "设置保存失败：{}；下一步：可检查配置目录的写入权限或磁盘空间后重试";

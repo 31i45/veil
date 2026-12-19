@@ -291,6 +291,9 @@ pub struct Config {
     pub source_plain_lines: bool,
     /// 制表符宽度（2 或 4，默认 4）；其它值夹到 4。
     pub tab_width: u8,
+    /// 焦点模式压暗档位（百分比，闭集 28/40/48，默认 40）。
+    /// 只影响非当前块的遮罩 alpha（契约 §十二），不随主题/DPI 改变。
+    pub focus_dim_percent: u8,
     /// 上次退出时的窗口几何；首次运行或配置缺失时为 `None`。
     pub window: Option<WindowGeom>,
 }
@@ -312,6 +315,7 @@ impl Default for Config {
             allow_remote_images: false,
             source_plain_lines: true,
             tab_width: DEFAULT_TAB_WIDTH,
+            focus_dim_percent: crate::tokens::alpha::FOCUS_DIM_DEFAULT_PERCENT,
             window: None,
         }
     }
@@ -325,7 +329,8 @@ impl Config {
              export_margin_mm = {}\nexport_page_numbers = {}\nexport_toc = {}\n\
              doc_font_family = \"{}\"\ndoc_font_size = {}\ndoc_line_height = {}\n\
              doc_margin = \"{}\"\ndoc_margin_px = {}\n\
-             allow_remote_images = {}\nsource_plain_lines = {}\ntab_width = {}\n",
+             allow_remote_images = {}\nsource_plain_lines = {}\ntab_width = {}\n\
+             focus_dim_percent = {}\n",
             t(Key::ConfigHeader),
             self.mode.as_str(),
             self.ui_language.as_str(),
@@ -340,6 +345,7 @@ impl Config {
             self.allow_remote_images,
             self.source_plain_lines,
             self.tab_width,
+            self.focus_dim_percent,
         );
         if let Some(face) = &self.doc_font_face {
             text.push_str(&format!("doc_font_face = {}\n", toml_string(face)));
@@ -451,6 +457,11 @@ fn edit_existing_toml(text: &str, cfg: &Config) -> Option<String> {
         &mut doc,
         "tab_width",
         toml_edit::value(i64::from(cfg.tab_width)),
+    );
+    set_item(
+        &mut doc,
+        "focus_dim_percent",
+        toml_edit::value(i64::from(cfg.focus_dim_percent)),
     );
     // 已固化的旧键：保存时主动剥离，旧配置在下次保存后自动清理。
     doc.remove("image_cache_limit_mb");
@@ -716,7 +727,7 @@ mod tests {
         }
     }
 
-    /// 全字段（15 个配置字段 + 4 个窗口键）写盘再读回必须恒等。
+    /// 全字段（16 个配置字段 + 4 个窗口键）写盘再读回必须恒等。
     /// 这里刻意逐个列出字段而非 `..Default::default()`：新增字段时本测试编译失败，
     /// 强制把新字段纳入 round-trip 门禁。
     #[test]
@@ -736,6 +747,7 @@ mod tests {
             allow_remote_images: true,
             source_plain_lines: true,
             tab_width: 2,
+            focus_dim_percent: 48,
             window: Some(WindowGeom {
                 width: 1280,
                 height: 800,

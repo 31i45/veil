@@ -610,6 +610,7 @@ keys! {
     SettingsExportMarginMm => "settings.export_margin_mm";
     SettingsTabWidth => "settings.tab_width";
     SettingsSourcePlainLines => "settings.source_plain_lines";
+    SettingsFocusDim => "settings.focus_dim";
     NoticeSettingsSaved => "notice.settings_saved";
     NoticeUiLanguageRestart => "notice.ui_language_restart";
     NoticeSettingsSaveFailed => "notice.settings_save_failed";

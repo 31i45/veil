@@ -116,8 +116,8 @@ V-C1…V-C9 九条合同 + 落点表。三者口径不同（叶子定义、证�
 
 | ID | 缺陷 | 证据 | 判定 | 处理 |
 |---|---|---|---|---|
-| D-1 | Linux 专用打印错误变体在 Windows 上「从未构造」，`clippy -D warnings` 失败（`crates/veil/src/error.rs:645`，枚举 `PrintError`） | clippy EXIT=101 | 真实缺陷：对外声明「0 warnings」在 Windows 不成立 | 下一周期 ST5：按 target 门控或显式 allow，并补一条「Windows clippy 绿」门禁 |
-| D-2 | `write!` 以单换行结尾（`crates/veil/src/export/head.rs:82`，`clippy::write_with_newline`） | clippy EXIT=101 | 真实缺陷，跨平台 | 改 `writeln!` 或去尾换行；与 D-1 同一提交修 |
+| D-1 | Linux 专用打印错误变体在 Windows 上「从未构造」，`clippy -D warnings` 失败（`crates/veil/src/error.rs:645`，枚举 `PrintError`） | 修复后 clippy EXIT=0 | 真实缺陷：对外声明「0 warnings」在 Windows 不成立 | **已修复**：三个变体 + `Display` + `source()` 分支按 `cfg(target_os = "linux")` 门控 |
+| D-2 | `write!` 以单换行结尾（`crates/veil/src/export/head.rs:82`，`clippy::write_with_newline`） | 修复后 clippy EXIT=0 | 真实缺陷，跨平台 | **已修复**：改 `writeln!`，输出字节不变（`veil --lib` 307 passed / 0 failed） |
 | D-3 | `-p veil --test syntax_matrix` 的 `syntax_matrix_surfaces` 失败：`qa matherer: 未注入公式渲染器`（`crates/veil-ui/src/qa.rs:188` 的 `QaMath` 恒返回 `port_unsupported`） | 4 passed / 1 failed，358 s | **待分诊**：需在 Linux 侧对同一 tree 复跑对照，才能判定「R23 回归」还是「既有夹具限制」 | 下一周期 ST6：补 Linux 对照；不得先改断言 |
 
 ## 6. 与工作包的映射

@@ -71,7 +71,7 @@ git diff --numstat 7ca5f82 d4836202 -- <该包路径集> | awk '{a+=$1; d+=$2; n
 | 4 | 回滚包与发布说明 | 回滚包可安装；说明覆盖视觉契约 v2、体积、限制、签名状态 | 未产出 |
 | 5 | SmartScreen 表现记录 | 首发机记录 | `NOT_RUN`（云端 VM 不可判） |
 | 6 | README/CHANGELOG 与最终树一致 | 版本号、体积、限制、签名状态一致 | 待随 RC 核对 |
-| 7 | **Windows 侧门禁红（R23 本机首见）** | `clippy --workspace --all-targets -- -D warnings` 0 warnings；`cargo test --workspace` 绿 | **`FAIL`**：D-1/D-2（clippy 2 项）、D-3（`syntax_matrix_surfaces` 失败）；证据 `docs/qa/evidence/windows-2026-12-19/02-windows-build-test.txt`，分诊与修复口径见 `requirements-register.md` §5 |
+| 7 | **Windows 侧门禁红（R23 本机首见）** | `clippy --workspace --all-targets -- -D warnings` 0 warnings；`cargo test --workspace` 绿 | **部分闭**：D-1/D-2 已修并复核绿（clippy EXIT=0、fmt OK、`veil --lib` 307/0）；**D-3 `syntax_matrix_surfaces` 仍红**，需 Linux 对照。证据 `docs/qa/evidence/windows-2026-12-19/02-windows-build-test.txt`，口径见 `requirements-register.md` §5 |
 
 ### 2.1 core-linkrefs
 

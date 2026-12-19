@@ -78,3 +78,27 @@ test result: FAILED. 4 passed; 1 failed; 0 ignored; finished in 358.07s
 | `cargo test --workspace` 聚合口径 | 因 D-3 中断，未产出可信聚合数；不拿分项相加冒充 |
 | Linux 目标构建/打包 | 本机无 WSL，见 00-environment.txt |
 | 生产签名 / SmartScreen / 安装-卸载 | 无证书、需提权与跨机环境 |
+
+## 6. 修复后复核（D-1 / D-2，2026-12-19 同一会话）
+
+修复内容：
+- D-1：`PrintError::{CupsUnavailable, CupsSpawn, CupsRejected}` 三个 Linux 专用变体、其 `Display` 分支
+  与 `source()` 分支加 `#[cfg(target_os = "linux")]`（`crates/veil/src/error.rs`）。Windows 构建不再
+  出现「从未构造」，Linux 行为不变。
+- D-2：`crates/veil/src/export/head.rs` 的 callout 规则由 `write!(... "\n")` 改为 `writeln!(...)`，
+  输出字节不变（`writeln!` 写 `\n`，与原来追加的 `\n` 相同），HTML 导出金样不受影响。
+
+复核结果（本机 Windows）：
+$ cargo clippy --workspace --all-targets -- -D warnings
+    Finished `dev` profile ... (无警告，EXIT=0)
+
+$ cargo fmt --all -- --check
+EXIT_OK
+
+$ cargo test -p veil --lib
+test result: ok. 307 passed; 0 failed; 2 ignored
+
+结论：
+- D-1 `PASS`（Windows clippy 已绿，声明成立）
+- D-2 `PASS`
+- D-3 仍未闭（需 Linux 对照，见 §4）

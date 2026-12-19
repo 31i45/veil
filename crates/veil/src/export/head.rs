@@ -79,9 +79,9 @@ pub(super) fn head(style: &ExportStyle) -> String {
     let mut callout_rules = String::new();
     for (idx, kind) in KINDS.iter().enumerate() {
         let c = style.callouts[idx];
-        let _ = write!(
+        let _ = writeln!(
             callout_rules,
-            ".callout-{kind}{{--cal:{};background:rgba({},{},{},{tint})}}\n",
+            ".callout-{kind}{{--cal:{};background:rgba({},{},{},{tint})}}",
             hex(c),
             c[0],
             c[1],

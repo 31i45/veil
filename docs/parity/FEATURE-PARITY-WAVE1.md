@@ -751,7 +751,7 @@ P0 未签核前不得进入 P3 的像素实现；P1/P2 可在纯逻辑/端口层
 - `cargo test -p veil-ui` 全量（含 `app_tests`、`chrome/tests.rs`、`color_lint_tests`、`metric_lint_tests`、`visual_regression_tests`）。
 - `cargo test -p veil-core` 全量；`cargo test -p veil --test docs_policy`。
 - `crates/veil-ui/tests/boundary_guard.rs`（行数/依赖/类型化错误）。
-- `tools/verify/qa_gates_selftest.py`、`release_parity.py` 按发布门禁执行。
+- `qa_gates_selftest.py`、`release_parity.py` 按发布门禁执行。
 - Windows 真机：文件夹对话框、重解析点、DPI 100/125/150/200、三主题、键盘焦点环；全部 `NOT_RUN` 直至用户本机执行。
 
 ### 9.5 可用性验证（设计，不阻塞实现）

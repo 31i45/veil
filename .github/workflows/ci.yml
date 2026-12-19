@@ -37,7 +37,7 @@ jobs:
       # 逃逸变量守卫：UPDATE_GOLDEN / QA_ALLOW_FAIL / VEIL_CARGO 在 CI 中无条件失败。
       # Rust 测试内部有同样的断言，所以"跳过这一步"并不能绕过。
       - name: 逃逸变量守卫
-        run: python tools/verify/env_guard.py --ci
+        run: cargo run -p xtask --locked -- env-guard --ci
 
       # 缓存恢复的指纹可能比 checkout 源码更新，导致复用旧测试二进制而出现假绿/假红。
       - name: 清理工作区产物
@@ -72,7 +72,7 @@ jobs:
             })
             if ($touched.Count -gt 0) {
               Write-Host '其中金样/摘要被改写。独立重建命令（需工单号）：'
-              Write-Host "  pwsh -NoProfile -File tools/verify/rebuild-digest.ps1 -Approval <工单号>"
+              Write-Host "  cargo run -p xtask --locked -- digest --run --approval <工单号>"
             }
             Write-Host '其余写入应改为写 target/（属实现侧改动）。'
             exit 1
@@ -164,19 +164,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: 逃逸变量守卫
-        run: python tools/verify/env_guard.py --ci
+        run: cargo run -p xtask --locked -- env-guard --ci
 
       - name: 清理工作区产物
         run: cargo clean -p veil -p veil-core -p veil-ui -p veil-mermaid-offline
 
       - name: 探针清单校验（含源码 #[ignore] 对账，只列不跑）
-        run: python tools/verify/probe_gate.py --list --tier pr
+        run: cargo run -p xtask --locked -- probe --tier pr --list
 
       - name: ignored 探针（tier=pr）
-        shell: pwsh
-        run: |
-          python tools/verify/probe_gate.py --tier pr --report target/probe/probe-gate-pr.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: cargo run -p xtask --locked -- probe --tier pr --report target/probe/probe-gate-pr.json
 
       - name: 归档本 job 证据
         if: always()

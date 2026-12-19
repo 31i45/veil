@@ -353,11 +353,9 @@ fn real_cursor_moved_reveals_chrome_from_retreat() {
 // 阻塞项
 // ---------------------------------------------------------------------------
 
-/// 真实上屏（softbuffer `present`）需要 `EventLoop` + 窗口 HWND，headless 无法构造 `Surface`。
-/// 这不影响 Q1/Q2 的结论：取帧与事件注入都发生在 `render()` 之前/之中，与呈现无关；
-/// 失败点仅"像素进窗口"这一段，`paint/mod.rs::present` 在无 surface 时直接返回 false。
-#[ignore = "阻塞点：softbuffer Surface 需要真实窗口（EventLoop/HWND），headless 无法构造"]
-#[test]
-fn present_to_window_requires_real_surface() {
-    unimplemented!("需真机窗口；headless 下无 Surface 可构造");
-}
+// 真实上屏（softbuffer `present`）需要 `EventLoop` + 窗口 HWND，headless 无法构造 `Surface`。
+// 这不影响 Q1/Q2 的结论：取帧与事件注入都发生在 `render()` 之前/之中，与呈现无关；
+// 失败点仅"像素进窗口"这一段，`paint/mod.rs::present` 在无 surface 时直接返回 false。
+//
+// 原占位用例 `present_to_window_requires_real_surface` 只是 `unimplemented!()`，
+// 永远无法作为探针运行，2026-12-20 已删除，不计入 `tests/qa/probe-manifest.json`。

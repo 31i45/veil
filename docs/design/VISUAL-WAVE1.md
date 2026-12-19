@@ -37,8 +37,14 @@
 | `crates/veil/src/export/mod.rs` | `dark_style()` 补三组新字段（深色网格 `#70747a`、表头 `#2a2a2a`、提亮后的五色）；3 个 Callout 测试改为断言「类名承载颜色、无内联色」 | 深色导出不得保留浅色锚点 |
 | `crates/veil-core/src/html/mod.rs`、`tests/g1_regressions.rs`、`crates/veil/tests/syntax_matrix.rs` | 断言随新契约更新（`<div>` 原样保留、事件属性剥离、实体保留） | 旧断言写死了「产品档不回写 div」，与本次目标相反 |
 | `docs/qa/golden/html/*.html`（295 份） | 头部整体替换（字节一致）＋ 33 份正文更新（27 Callout、7 `div`、1 `align="center"` 段落） | 见 §8 金样重建流程 |
-| `tools/verify/rebuild-golden-head.py`、`rebuild-golden-body.py` | **新增**：从 `head.rs` 的 `format!` 字面量反解并重建金样头部；正文按固定模式改 | 无编译器环境下的唯一可复现手段；脚本自带一致性校验与「未知转义即中止」保险 |
-| `tools/verify/rebuild_digest.py` | **新增**：`adjacency-digest` 的跨平台审计/重建（默认只读审计、`--apply-goldens`、`--run`） | 见 §8.4；ps1 只是 cargo 守卫外壳，Linux 无 pwsh 也能走同一套守卫，且能在无工具链时离线修有金样的 129 行 |
+| `rebuild-golden-head.py`、`rebuild-golden-body.py` | **新增**：从 `head.rs` 的 `format!` 字面量反解并重建金样头部；正文按固定模式改 | 无编译器环境下的唯一可复现手段；脚本自带一致性校验与「未知转义即中止」保险 |
+| `rebuild_digest.py` | **新增**：`adjacency-digest` 的跨平台审计/重建（默认只读审计、`--apply-goldens`、`--run`） | 见 §8.4；ps1 只是 cargo 守卫外壳，Linux 无 pwsh 也能走同一套守卫，且能在无工具链时离线修有金样的 129 行 |
+
+> **迁移说明（v3.1.6，2026-12-20）**：上表两个 `rebuild-*.py`、`rebuild_digest.py` 与
+> `rebuild-digest.ps1` 已随「门禁工具 Rust 化」从仓库移除（一次性取证/重建工具，
+> 见 git 历史）；摘要审计/重建现由
+> `cargo run -p xtask --locked -- digest [--apply-goldens | --run --approval <工单号>]` 承担，
+> 三档模式与守卫语义不变。本文其余段落保留最初写作时的历史口径。
 
 ---
 
@@ -281,7 +287,7 @@ Callout（竖条/徽标是图形，阈值 ≥3:1；导出件另需在 tint 上�
 
 ### 8.2 重建方式（无编译器环境下的可复现做法）
 
-`tools/verify/rebuild-golden-head.py` 不做「手抄 CSS」：它**读取 `head.rs` 里真实的 `format!` 字面量**，
+`rebuild-golden-head.py` 不做「手抄 CSS」：它**读取 `head.rs` 里真实的 `format!` 字面量**，
 按 rustc 规则反解转义（`\n`、`\"`、反斜杠续行）与三种花括号语义（`{name}` 实参、`{{`/`}}` 字面量），
 再用 `tokens` 派生值代入，逐字节生成新头并替换 295 份文件。脚本自带两道保险：
 
@@ -290,7 +296,7 @@ Callout（竖条/徽标是图形，阈值 ≥3:1；导出件另需在 tint 上�
    `blockquote`、`table`、新增 `.callout*`、`hr`），`kbd`/`details`/`figcaption`/`footnotes`/`math` 行逐字节未变。
    这一点同时验证了「反解器与 rustc 一致」。
 
-`tools/verify/rebuild-golden-body.py` 只做两类固定改写，并对「未登记的转义标签」直接中止（防止新用例漏改）。
+`rebuild-golden-body.py` 只做两类固定改写，并对「未登记的转义标签」直接中止（防止新用例漏改）。
 
 ### 8.3 必须重跑但本机跑不了的门禁（NOT_RUN，不写 PASS）
 
@@ -302,7 +308,7 @@ Callout（竖条/徽标是图形，阈值 ≥3:1；导出件另需在 tint 上�
 | `cargo test -p veil-ui`（语义层、对比度、Callout） | NOT_RUN | 有工具链的机器：`cargo test -p veil-ui` |
 | `cargo test -p veil-core`（实体、块级白名单、行内标签） | NOT_RUN | `cargo test -p veil-core` |
 | `cargo test -p veil --test syntax_matrix`（金样比对，Windows） | NOT_RUN | Windows：`cargo test -p veil --test syntax_matrix` |
-| `docs/qa/adjacency-digest.txt` 重建（每例 HTML 的 SHA-256） | **必须重建**（见 §8.4） | 有 Rust 工具链的机器：`python3 tools/verify/rebuild_digest.py --run --approval <工单号>`（等价于 Windows 的 `pwsh tools/verify/rebuild-digest.ps1`）；无工具链的机器可先跑 `--apply-goldens` |
+| `docs/qa/adjacency-digest.txt` 重建（每例 HTML 的 SHA-256） | **必须重建**（见 §8.4） | 有 Rust 工具链的机器：`cargo run -p xtask --locked -- digest --run --approval <工单号>`；无工具链的机器可先跑 `--apply-goldens` |
 | `cargo fmt --check` | 部分 | 只对我改的文件跑过 `rustfmt --check`；仓库其余文件未跑（避免无谓改动） |
 | 44 项 QA 自检 / 21 项 release_parity | NOT_RUN | 需完整工具链 |
 | 真机截图（Light/Dark/HC × 表格/代码/Callout/列表） | NOT_RUN | 无法构建二进制，无 GPU/显示；**不提供伪造截图** |
@@ -312,13 +318,17 @@ Callout（竖条/徽标是图形，阈值 ≥3:1；导出件另需在 tint 上�
 
 ### 8.4 `adjacency-digest` 的重建办法（含无 pwsh 的 Linux）
 
-**先说清一件事**：`tools/verify/rebuild-digest.ps1` 里没有任何哈希逻辑。它只是四个守卫
+> **迁移（v3.1.6）**：本节描述的 `rebuild-digest.ps1` 与 `rebuild_digest.py` 两个脚本
+> 均已从仓库移除（见 git 历史）；同一套三档模式与守卫现由
+> `cargo run -p xtask --locked -- digest …` 提供。以下内容只作历史记录。
+
+**先说清一件事**：`rebuild-digest.ps1` 里没有任何哈希逻辑。它只是四个守卫
 （`CI` 存在即退出 → 必填审批号 → 设 `VEIL_QA_APPROVAL` + `UPDATE_GOLDEN=1` → 跑
 `cargo test -p veil --locked --test syntax_matrix` → 打印前后 SHA-256 与 `git diff --stat`）。
 真正的生成器是 `crates/veil/tests/syntax_matrix.rs` 的 `sha256_hex(html)`，而 `html` 是**整篇文档**
 （含 `<head>` 的 CSS）。所以「Linux 上没有 pwsh」根本不是障碍——障碍只有**有没有 Rust 工具链**。
 
-为此新增 [`tools/verify/rebuild_digest.py`](../../tools/verify/rebuild_digest.py)，纯标准库、三档模式、与 ps1 同守卫：
+为此新增 `rebuild_digest.py`（已于 v3.1.6 移除，见 git 历史；现为 `xtask digest`），纯标准库、三档模式、与 ps1 同守卫：
 
 | 模式 | 需要什么 | 能做什么 |
 |---|---|---|
@@ -331,7 +341,7 @@ Callout（竖条/徽标是图形，阈值 ≥3:1；导出件另需在 tint 上�
 （`CASE-ADJB-001/016`、`ADJI-001`、`ADJC-001`、`ADJN-001` 五例 5/5 命中），所以这些行可以只用
 Python 重算，不需要编译器，也不需要相信任何人手抄的数字。
 
-**本波实测（`python3 tools/verify/rebuild_digest.py`）**：
+**本波实测（`python3 rebuild_digest.py`）**：
 
 ```
 DIGEST-AUDIT 行数=1973 有金样=129 一致=0 过期=129 只能由 Rust 重建=1844
@@ -342,7 +352,7 @@ DIGEST-AUDIT 行数=1973 有金样=129 一致=0 过期=129 只能由 Rust 重建
 后审计变为「一致=129 过期=0」，随后把该文件还原，未把 PARTIAL 状态提交），剩余 **1844 行必须 `--run`**。
 这就是为什么本波的交付不含改过的 digest：宁可留红并写清命令，也不提交一个「改了一半」的摘要。
 
-> 集成树建议顺序：`--apply-goldens` → `--run` → `python3 tools/verify/rebuild_digest.py`（审计必须 0 过期）
+> 集成树建议顺序：`--apply-goldens` → `--run` → `python3 rebuild_digest.py`（审计必须 0 过期）
 > → `cargo test -p veil --test syntax_matrix` 复核 → 单独提交摘要文件，提交说明引用审批号。
 
 ---
@@ -362,9 +372,9 @@ DIGEST-AUDIT 行数=1973 有金样=129 一致=0 过期=129 只能由 Rust 重建
 ## 10. 交接清单（按优先级）
 
 1. **重建 adjacency digest**：有 Rust 工具链的机器跑
-   `python3 tools/verify/rebuild_digest.py --run --approval <工单号>`（Windows 上 ps1 同样可用）；
+   `python3 rebuild_digest.py --run --approval <工单号>`（Windows 上 ps1 同样可用）；
    无工具链的 Linux 先跑 `--apply-goldens` 修 129 行，再在有工具链的机器补 1844 行，最后
-   `python3 tools/verify/rebuild_digest.py` 审计必须 0 过期。**不要把 PARTIAL 当已重建**；
+   `python3 rebuild_digest.py` 审计必须 0 过期。**不要把 PARTIAL 当已重建**；
 2. 跑 §8.3 的三组 `cargo test`，把 `veil-ui` 的对比度矩阵与 `veil-core` 的实体/白名单测试结果贴回证据区；
 3. 真机截图：Light/Dark/HC 各一张「表格＋代码＋Callout＋嵌套列表」同屏，作为 HTML 导出与屏幕一致的像素证据；
 4. QA 侧：`docs/qa/syntax-matrix.md` 中 `CASE-IMG-008` 的期望描述仍是「导出转义」，本波后改为原样保留

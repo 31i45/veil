@@ -34,7 +34,7 @@
 | 字体 | 驱动输出为 `CIDFont+F1/F2`（Type0/Identity-H）；文本可提取，无缺字 |
 | 元数据 | `/Producer (Microsoft: Print To PDF)`，PDF 1.7 |
 
-复验命令：`python tools/verify/verify_print_codeblock.py`（逐页提取文本，断言 6 行代码同页、无缺行/重复）。
+复验命令：`verify_print_codeblock.py`（逐页提取文本，断言 6 行代码同页、无缺行/重复；脚本已于 v3.1.6 移除，见 git 历史）。
 
 **如实差异**：打印链路的行内代码后标点间距与原生导出的 PDF 有极小差别（例：`cargo test --workspace 。` 比原生多一个视觉空隙），来自打印机驱动的字体替换度量；未造成断行、越界或内容丢失。
 

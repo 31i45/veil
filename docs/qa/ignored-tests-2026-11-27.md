@@ -2,9 +2,9 @@
 
 > 范围：`cargo test --workspace` 里全部 `#[ignore]` 测试。本清单以**源码为准**逐条核对，
 > 与任务书提供的 17 条清单存在行号/名称差异，已在文末「与任务书清单的差异」注明。
-> 门禁：`pwsh -NoProfile -File tools/verify/probe-gate.ps1 -Tier pr|interactive|all`
+> 门禁：`cargo run -p xtask --locked -- probe --tier pr|interactive|all`
 > （清单驱动；PR 只跑 `tier=pr`，交互桌面+固定规格机器跑 `interactive`；`all` 等价于旧版"全跑"）。
-> 判定在探针内部完成，脚本负责选取、注入 env、核对通过数并归档，见 `tools/verify/probe_gate.py`。
+> 判定在探针内部完成，脚本负责选取、注入 env、核对通过数并归档，见 `tools/xtask/src/probe.rs`。
 > 探针清单：`tests/qa/probe-manifest.json`（每条含 id / test / package / kind / category / tier / env / timeout）。
 > 不是 README 的「已知限制」清单：这里只登记测试探针，不代表产品功能缺失。
 
@@ -24,7 +24,7 @@
 
 ## 判定方式：清单驱动 + 测试内断言 + 上限值
 
-门禁入口：`tools/verify/probe-gate.ps1`（薄封装）→ `tools/verify/probe_gate.py`（判定）。
+门禁入口：`cargo run -p xtask --locked -- probe …`（`tools/verify/probe-gate.ps1` 为薄封装）。
 分层：`-Tier pr` 只跑清单里 `tier=pr` 的确定性探针；`-Tier interactive` 跑全部；
 `-Tier all` 等同旧版全跑。未选中项逐条打印 `PROBE SKIP reason=tier-not-selected`，
 并核对"选中数 == 清单声明数"。

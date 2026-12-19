@@ -20,7 +20,9 @@
   29 个测试结果组（含 doc-tests）
   ```
 
-  发布链在托管 Windows runner 上另跑一次 `--release` 串行测试，结果以对应 Actions run 为准。
+  上述是**门禁工具 Rust 化（xtask）落地前**的基线。xtask 迁移后新增 14 个单元测试、
+  移除 1 个 `unimplemented!()` 占位 ignored 测试，新计数以 CI run 为准并在发布后回填。
+  发布链在托管 Windows runner 上另跑一次 `--release` 串行测试。
 
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`：0 warnings（2026-12-20 本机）。
 - `cargo fmt --all -- --check`：通过（2026-12-20 本机）。

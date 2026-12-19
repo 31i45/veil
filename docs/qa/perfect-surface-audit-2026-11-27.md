@@ -257,7 +257,7 @@ Get-ChildItem $root -Directory | ForEach-Object {
 - [x] **F-031**：`CASE-ADJB-086`、`CASE-ADJB-239` 持续全绿（`cargo test -p veil --test syntax_matrix`，2148 用例 0 FAIL）。
 - [x] **F-032**：`CASE-ADJI-184` 的 `<mark>` 与 `inline_kinds` 断言持续全绿。
 - [x] **F-033**：`cargo test -p veil --lib platform::pdf::tests` 通过，整档低于 1 MiB 预算。
-- [x] **F-034**：本轮未改打印几何的代码块路径；`verify_print_codeblock.py` 未重跑，其判定对象（6 行代码同页）由 `print_keeps_short_code_block_on_one_page` 单测持续看护。
+- [x] **F-034**：本轮未改打印几何的代码块路径；`verify_print_codeblock.py`（已于 v3.1.6 移除，见 git 历史）未重跑，其判定对象（6 行代码同页）由 `print_keeps_short_code_block_on_one_page` 单测持续看护。
 
 ### 4.3 接受项关闭判据
 

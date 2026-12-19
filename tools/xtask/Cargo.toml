@@ -1,0 +1,13 @@
+[package]
+name = "xtask"
+edition.workspace = true
+version.workspace = true
+publish = false
+description = "CI 门禁工具：逃逸变量守卫 + 清单驱动的 #[ignore] 探针门禁（替代 tools/verify 下的 Python 脚本）"
+
+[dependencies]
+# 清单与证据报告的 JSON：已在 Cargo.lock（veil-core 直接依赖），不新增包。
+serde_json = "1"
+# probe_pattern 与 `test result` 行解析：已在 Cargo.lock（veil-ui 直接依赖）。
+# Rust regex 是线性时间匹配，不存在回溯爆炸。
+regex = "1"

@@ -47,6 +47,7 @@
 
 | 级别 | 事项 | 为什么还没做 | 完成判据 |
 |---|---|---|---|
+| P2 | `docs/qa/adjacency-digest.txt` 与 69 份历史金样不一致 | 摘要是 syntax_matrix 的运行时比对基准（全量测试全绿）；这 69 份金样属旧抽样批次遗留、不参与当前抽样比对。`cargo run -p xtask -- digest` 按“摘要 vs 金样”审计，故报 `STALE 69/202` | 先确认方向：若确认为遗留金样，应删除未被抽样的金样文件并重跑；**禁止**用 `--apply-goldens` 直接改写摘要来“变绿” |
 | P1 | 交互层严格冒烟与四项性能预算复测 | 仓库不提供自托管交互 runner；发布链只执行托管 runner 可跑的降级冒烟 | 在固定规格机器上手动执行 `tools/smoke_launch.ps1 -Mode release` 与 `tools/verify/perf_gate.ps1 -Tier interactive`，结果写入 `docs/qa/evidence/` |
 | P1 | DPI 100/125/200 逐档点按、拖选、双击选词、三击选段，核对光标落点 ≤1 字符 | 用户已人工执行（2026-11-28） | **用户确认 PASS（正常）**；未落盘 jsonl，最终判读以用户口径为准 |
 | P1 | 微软五笔真机六步 | 用户决定不做（多人不用五笔）；微软拼音六步已 PASS | **不做** |

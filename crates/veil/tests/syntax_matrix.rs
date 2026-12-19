@@ -983,9 +983,9 @@ fn digest_bootstrap() -> bool {
 /// 绝不允许"文件不在就跳过比对"，也不允许在门禁运行中自动重建。
 ///
 /// 唯一例外：**已审批的取证模式**（`VEIL_QA_APPROVAL` + `UPDATE_GOLDEN=1`，
-/// 由 `tools/verify/rebuild-digest.ps1` 设置）。该模式下返回空表并打印横幅，
-/// 由 `write_digest` 重写全表——否则 panic 文案里的重建命令会永远不可达
-/// （红队 ST6 第 8 项）。
+/// 由 `cargo run -p xtask --locked -- digest --run --approval <工单号>` 设置）。
+/// 该模式下返回空表并打印横幅，由 `write_digest` 重写全表——否则 panic 文案里的
+/// 重建命令会永远不可达（红队 ST6 第 8 项）。
 fn digest_expected() -> &'static BTreeMap<String, String> {
     static MAP: OnceLock<BTreeMap<String, String>> = OnceLock::new();
     MAP.get_or_init(|| {
@@ -998,7 +998,7 @@ fn digest_expected() -> &'static BTreeMap<String, String> {
         let text = std::fs::read_to_string(DIGEST).unwrap_or_else(|e| {
             panic!(
                 "摘要文件缺失或不可读（{DIGEST}）：{e}。缺失不得跳过比对。\
-                 重建必须走独立工具：pwsh -NoProfile -File tools/verify/rebuild-digest.ps1 -Approval <工单号>"
+                 重建必须走独立工具：cargo run -p xtask --locked -- digest --run --approval <工单号>"
             )
         });
         if text.trim().is_empty() {

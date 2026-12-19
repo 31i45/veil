@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "description": "Veil #[ignore] 探针清单：门禁唯一事实源。新增/删除任何 #[ignore] 测试必须同步本文件，counts 门禁会失败。",
-  "expected_total": 24,
-  "expected_unique_tests": 23,
+  "expected_total": 28,
+  "expected_unique_tests": 27,
   "expected_by_tier": {
     "pr": 4,
-    "interactive": 20
+    "interactive": 24
   },
   "expected_pr_ids": [
     "commonmark-residuals",
@@ -19,7 +19,7 @@
   },
   "tier_policy": {
     "pr": "每个 PR / push 都跑：便宜、确定性、不依赖窗口与真实字体（4 行）。",
-    "interactive": "其余 20 行：含时序、内存、窗口与真实字体依赖，只在具备交互桌面与固定规格的 runner 上跑；pr + interactive = 24 行覆盖全部 23 个测试函数。"
+    "interactive": "其余 24 行：含时序、内存、窗口与真实字体依赖，只在具备交互桌面与固定规格的 runner 上跑；pr + interactive = 28 行覆盖全部 27 个测试函数。"
   },
   "probes": [
     {
@@ -37,7 +37,7 @@
       "env": {
         "VEIL_PATHOLOGICAL_EVAL": "loop"
       },
-      "probe_pattern": "^PROBE name=pathological_eval ",
+      "probe_pattern": "^PROBE name=pathological_eval_child ",
       "reason": "QuickJS 死循环必须被 deadline 中断且运行时仍可用；由父测试拉起，门禁也直接拉一次。"
     },
     {
@@ -55,7 +55,7 @@
       "env": {
         "VEIL_PATHOLOGICAL_EVAL": "microtask"
       },
-      "probe_pattern": "^PROBE name=pathological_eval ",
+      "probe_pattern": "^PROBE name=pathological_eval_child ",
       "reason": "微任务队列死循环必须被同一 deadline 中断；与 loop 模式分开登记，禁止合并。"
     },
     {
@@ -414,6 +414,74 @@
       "env": {},
       "probe_pattern": "^PROBE ",
       "reason": "需要真实 CJK 字体；缺字体按 SKIP（allow_skip=true）并写明原因，绝不记 PASS。"
+    },
+    {
+      "id": "pixel-chrome-bands",
+      "test": "probe_chrome_bands_and_paper_rhythm",
+      "package": "veil-ui",
+      "target": {
+        "kind": "test",
+        "name": "probe_pixel_baseline"
+      },
+      "kind": "evidence",
+      "category": "pixel",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 600,
+      "env": {},
+      "probe_pattern": "^PROBE name=ac1_pixel ",
+      "reason": "像素取帧依赖真实字体栈与窗口尺寸（headless 无稳定字体/DPI），只在交互桌面 + 固定规格机器取证。"
+    },
+    {
+      "id": "pixel-resting-affordances",
+      "test": "probe_resting_affordances",
+      "package": "veil-ui",
+      "target": {
+        "kind": "test",
+        "name": "probe_pixel_baseline"
+      },
+      "kind": "evidence",
+      "category": "pixel",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 600,
+      "env": {},
+      "probe_pattern": "^PROBE name=ac1_affordance ",
+      "reason": "条带墨迹段计数取自真实渲染的抗锯齿与字宽，headless 结果不可复现，只在交互桌面取证。"
+    },
+    {
+      "id": "pixel-focus-dim-contrast",
+      "test": "probe_focus_dim_contrast",
+      "package": "veil-ui",
+      "target": {
+        "kind": "test",
+        "name": "probe_pixel_baseline"
+      },
+      "kind": "evidence",
+      "category": "pixel",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 600,
+      "env": {},
+      "probe_pattern": "^PROBE name=ac1_focus ",
+      "reason": "对比度取自真实渲染的像素灰阶，依赖字体与主题渲染路径，headless 无法覆盖，只在交互桌面取证。"
+    },
+    {
+      "id": "pixel-theme-dpi-matrix",
+      "test": "probe_theme_dpi_matrix",
+      "package": "veil-ui",
+      "target": {
+        "kind": "test",
+        "name": "probe_pixel_baseline"
+      },
+      "kind": "evidence",
+      "category": "pixel",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE name=ac1_matrix ",
+      "reason": "三主题 × 四档 DPI 矩阵需要真实显示器缩放，headless 无法构造，只在固定规格交互机器取证。"
     }
   ]
 }

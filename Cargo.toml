@@ -5,6 +5,8 @@ members = [
     "crates/veil-ui",
     "crates/veil-mermaid-offline",
     "crates/veil",
+    # CI 门禁工具（env-guard / probe / digest）：替代原 tools/verify 下的 Python 脚本。
+    "tools/xtask",
 ]
 
 [workspace.package]

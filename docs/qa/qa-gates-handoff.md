@@ -4,6 +4,11 @@
 > `qa-interactive` 门禁已随发布链收敛删除，`release.yml` 与 `ci.yml` 已重写。本文保留为
 > 历史交接记录，**不得**作为当前门禁或脚本清单的依据；当前事实见 `docs/facts/status.md`
 > 与 `.github/workflows/`。
+>
+> **Python 门禁已迁移（2026-12-20）**：`tools/verify/` 下的 4 个 Python 门禁脚本
+> （env_guard / probe_gate / qa_manifest / patch_scope）已删除，现由 Rust 的 `tools/xtask` 承担 ——
+> `cargo run -p xtask --locked -- env-guard|probe|digest …`；`rebuild-digest.ps1` 同样迁到
+> `xtask digest`。本文出现的 Python 命令与已删除脚本均为历史记录。
 
 > 基线：`main` @ v3.1.5　性质：**只改 CI / 验证脚本 / 测试 / 文档**，`release.yml` 未改（该文件归 release-signing）。
 > 依据：P0 审计 `qa.md` §4–§6；红队 ST6 第一轮 5 项 + 第二轮 G-1 / E-1 + 追加 9 项；ST8 复核 4 项 + N1 升级 + ST9 N11/N12（F1–F3、N1、N11/N12，见 §3）。
@@ -31,7 +36,7 @@ git ls-files -s | grep -E 'tools/verify|tests/qa|\.github/workflows'
 
 补丁不含任何证据目录（evidence-only 提交不在本补丁内）。**文件集 = 26 个**，
 清单不在此处复述（复述必漂移），以
-`python tools/verify/patch_scope.py --patch qa-gates.patch` 打印的
+`patch_scope.py --patch qa-gates.patch`（该脚本已删除）打印的
 `PATCH-SCOPE files=26` 与逐行路径为唯一事实源。
 
 ---
@@ -44,7 +49,7 @@ git ls-files -s | grep -E 'tools/verify|tests/qa|\.github/workflows'
 | **B2** | `UPDATE_GOLDEN` / `QA_ALLOW_FAIL` / `VEIL_CARGO` 在 CI 无条件失败；本地需 `VEIL_QA_APPROVAL` | 清理仓库变量与本地 profile |
 | **B3** | `release.yml` 与 CI 的差异由 `release_parity.py` 硬判定 | `release-parity` job 在 release.yml 修好前恒红（刻意） |
 | **B4** | 探针清单的源码事实源改为 `cargo test -- --ignored --list` | 无 cargo 时探针门禁结论是 **NOT_RUN**，不是 PASS |
-| **B5** | 摘要重建只走 `tools/verify/rebuild-digest.ps1 -Approval <工单号>` | 测试内 `digest_expected()` 的 panic 文案直接指向该工具 |
+| **B5** | 摘要重建只走 `rebuild-digest.ps1 -Approval <工单号>` | 测试内 `digest_expected()` 的 panic 文案直接指向该工具 |
 
 ---
 
@@ -97,7 +102,7 @@ cargo test --locked -p <pkg> -- --ignored --list
 | 5 | perf 证据块逐项生成，删除"四项全部达标" |
 | 6 | 见 BYPASS-2 |
 | 7 | `writes-guard` 改为跑完 **完整 `cargo test --workspace`** 后做 `git status --porcelain` 全量断言 |
-| 8 | `tools/verify/rebuild-digest.ps1`；`digest_expected()` 在已审批引导模式下返回空表，panic 文案指向该工具 |
+| 8 | `rebuild-digest.ps1`；`digest_expected()` 在已审批引导模式下返回空表，panic 文案指向该工具 |
 | 9 | `release_parity` 分 `ci` / `release` 两类计数；`CARGO_RUN_RE` 只解析 `run:` 值，不匹配 step 名 |
 | **D1** | `--ignored --list` 因缺链接器无法执行时：非目标平台记 `NOT_RUN`（`probe_gate` exit 3），**不记 FAIL、不折算 PASS**；Windows 缺链接器仍判 FAIL |
 | **D2** | 清单按行对账（不再按 `test` 建字典）：同名多行的每一行都独立校验 `package`/`module_path`，第一行写错也会红 |
@@ -106,7 +111,7 @@ cargo test --locked -p <pkg> -- --ignored --list
 | 10 | `REQUIRED_CHECKS` 硬编码 44 项 + 名称唯一 + PyYAML 版本断言；**本包越权**改由 `patch_scope.py` 在 patch 级别判定（不再冻结 `release.yml` blob） |
 | **ST8-F1** | `-Mode release` 判定改为**行为等价**：脚本 `$Mode` 默认值即 `release`，`release.yml` 省略 `-Mode` 不再误红；显式 `diagnostic`、或默认值被改成 `diagnostic` 后再省略，仍判 FAIL（自检含 3 个用例） |
 | **ST8-F2** | 降级态不再只 grep `pass-degraded`：同时断言 `not-run-non-interactive` 存在、映射 `NOT_RUN`、仅 `diagnostic` 可 `exit 0`、非 PASS 路径 `exit 1`；把降级态改判 `PASS` 的合成脚本会被判红 |
-| **ST8-F3** | `patch_scope.py` 删除裸 `tools/` 前缀，收窄为 11 个精确文件；签名链（`tools/signing.ps1`、`tools/release.ps1`、`tools/sign_artifact.ps1`、`tools/sbom.ps1`、`tools/installer.ps1`、`tools/verify/release_signing_contract.py`、`tools/verify/signing_dryrun_test.ps1`）越界即红，自检用合成 patch 正反各验一次 |
+| **ST8-F3** | `patch_scope.py` 删除裸 `tools/` 前缀，收窄为 11 个精确文件；签名链（`tools/signing.ps1`、`tools/release.ps1`、`tools/sign_artifact.ps1`、`tools/sbom.ps1`、`tools/installer.ps1`、`release_signing_contract.py`、`tools/verify/signing_dryrun_test.ps1`）越界即红，自检用合成 patch 正反各验一次 |
 | **ST8-N1** | 真正的 fail-closed 开关是 `smoke_launch.ps1` 的 `$status = if ($stage -eq 'pass') { 'PASS' } else { 'FAIL' }`：现在断言该条件**严格等于** `$stage -eq 'pass'`，并逐个 if 块检查"任何 `exit 0` 的条件必须含 `$Mode -eq 'diagnostic'`"。新增负向合成脚本，**只**放宽这条三元式（标签与 `exit 1` 都不动）即判红 |
 | **ST9-N11** | 不再对 `$status` / `exit` 做文本匹配，改为结构判定：枚举脚本全部 `exit`，要求"3×`exit 1` + 2×`exit 0`"基线、无函数体内 exit、无变量间接 exit；唯一的降级态入口是 diagnostic 守卫内 `exit 0`，另一条收尾 `exit 0` 必须无守卫且位于 `if ($status -eq 'FAIL') { exit 1 }` 之后。`$status` 只允许一处**顶层初始化**三元式，后置改写/函数包装/复合赋值全部判红 |
 | **ST9-N12** | 归一化引号风格与 `-eq` 操作数顺序：`{ "PASS" }` 与 `if ('pass' -eq $stage)` 两种合法重构保持绿（自检各有正例） |
@@ -124,20 +129,21 @@ git -c core.autocrlf=false apply --binary --index qa-gates.patch
 ```
 
 ```text
-python tools/verify/release_parity.py
+# 历史记录：以下 Python 脚本均已删除（当前门禁见 §7）
+release_parity.py
   RELEASE-PARITY VERDICT=FAIL checks=21 failed=8 ci_defects=0 release_gaps=8
 
-python tools/verify/qa_gates_selftest.py --relaxed
+qa_gates_selftest.py --relaxed
   QA-GATES-SELFTEST VERDICT=PASS_WITH_NOT_RUN checks=44/44 passed=42 failed=0 not_run=2 missing=0
   注：`44/44` 只表示 **44 项必需检查全部存在且都跑过**，不等于全绿；
       本次是 42 PASS + 2 NOT_RUN（无链接器、无 pwsh），NOT_RUN 不计为通过。
 
-python tools/verify/qa_gates_selftest.py --strict
+qa_gates_selftest.py --strict
   本机（Linux，无 C 链接器 / 无 pwsh）：VERDICT=FAIL（2 项 NOT_RUN 按严格口径判负，exit 1）
   远端 CI（windows-2022）：**未运行 → NOT_RUN**（本包未 push，树内没有 run 链接，
   不得引用任何"远端 CI 44/44 PASS"的说法）
 
-python tools/verify/patch_scope.py --patch qa-gates.patch
+patch_scope.py --patch qa-gates.patch
   PATCH-SCOPE VERDICT=PASS files=26
 
 cargo fmt --all -- --check
@@ -176,8 +182,8 @@ cargo fmt --all -- --check
 2. 工具链加 `rustfmt` + `cargo fmt --all -- --check`。
 3. clippy 改 `--workspace --all-features --all-targets -- -D warnings`。
 4. 所有 cargo 调用加 `--locked`。
-5. 加 `python tools/verify/env_guard.py --ci`。
-6. 加 `python tools/verify/probe_gate.py --tier pr`（发布前另需 interactive 全量）。
+5. 加 `cargo run -p xtask --locked -- env-guard --ci`。
+6. 加 `cargo run -p xtask --locked -- probe --tier pr`（发布前另需 interactive 全量）。
 7. 加 `pwsh -File tools/verify/perf_gate.ps1 -Tier interactive`（交互 runner 上）。
 8. SBOM 改为 upload-artifact 留档。
 9. 补 `timeout-minutes` / `concurrency`；删除 `:110-112` 的 `pass-degraded` 注释（该状态已改名为 `not-run-non-interactive`，且必须阻断），替换 `:64-65` 关于 20 ms 墙钟的过期理由。
@@ -202,16 +208,17 @@ cargo fmt --all -- --check
 ## 7. 本地复现
 
 ```powershell
-python tools/verify/env_guard.py --ci
-python tools/verify/probe_gate.py --list --tier pr
-python tools/verify/probe_gate.py --tier pr --report target\probe-gate.json
+cargo run -p xtask --locked -- env-guard --ci
+cargo run -p xtask --locked -- probe --tier pr --list
+cargo run -p xtask --locked -- probe --tier pr --report target\probe-gate-pr.json
 pwsh -NoProfile -File tools/verify/perf_gate.ps1 -Tier pr
-python tools/verify/release_parity.py
-python tools/verify/qa_gates_selftest.py --strict
-pwsh -NoProfile -File tools/verify/rebuild-digest.ps1 -Approval <工单号>
+release_parity.py                             # 已删除（历史记录）
+qa_gates_selftest.py --strict                 # 已删除（历史记录）
+cargo run -p xtask --locked -- digest --run --approval <工单号>
 ```
 
-无 cargo 时探针门禁必须显式降级：`--source-scan off`，结论为 `NOT_RUN`，不得作为证据。
+无 cargo 时探针门禁直接阻断（`stage=cargo-unresolved`，exit 2）；清单与源码一致性
+只能由真实 cargo 枚举，不允许用正则结果冒充，也不存在把它折算 PASS 的开关。
 
 ---
 
@@ -282,13 +289,13 @@ pwsh -NoProfile -File tools/verify/rebuild-digest.ps1 -Approval <工单号>
 ### 10.3 合并后必须重跑
 
 ```powershell
-python tools/verify/env_guard.py --ci
-python tools/verify/patch_scope.py --patch <本包 patch>      # 期望 PASS files=26
-python tools/verify/release_parity.py                        # 判定口径：ci_defects 必须 0；failed = release.yml 未补齐的缺口数（当前 8）
-python tools/verify/probe_gate.py --tier pr --report target\probe.json
-python tools/verify/qa_gates_selftest.py --strict            # 齐备 44/44 且 0 项 NOT_RUN 才算全绿；无 cargo/pwsh 时是 FAIL
-cargo test --workspace --locked
+cargo run -p xtask --locked -- env-guard --ci
+cargo run -p xtask --locked -- probe --tier pr --report target\probe-gate-pr.json
 pwsh -NoProfile -File tools/verify/perf_gate.ps1 -Tier pr
+cargo test --workspace --locked
+patch_scope.py --patch <本包 patch>             # 已删除（历史记录）；当时期望 PASS files=26
+release_parity.py                               # 已删除（历史记录）；判定口径：ci_defects 必须 0
+qa_gates_selftest.py --strict                   # 已删除（历史记录）；齐备 44/44 且 0 项 NOT_RUN 才算全绿
 ```
 
 注意：合并后 `writes-guard` 仍可能红——`syntax_matrix` 运行时会写

@@ -124,7 +124,7 @@ G5 选型理由：保留 PDF 的 5 mm 下限（防止内容贴边/落入打印�
 | 项 | 结论 | 证据 |
 |---|---|---|
 | SumatraPDF 第 3 页 | 通过：页脚 `3 / 4`，可见 Mermaid 流程图（修复前原生 PDF，用于视觉核验） | `docs/qa/evidence/w10-2026-11-27/pdf-sumatra-page3-mermaid.png`；TOC 保留 `pdf-sumatra-toc.png` |
-| 系统打印重拍 | 通过：最终 exe 重打的 `print-to-pdf.pdf` 为 402,145 B / 5 页；6 行代码全部在第 3 页，无空白页 | `docs/qa/evidence/w10-2026-11-27/print-to-pdf.pdf`、`print-pdf-mupdf-p1..5.png`；复验脚本 `tools/verify/verify_print_codeblock.py` |
+| 系统打印重拍 | 通过：最终 exe 重打的 `print-to-pdf.pdf` 为 402,145 B / 5 页；6 行代码全部在第 3 页，无空白页 | `docs/qa/evidence/w10-2026-11-27/print-to-pdf.pdf`、`print-pdf-mupdf-p1..5.png`；复验脚本 `verify_print_codeblock.py`（已于 v3.1.6 移除，见 git 历史） |
 | 高对比度编辑器 | 通过 | `docs/qa/evidence/verify/qq-task7-hc-surfaces/hc-editor.png`、`hc-history.png` |
 | 高对比度命令面板 | 通过 | `docs/qa/evidence/verify/qq-task7-hc-surfaces/hc-command-palette.png` |
 | 高对比度删除确认 | 通过：黑底黄标题栏 +「删除版本快照」确认弹窗 | `docs/qa/evidence/verify/qq-task7-hc-surfaces/hc-delete-confirm.png` |

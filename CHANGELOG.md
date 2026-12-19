@@ -21,6 +21,16 @@ Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的
 - 删除随发布链收敛失效的脚本：`release_parity.py`、`release_signing_contract.py`、
   `release_manifest.py`、`repro_build.ps1`、`packaging/windows/make-portable.ps1`、
   `qa_gates_selftest.py`、`qa-gates-selftest.ps1`、`signing_dryrun_test.ps1`。
+- **门禁工具全部改为 Rust**：新增 workspace 成员 `tools/xtask`（`cargo run -p xtask -- ...`），
+  接管 `env-guard`、`probe`（原 `probe_gate.py` + `qa_manifest.py`）与 `digest`
+  （原 `rebuild_digest.py` / `rebuild-digest.ps1`）；删除全部 Python 门禁脚本与 CI 中的
+  `python` 调用。直接原因：Windows runner 的 cp1252 控制台会让 Python 打印中文时抛
+  `UnicodeEncodeError`，使 probes job 假红。
+- 探针清单与源码重新对账：登记 4 条 `probe_pixel_baseline` 交互探针（tier=interactive），
+  删除 `unimplemented!()` 的占位 `present_to_window_requires_real_surface`，清单计数改为
+  28 行 / 27 个测试函数（pr 4 + interactive 24）；修正两条永远无法命中的 `probe_pattern`。
+- `xtask probe` 在匹配 `probe_pattern` 前剥离 libtest 的 `test <name> ... ` 前缀，
+  使 `^PROBE ...` 在 `--nocapture` 下真实命中；判定强度不变（1 行 test result、passed==1、禁 SKIP）。
 
 ### Signing
 

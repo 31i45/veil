@@ -10,16 +10,16 @@
 
 | 项 | 值 |
 |---|---|
-| 当前项目阶段 | **ST6 独立验证通过（PASS）**，待进 ST7 集成回归 |
+| 当前项目阶段 | **ST7 集成回归通过（PASS；冒烟环境阻塞 NOT_RUN）**，待进 ST8 候选发布 |
 | 当前周期工作包 | 5 个 P1 工作包，全部「实现完成 + ST6 验证通过」 |
-| 5 个工作包状态 | ST5 实现完成；ST6 验证 PASS（证据见 `docs/qa/evidence/ac1-st6/`） |
+| 5 个工作包状态 | ST5 实现完成；ST6 验证 PASS；ST7 集成回归 PASS（证据见 `docs/qa/evidence/ac1-st7/`） |
 | ST5 WIP | 5 / 5（已关闭） |
 | TPT 角色 | 阶段 2 的冻结参照；不映射叶子状态 |
 | TPT 参照版本 | `docs/parity/typora-parity-tree.md`，p0 commit `cb1d2f7` |
 | 发布节奏 | 门禁驱动，不按日期；Win11 P1 未过 ST9 不进入 Linux P2 |
 | 当前最硬缺口 | 真机 150% DPI/Mica 截图与 S-6 走查仍 `NOT_RUN`；签名环境与 Typora 实机对照留给 ST9/复盘 |
 
-**一句话**：ST6 已由未参与实现的独立上下文三轮复核并判 PASS；下一步是把 5 个包按固定顺序送进 ST7 集成回归，任何未归因差异退回 ST6。
+**一句话**：ST7 已在同一集成分支按 core → visual → qa → docs 顺序合入 5 个包，全量测试除既有环境红外全绿、体积与启动预算达标；启动冒烟因本机环境注入按键判 `NOT_RUN` 并留证；下一步 ST8 候选发布与红队否决。
 
 ## 1. 边界与非目标
 
@@ -164,7 +164,7 @@ ST0 章程与边界
 
 - **入口**：至少 1 个工作包通过 ST6；集成分支可用。
 - **出口**：集成分支绿：按固定顺序合入，全量测试、smoke、跨工作流回归通过。
-- **check**：`cargo test --workspace`；`tools/smoke_launch.ps1`；golden HTML；安装/导出/打印 smoke；体积 ≤14MiB。**当前 `NOT RUN`**。
+- **check**：`cargo test --workspace`；`tools/smoke_launch.ps1`；golden HTML；安装/导出/打印 smoke；体积 ≤14MiB。**入口/出口：已执行——全量测试除既有环境红外全绿；冒烟 `NOT_RUN`（环境注入，见 `docs/qa/evidence/ac1-st7/02-smoke-not-run.txt`）；体积 14,562,304 B / 预算 14,680,064 B；启动 190 ms**。
 - **产物**：merge commit、回归矩阵、集成报告、已知差异清单。
 - **负责人**：发布/QA。
 - **WIP**：≤ 2 条集成分支；同时只跑 1 条集成列车。

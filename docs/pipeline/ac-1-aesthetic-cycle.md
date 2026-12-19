@@ -11,7 +11,7 @@
 | 项 | 值 |
 |---|---|
 | 周期 | **AC-1 审美周期**（Calmly Writer + Script + Online 参照） |
-| 当前阶段 | **ST6 独立验证 PASS，待进 ST7** |
+| 当前阶段 | **ST7 集成回归 PASS（冒烟环境阻塞 NOT_RUN），待进 ST8** |
 | ST0 出口 | 已冻结（提交 `03fba42`，章程 §C） |
 | ST1 出口 | 已产出基线（本文 §1）；像素基线 v0 已实测（§1.3），覆盖缺口见 §1.4 |
 | ST2 出口 | 已冻结登记（R-07 / R-08 / R-24 / R-25 可排期；R-26 判 `参照保留`），见 §3 |
@@ -20,12 +20,13 @@
 | ST5 出口 | 五包全部落地（WP-4 / EP-1 / EP-3 / EP-2 / DP-1），契约升 **v4.1**；证据见 §6 |
 | ST5 WIP | **5 / 5（EP-1 / EP-2 / EP-3 / WP-4 / DP-1 全部完成）** |
 | ST6 出口 | **独立验证 PASS**（三轮：FAIL → FAIL → PASS，13 条条款追溯全过，4 组突变全部可红）；报告 [`05-st6-report.md`](../qa/evidence/ac1-st6/05-st6-report.md) |
-| 下一条队列 | **ST7 集成与跨工作流回归**（按 core → visual → qa → docs 固定顺序） |
+| ST7 出口 | **集成回归 PASS**（core → visual → qa → docs 顺序合入；全量测试除既有环境红外全绿；体积 14,562,304 B、启动 190 ms 达标）；冒烟 `NOT_RUN`（环境注入 `Character("0")`，pre-AC-1 同样失败）；报告 [`05-st7-report.md`](../qa/evidence/ac1-st7/05-st7-report.md) |
+| 下一条队列 | **ST8 候选发布与红队否决**（RC 前补真机冒烟/像素证据） |
 | 基线 HEAD（测量时） | `03fba42`（2026-12-19，ST0 章程提交；ST1 文档提交后 HEAD 前进一格属预期） |
 | 工具链 | cargo / rustc `1.99.1`（本机，Windows 11） |
 | 参照树版本 | `docs/reference/calmly-parity-tree.md`（R24：新增 Script 枝 §3.O，Online 复验见「文首之二」） |
 
-**一句话**：ST5 已把「纸感差距」落成可跑通、可红可绿的门禁——静止态应用级命中区 0、退场零位移、三主题 × 四档 DPI 矩阵可复算；真机像素（Mica/字体回退）仍待 ST6 补证。
+**一句话**：ST5 已把「纸感差距」落成可跑通、可红可绿的门禁——静止态应用级命中区 0、退场零位移、三主题 × 四档 DPI 矩阵可复算；ST6 独立验证 PASS，ST7 集成绿（冒烟因环境注入按键判 `NOT_RUN`）；真机像素（Mica/字体回退）仍待实机补证。
 
 ## 1. 事实基线（ST1）
 
@@ -198,4 +199,8 @@ ST4 设计冻结 → ST5 实现窗（5/5）→ ST6 独立验证 → ST7 集成�
 | ST5 三主题 × 四档 DPI 矩阵 | [`docs/qa/evidence/ac1-st5/01-probe-matrix.txt`](../qa/evidence/ac1-st5/01-probe-matrix.txt) |
 | ST6 独立验证报告（PASS） | [`docs/qa/evidence/ac1-st6/05-st6-report.md`](../qa/evidence/ac1-st6/05-st6-report.md) |
 | ST6 门禁/矩阵/突变/性能 | [`02-gates.txt`](../qa/evidence/ac1-st6/02-gates.txt)、[`03-matrix.txt`](../qa/evidence/ac1-st6/03-matrix.txt)、[`04-mutation-redproof.txt`](../qa/evidence/ac1-st6/04-mutation-redproof.txt)、[`06-perf.csv`](../qa/evidence/ac1-st6/06-perf.csv) |
+| ST7 集成报告（PASS / 冒烟 NOT_RUN） | [`docs/qa/evidence/ac1-st7/05-st7-report.md`](../qa/evidence/ac1-st7/05-st7-report.md) |
+| ST7 全量测试与门禁 | [`01-workspace-test.log`](../qa/evidence/ac1-st7/01-workspace-test.log)、[`03-gates.txt`](../qa/evidence/ac1-st7/03-gates.txt) |
+| ST7 冒烟 NOT_RUN 归因 | [`02-smoke-not-run.txt`](../qa/evidence/ac1-st7/02-smoke-not-run.txt) |
+| ST7 跨工作流矩阵 | [`04-workflow-matrix.md`](../qa/evidence/ac1-st7/04-workflow-matrix.md) |
 | 参照树 | [`docs/reference/calmly-parity-tree.md`](../reference/calmly-parity-tree.md) |

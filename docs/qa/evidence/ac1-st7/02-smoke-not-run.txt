@@ -1,0 +1,68 @@
+AC-1 ST7 · 启动冒烟（tools/smoke_launch.ps1）结果与归因
+=====================================================
+
+结论：NOT_RUN（环境阻塞，非产品缺陷、非 AC-1 回归）
+裁决：用户 2026-12-19 裁定「判 NOT_RUN」，真机冒烟留 ST9/用户桌面补证。
+
+一、三次实跑（release 产物，interactive desktop）
+-------------------------------------------------
+1) HEAD（c83fab8 构建，run 1）
+   SMOKE FAIL exe=...\target\release\veil.exe stage=close-timeout mode=release
+   launch_ms=511 max_ms=1000 hwnd=0x1309F0 title="veil — veil-isolation-input.md"
+   exit_code=n/a panic=false timeout_s=5 session=1 target_session=1
+   user_interactive=true desktop=true probe=enum veil_home=isolated
+   detail=window did not close after WM_CLOSE
+
+2) HEAD（同二进制，run 2）
+   SMOKE FAIL ... stage=close-timeout launch_ms=190 max_ms=1000 hwnd=0x3B098C
+   title="veil — veil-isolation-input.md" ...
+   detail=window did not close after WM_CLOSE
+
+3) ST4 冻结提交 1c616a8 单独构建的 release（隔离 target，用于归因）
+   SMOKE FAIL exe=...\Temp\veil-pre-target\release\veil.exe stage=close-timeout
+   launch_ms=749 max_ms=1000 hwnd=0x340A0C title="veil — veil-isolation-input.md"
+   detail=window did not close after WM_CLOSE
+
+判定：启动预算本身通过（190–749 ms ≤ 1000 ms）；失败点在「关窗」。
+
+二、根因定位（临时插桩，已全部回滚）
+-------------------------------------
+在 app/editor 临时加 eprintln（环境变量 VEIL_DBG_RECOVERY 控制），复现步骤：
+  隔离 VEIL_HOME + recovery.dat（内容与磁盘一致）→ 启动 release/debug → 无任何输入
+观察：
+  DBG recovery path=Some("...\veil-isolation-input.md") bom=false text_len=65
+      disk_len=Some(65) eq=Some(true)
+  DBG key state=Pressed logical=Character("0") text=Some("0") startup=false visible=true
+  DBG apply InsertText("0")
+
+即：窗口已显示后，进程在**零用户输入**的情况下收到一个真实键盘事件
+Character("0")，被正常写入文档 → 文档变脏 → WM_CLOSE 触发「未保存」确认模态 →
+冒烟脚本不处理模态 → 5 s 后 close-timeout。
+
+同一现象也解释了仓库既有红灯
+shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt
+（文本前缀多一个 "0"）。
+
+三、为何不改产品 / 不改脚本
+---------------------------
+- 产品行为正确：脏文档关窗前确认，属于既有语义；丢弃「窗口显示后」的键盘输入
+  无法区分真实用户与环境注入，属特判/兜底，违反红线。
+- 冒烟脚本按 1 s 预算在窗口出现后立即关窗；环境注入使文档必然变脏，因此本机
+  无法通过。改为「脏标题时发送『不保存』」属于验证工具改造，本轮未采纳（用户裁定）。
+- 环境注入与本周期五个工作包无关：pre-AC-1 二进制同样失败。
+
+四、复现命令（可复算）
+----------------------
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/smoke_launch.ps1 \
+  -ExePath "d:/VSCode/Veil/target/release/veil.exe"
+
+五、清洁重建后复跑（HEAD 278e3b4，release 无插桩）
+--------------------------------------------------
+   SMOKE FAIL exe=D:\VSCode\Veil\target\release\veil.exe stage=close-timeout
+   mode=release launch_ms=190 max_ms=1000 hwnd=0x5E0882
+   title="veil — veil-isolation-input.md" exit_code=n/a panic=false timeout_s=5
+   session=1 target_session=1 user_interactive=true desktop=true probe=enum
+   veil_home=isolated detail=window did not close after WM_CLOSE
+
+启动预算仍达标（190 ms），失败点仍是关窗 → 与第二至四节归因一致。
+

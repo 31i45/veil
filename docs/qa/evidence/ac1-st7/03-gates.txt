@@ -1,0 +1,85 @@
+AC-1 ST7 门禁复跑（HEAD 278e3b4）
+=================================
+# 工作树：D:/VSCode/Veil（main，未 push）
+# HEAD: 278e3b4（ST7 集成前 fmt 提交；代码零改动，本目录仅新增证据/文档）
+# rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
+# cargo: cargo 1.99.1 (5f94df478 2026-08-27)
+# date: 2026-12-19T22:05+08:00
+# 并发约束：全量测试单独跑，期间不构建 release（首次并发跑曾出现 veil --lib 假红）
+
+## 合入顺序（固定 core → visual → qa → docs）
+2c3223a core    : chrome 自动退场 / Esc 召回 / QA 命中枚举（WP-4/EP-1/EP-3）
+2bf0926 visual  : 焦点压暗档位闭集 {28,40,48}% 与设置入口（EP-2）
+af09e51 qa      : EP-2 门禁绑定 + 单层遮罩抑制
+fe27e29 qa      : 单层遮罩断言改用非空文档，堵空跑
+47c53b2 docs    : 契约 v4.1（DP-1）
+53cd087 qa      : 退场态统计入口（§十一 第 7 条）
+c83fab8 docs    : ST6 独立验证 PASS 与证据
+278e3b4 docs    : cargo fmt 统一（集成前）
+
+## cargo fmt
+$ cargo fmt --all -- --check
+exit=0
+
+## cargo clippy
+$ cargo clippy --workspace --all-targets -- -D warnings
+exit=0（增量 1.61s；真实重检 19.74s，0 warning）
+
+## cargo test --workspace --no-fail-fast
+$ cargo test --workspace --no-fail-fast
+日志：[`01-workspace-test.log`](./01-workspace-test.log)（exit=101，唯一失败为下列既有环境红）
+
+| 包 / 目标 | 结果 |
+|---|---|
+| veil · unittests lib | ok 307 passed / 2 ignored（32.20 s） |
+| veil · unittests main | ok 0 |
+| veil · tests/docs_policy | ok 17 passed（2.14 s） |
+| veil · tests/real_documents | ok 1 passed（11.04 s，真实文档语料） |
+| veil · tests/syntax_matrix | ok 5 passed（475.42 s，含 golden HTML 矩阵） |
+| veil-core · unittests lib | ok 419 passed / 1 ignored |
+| veil-core · tests/ast_snapshot | ok 1 |
+| veil-core · tests/conformance | ok 1 |
+| veil-core · tests/conformance_residuals | ok 0 / 1 ignored |
+| veil-core · tests/core | ok 95 |
+| veil-core · tests/fuzz_roundtrip | ok 2 / 1 ignored |
+| veil-core · tests/g1_regressions | ok 12 |
+| veil-core · tests/g4_adversarial | ok 4 |
+| veil-core · tests/gfm_conformance | ok 1 |
+| veil-core · tests/parser_differential | ok 2 |
+| veil-core · tests/pathological | ok 0 / 1 ignored |
+| veil-core · tests/real_world_check | ok 1 |
+| veil-mermaid-offline · unittests lib | ok 30 passed / 2 ignored（44.28 s） |
+| veil-ui · unittests lib | **FAILED 1564 passed / 1 failed / 15 ignored**（28.59 s） |
+| veil-ui · tests/boundary_guard | ok 13 |
+| veil-ui · tests/probe_pixel_baseline | ok 9 passed / 4 ignored（51.86 s） |
+| veil-ui · tests/probe_raster_events | ok 8 passed / 1 ignored |
+| doc-tests ×4 | ok 0 |
+
+### 唯一失败（既有环境红，不计入 AC-1）
+shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt
+  panicked at crates/veil-ui/src/shell.rs:696（子进程断言）
+  子进程 shell::tests::real_event_loop::second_window_failure_event_loop_child
+  panicked at crates/veil-ui/src/shell.rs:633
+  left : "0# 原始文档\n\n第二窗口失败后这段文字必须保留。"
+  right: "# 原始文档\n\n第二窗口失败后这段文字必须保留。"
+归因（ST7 新增）：左值前缀的 "0" 与本机环境在窗口显示后注入的
+Character("0") 键盘事件同源（见 [`02-smoke-not-run.txt`](./02-smoke-not-run.txt) §二）；
+AC-1 五个工作包均未触碰 shell 事件循环与输入路由。ST6 记录中的"文本前缀多 0"在此更正为
+环境注入，而非渲染缺陷。
+
+## 发布产物与体积
+$ cargo build --release -p veil
+Finished release profile in 2m 04s
+$ ls -l target/release/veil.exe
+14,562,304 B
+预算 14 MiB = 14,680,064 B → 余量 117,760 B，PASS
+
+## 启动预算
+tools/smoke_launch.ps1 实测 launch_ms=190（max 1000），PASS
+（三次历史：511 / 190 / 749 ms，均 ≤1000）
+
+## 启动冒烟
+NOT_RUN（环境阻塞）——见 [`02-smoke-not-run.txt`](./02-smoke-not-run.txt)
+
+## 证据目录自检
+01/02/03/04/05 文件内无 40 位十六进制哈希（提交一律 7 位短哈希）。

@@ -577,57 +577,36 @@ fn docs_policy_release_signing_claims_match_workflow() {
     let root = workspace_root();
     let workflow = read_doc(&root, ".github/workflows/release.yml");
 
-    // 合并后的 release-signing 行为：证书缺失分支必须 exit 1，不能继续发布。
-    let extract_block = |needle: &str| -> Option<String> {
-        let mut block = Vec::new();
-        let mut inside = false;
-        for line in workflow.lines() {
-            if !inside && line.contains(needle) {
-                inside = true;
-            }
-            if inside {
-                block.push(line);
-                if line.trim() == "}" {
-                    break;
-                }
-            }
-        }
-        if block.is_empty() {
-            None
-        } else {
-            Some(block.join("\n"))
-        }
-    };
-    let missing_cert = extract_block("-not $hasCert -and -not $allowUnsigned")
-        .or_else(|| extract_block("IsNullOrWhiteSpace($env:VEIL_SIGNING_CERTIFICATE_BASE64)"))
-        .expect("release.yml 找不到证书缺失分支");
+    // 不变式：未签名是显式常态，不是绕过开关；发布链不得出现静默放行。
+    for forbidden in ["ALLOW_UNSIGNED_BETA", "UNSIGNED-BETA", "exit 0"] {
+        assert!(
+            !workflow.contains(forbidden),
+            "release.yml 不得出现 `{forbidden}`：未签名由 release-record.json 显式记录，不存在绕过开关"
+        );
+    }
+    for required in [
+        "cargo fmt --all -- --check",
+        "cargo test --workspace --release --locked",
+        "cargo clippy --workspace --all-targets --locked",
+        "tools/verify/pe_contract.ps1",
+        "tools/installer.ps1",
+        "veil.exe.sha256",
+        "veil-setup-",
+    ] {
+        assert!(
+            workflow.contains(required),
+            "release.yml 必须真实执行 `{required}`（发布链不得声明未执行的检查）"
+        );
+    }
+    // signed 与 unsigned 两类都必须写进发布记录，且产物名不随签名状态变化。
     assert!(
-        !missing_cert.contains("exit 0"),
-        "需要 `release-signing` 同批合入：当前 release.yml 证书缺失分支仍是 `UNSIGNED` + `exit 0`，docs patch 单独应用时本测试应失败；实际：\n{missing_cert}"
-    );
-    assert!(
-        missing_cert.contains("exit 1"),
-        "合并后的 release.yml 证书缺失分支必须 `exit 1`（构建前失败）；实际：\n{missing_cert}"
+        workflow.contains("artifact_class")
+            && workflow.contains("'unsigned'")
+            && workflow.contains("'signed'"),
+        "release.yml 必须在 release-record.json 中同时表达 signed 与 unsigned 两类状态"
     );
 
-    // 发布前必须校验 Authenticode；旧 workflow 没有这一步。
-    let before_publish = workflow
-        .split("- name: Sign veil.exe")
-        .nth(1)
-        .and_then(|tail| tail.split("- name: Create GitHub Release").next())
-        .unwrap_or("");
-    let before_publish_lower = before_publish.to_ascii_lowercase();
-    assert!(
-        before_publish_lower.contains("assert-veilauthenticodesignature")
-            || before_publish_lower.contains("get-authenticodesignature"),
-        "合并后的 release.yml 必须在发布前校验 Authenticode（Assert-VeilAuthenticodeSignature / Get-AuthenticodeSignature）；实际未找到"
-    );
-    assert!(
-        before_publish.contains("exit 1") || before_publish.contains("throw"),
-        "合并后的 release.yml 在验签失败时必须中止（exit 1 / throw）；实际未找到"
-    );
-
-    // 文档必须写成“与 release-signing 同批生效”，并说明单独应用 docs patch 的旧行为。
+    // 文档必须与 workflow 当前行为一致：未签名、按 sidecar 校验、无过期措辞。
     for name in [
         "README.md",
         "README.zh-CN.md",
@@ -635,47 +614,31 @@ fn docs_policy_release_signing_claims_match_workflow() {
         "SUPPORT.md",
         "docs/facts/status.md",
         "docs/review/external-matters.md",
+        "RELEASE-PLAN.md",
     ] {
         let text = read_doc(&root, name);
         assert!(
-            text.contains("release-signing"),
-            "`{name}` 必须声明依赖 `release-signing` 同批合入"
+            text.to_uppercase().contains("UNSIGNED"),
+            "`{name}` 必须明示未签名发布的事实"
         );
-        assert!(
-            text.contains("同批") || text.contains("same batch"),
-            "`{name}` 必须写明 fail-closed 与 `release-signing` 同批生效"
-        );
-        assert!(
-            text.contains("单独应用")
-                || text.contains("docs patch alone")
-                || text.contains("standalone"),
-            "`{name}` 必须说明单独应用 docs patch 时 release.yml 仍是旧行为"
-        );
-        assert!(
-            text.contains("exit 1") || text.contains("exits 1"),
-            "`{name}` 必须写明合并后无证书分支 `exit 1`"
-        );
-        assert!(
-            text.contains("UNSIGNED"),
-            "`{name}` 必须说明 v3.1.5 仍为 UNSIGNED"
-        );
-        assert!(
-            text.contains("ALLOW_UNSIGNED_BETA"),
-            "`{name}` 必须说明 ALLOW_UNSIGNED_BETA 例外不是绕过开关"
-        );
-        assert!(
-            text.contains("不发布")
-                || text.contains("not publish")
-                || text.contains("never publish"),
-            "`{name}` 必须写明 ALLOW_UNSIGNED_BETA 工件不发布"
-        );
-        for false_claim in ["now fail-closed", "现为 fail-closed", "已实现 fail-closed"] {
+        for banned in [
+            "ALLOW_UNSIGNED_BETA",
+            "UNSIGNED-BETA",
+            "release-signing",
+            "fail-closed",
+        ] {
             assert!(
-                !text.contains(false_claim),
-                "`{name}` 不得把 fail-closed 写成单独已生效：「{false_claim}」"
+                !text.contains(banned),
+                "`{name}` 不得再出现过期措辞 `{banned}`"
             );
         }
     }
+
+    // 未签名时发布说明必须自带可核对提示，而不是暗示已签名。
+    assert!(
+        workflow.contains("This release is **UNSIGNED**"),
+        "release.yml 必须在未签名时把 UNSIGNED 明确写进发布说明"
+    );
 }
 /// 第 13 条断言：文档中的 40 位哈希必须是冻结清单里的已知对象。
 ///

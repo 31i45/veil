@@ -1,11 +1,10 @@
 # Builds veil-setup-<version>.exe from a verified release bundle.
 #
-# Authenticode is mandatory by default: pass -CertificatePath/-CertificatePassword
-# or -CertificateThumbprint. The sign tool is configured on the ISCC command line
-# so Inno Setup signs the setup, the uninstaller and temporary setup copies during
-# compilation (SignTool + SignedUninstaller). Without a certificate the build
-# fails unless -AllowUnsignedBeta (or ALLOW_UNSIGNED_BETA=1) is set; the setup is
-# then named ...-UNSIGNED-BETA.exe and recorded as not publishable.
+# Authenticode is optional: pass -CertificatePath/-CertificatePassword or
+# -CertificateThumbprint to sign the setup, the uninstaller and temporary setup
+# copies during compilation (SignTool + SignedUninstaller). Without a certificate
+# the setup keeps the same canonical name and the release record marks it as
+# unsigned; the installer never claims a signature it does not have.
 #
 # A self-signed certificate is trusted only by machines that explicitly trust it
 # and is not a production trust anchor.
@@ -18,8 +17,7 @@ param(
   [string]$CertificatePath,
   [string]$CertificatePassword,
   [string]$CertificateThumbprint,
-  [string]$TimestampUrl = 'http://timestamp.digicert.com',
-  [switch]$AllowUnsignedBeta
+  [string]$TimestampUrl = 'http://timestamp.digicert.com'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,9 +36,7 @@ if ($HasCertificatePath -and -not $PSBoundParameters.ContainsKey('CertificatePas
   $CertificatePassword = $env:VEIL_SIGNING_CERTIFICATE_PASSWORD
 }
 $SigningRequested = $HasCertificatePath -or $HasCertificateThumbprint
-$AllowUnsigned = Test-VeilUnsignedBetaAllowed -AllowUnsignedBeta:$AllowUnsignedBeta
-$ArtifactSuffix = if ($SigningRequested) { '' } else { '-UNSIGNED-BETA' }
-$VersionDescription = if ($SigningRequested) { 'Veil Setup' } else { 'Veil Setup (UNSIGNED BETA)' }
+$VersionDescription = if ($SigningRequested) { 'Veil Setup' } else { 'Veil Setup (UNSIGNED)' }
 
 if (-not $Version) {
   $VersionMatch = Select-String -Path (Join-Path $RepoRoot 'Cargo.toml') -Pattern '^version = "([^"]+)"' | Select-Object -First 1
@@ -51,7 +47,7 @@ if (-not $BundleRoot) { $BundleRoot = Join-Path $RepoRoot 'release-bundle' }
 if (-not $OutputDirectory) { $OutputDirectory = $BundleRoot }
 $BundleRoot = [System.IO.Path]::GetFullPath($BundleRoot)
 $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
-$SetupPath = Join-Path $OutputDirectory "veil-setup-$Version$ArtifactSuffix.exe"
+$SetupPath = Join-Path $OutputDirectory "veil-setup-$Version.exe"
 $SetupChecksumPath = "$SetupPath.sha256"
 
 function Write-Step($n, $desc) { Write-Host ''; Write-Host "== Step $n ($desc) ==" -ForegroundColor Cyan }
@@ -87,11 +83,11 @@ trap {
 if ($HasCertificatePath -and $HasCertificateThumbprint) {
   Write-Fail 'Supply either CertificateThumbprint or CertificatePath, not both'
 }
+if (-not $SigningRequested) {
+  Write-Host 'UNSIGNED: no signing certificate supplied; the setup keeps its canonical name and is recorded as unsigned.'
+}
 if ($PSBoundParameters.ContainsKey('CertificatePassword') -and -not $HasCertificatePath) {
   Write-Fail 'CertificatePassword requires CertificatePath'
-}
-if (-not $SigningRequested -and -not $AllowUnsigned) {
-  Write-Fail 'SIGNING REQUIRED: no signing certificate supplied. Pass -CertificatePath/-CertificateThumbprint, or set ALLOW_UNSIGNED_BETA=1 for an explicitly unsigned beta setup.'
 }
 if ([string]::IsNullOrWhiteSpace($TimestampUrl) -and $SigningRequested) {
   Write-Fail 'TimestampUrl must not be empty when signing'
@@ -115,7 +111,7 @@ Write-Host "Output: $OutputDirectory"
 if ($SigningRequested) {
   Write-Host "Signing: Authenticode + RFC3161 (setup + uninstaller)"
 } else {
-  Write-Warn 'UNSIGNED BETA: ALLOW_UNSIGNED_BETA is active; output will carry the UNSIGNED-BETA suffix'
+  Write-Warn 'UNSIGNED: no certificate configured; the setup is recorded as unsigned'
 }
 
 Write-Step 1 'validate verified release bundle'
@@ -164,11 +160,11 @@ if ($SigningRequested) {
     Write-Fail "release record is not ready: status=$($ReleaseRecord.status), release_ready=$($ReleaseRecord.release_ready)"
   }
 } else {
-  if ($RecordArtifactClass -ne 'unsigned-beta' -or $RecordSigningStatus -ne 'unsigned-beta') {
-    Write-Fail "unsigned beta build requires an unsigned-beta release record: artifact_class='$RecordArtifactClass', signing.status='$RecordSigningStatus'"
+  if ($RecordArtifactClass -ne 'unsigned' -or $RecordSigningStatus -ne 'unsigned') {
+    Write-Fail "unsigned build requires an unsigned release record: artifact_class='$RecordArtifactClass', signing.status='$RecordSigningStatus'"
   }
-  if ($ReleaseRecord.status -ne 'passed') {
-    Write-Fail "release record did not pass build gates: status=$($ReleaseRecord.status)"
+  if ($ReleaseRecord.status -ne 'passed' -or $ReleaseRecord.release_ready -ne $true) {
+    Write-Fail "release record is not ready: status=$($ReleaseRecord.status), release_ready=$($ReleaseRecord.release_ready)"
   }
 }
 
@@ -220,9 +216,9 @@ if ($SigningRequested) {
 } else {
   $PayloadSignature = Get-AuthenticodeSignature -LiteralPath $ExePath
   if ($PayloadSignature.Status -ne 'NotSigned') {
-    Write-Fail "unsigned beta payload is unexpectedly signed (status=$($PayloadSignature.Status)); refusing to mislabel a signed artifact as UNSIGNED-BETA"
+    Write-Fail "unsigned payload is unexpectedly signed (status=$($PayloadSignature.Status)); refusing to mislabel a signed artifact as unsigned"
   }
-  Write-Warn 'payload veil.exe is unsigned (UNSIGNED BETA)'
+  Write-Warn 'payload veil.exe is unsigned'
 }
 
 if (-not (Test-Path -LiteralPath $ScriptPath -PathType Leaf)) {
@@ -249,9 +245,6 @@ $IsccArguments += @(
   "/DRepoRoot=$RepoRoot",
   "/DOutputDirectory=$OutputDirectory"
 )
-if (-not [string]::IsNullOrEmpty($ArtifactSuffix)) {
-  $IsccArguments += "/DArtifactSuffix=$ArtifactSuffix"
-}
 $IsccArguments += $ScriptPath
 $IsccOutput = @(& $ISCCPath @IsccArguments 2>&1)
 $IsccExit = $LASTEXITCODE
@@ -288,36 +281,36 @@ if ($SigningRequested) {
 } else {
   $SetupSignature = Get-AuthenticodeSignature -LiteralPath $SetupPath
   if ($SetupSignature.Status -ne 'NotSigned') {
-    Write-Fail "unsigned beta setup is unexpectedly signed (status=$($SetupSignature.Status))"
+    Write-Fail "unsigned setup is unexpectedly signed (status=$($SetupSignature.Status))"
   }
   $SetupPe = Get-VeilPeInfo -Path $SetupPath
-  Write-Warn "setup is unsigned (status=$($SetupSignature.Status)); artifact is UNSIGNED BETA and must not be published as a release"
+  Write-Warn "setup is unsigned (status=$($SetupSignature.Status)); Release notes must state UNSIGNED"
   $UninstallerEvidence = 'not_signed'
 }
 
 Write-Step 4 'generate setup SHA-256 and write installer evidence'
 $Setup = Get-Item -LiteralPath $SetupPath -ErrorAction Stop
 $SetupHash = (Get-FileHash -LiteralPath $SetupPath -Algorithm SHA256).Hash.ToLowerInvariant()
-$ChecksumLine = "$SetupHash  veil-setup-$Version$ArtifactSuffix.exe"
+$ChecksumLine = "$SetupHash  veil-setup-$Version.exe"
 Set-Content -LiteralPath $SetupChecksumPath -Value $ChecksumLine -Encoding ascii
 $Expected = ((Get-Content -LiteralPath $SetupChecksumPath -Raw).Trim() -split '\s+')[0]
 $Actual = (Get-FileHash -LiteralPath $SetupPath -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($Expected -cne $SetupHash -or $Actual -cne $Expected) {
   Write-Fail 'setup SHA-256 sidecar validation failed'
 }
-Write-OK "veil-setup-$Version$ArtifactSuffix.exe.sha256 = $ChecksumLine"
+Write-OK "veil-setup-$Version.exe.sha256 = $ChecksumLine"
 
-$InstallerArtifactClass = if ($SigningRequested) { 'signed' } else { 'unsigned-beta' }
+$InstallerArtifactClass = if ($SigningRequested) { 'signed' } else { 'unsigned' }
 $InstallerRecord = [ordered]@{
   file = Split-Path -Leaf $SetupPath
   bytes = [int64]$Setup.Length
   sha256 = $SetupHash
   product_version = $SetupProductVersion
   artifact_class = $InstallerArtifactClass
-  unsigned_beta = (-not $SigningRequested)
+  unsigned = (-not $SigningRequested)
   uninstaller_signature = $UninstallerEvidence
   signing = [ordered]@{
-    status = if ($SigningRequested) { 'signed' } else { 'unsigned-beta' }
+    status = if ($SigningRequested) { 'signed' } else { 'unsigned' }
     signature_status = [string]$SetupSignature.Status
     signature_validation = if ($SigningRequested) { 'passed' } else { 'not_signed' }
     timestamp_verified = [bool]$SigningRequested
@@ -338,6 +331,6 @@ Write-Host ''
 if ($SigningRequested) {
   Write-OK "Installer ready (Authenticode signed + timestamped): $SetupPath"
 } else {
-  Write-Warn "Installer ready (UNSIGNED BETA, not publishable): $SetupPath"
+  Write-OK "Installer ready (unsigned, canonical name): $SetupPath"
 }
 exit 0

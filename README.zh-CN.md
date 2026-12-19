@@ -14,13 +14,13 @@
 
 [English](README.md)
 
-当前内部候选：**v3.1.5-rc.1**（unsigned-beta，未发布；见 `docs/facts/status.md`）。
+当前发布：**v3.1.6**（Windows，**UNSIGNED**；规范事实见 `docs/facts/status.md`）。
 
 ## Veil 的起源
 
 Veil 的灵感来自 Typedown — Typedown 是我最喜欢的 Windows Markdown 编辑器，没有之一，但是它启动需要几十秒到数分钟，每次都让人崩溃。Typedown 是 WinUI 框架实现的应用，冷启动快过你完成一杯咖啡的时间本该是理所当然的事，但现实并非如此。
 
-所以，我决定自己复刻。纯 Rust 实现，无 webview、无 Chromium/WebView2 进程、无需单独安装应用运行时。单文件 exe。历史性能数字保留在[历史测量](#历史测量目标值与结果)，并绑定各自构建、日期与测量口径；它们不是当前 v3.1.5 的复测结果。**单机单用户 · 无后台同步、遥测或更新检查 · 永不协作**。
+所以，我决定自己复刻。纯 Rust 实现，无 webview、无 Chromium/WebView2 进程、无需单独安装应用运行时。单文件 exe。历史性能数字保留在[历史测量](#历史测量目标值与结果)，并绑定各自构建、日期与测量口径；它们不是当前 v3.1.6 的复测结果。**单机单用户 · 无后台同步、遥测或更新检查 · 永不协作**。
 
 ## 下载与使用
 
@@ -37,7 +37,7 @@ if ($actual -ne $expected) { throw "SHA-256 不匹配：预期 $expected，实�
 "SHA-256 核验通过：$actual"
 ```
 
-不得拿其他 Release 的侧车文件核验当前产物。当前 `v3.1.5` 发布为 **UNSIGNED（未签名）**。fail-closed 发布门禁由 `release-signing` 变更**同批**提供：两个 patch 都合入后，未配置签名证书会在构建前 `exit 1`，发布前校验 Authenticode。单独应用本 docs patch 时，`release.yml` 仍是旧行为（打印 `UNSIGNED`、`exit 0`、发布前不验签），因此 **fail-closed 尚未生效，不能当作既成事实**。`ALLOW_UNSIGNED_BETA` 不是绕过开关：它只构建测试用 UNSIGNED-BETA 工件，不发布，最终仍以 `exit 1` 结束。v3.1.1 至 v3.1.5 的各次发布均为未签名。自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`；NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用过，其信任仅限该开发机的当前用户根证书存储，**不构成跨机或生产信任锚**。未签名构建可能触发 SmartScreen。SHA-256 一致只能证明文件字节完整，不能代表发布者信誉。若 Windows 出现警告，请核对官方来源、摘要和发布者信息；有任何不一致就停止运行。不要关闭 SmartScreen 或其他 Windows 安全功能。生产签名计划见[可信发布者与外部验证状态](#可信发布者与外部验证状态)。
+不得拿其他 Release 的侧车文件核验当前产物。`v3.1.6` 发布为 **UNSIGNED（未签名）**：发布流水线未配置 Authenticode 证书，`release-record.json` 记录 `artifact_class=unsigned`，发布说明同样明示。未签名是显式状态而非静默降级——同一条流水线在发布前仍执行全部门禁（格式、全量串行测试、`clippy -D warnings`、许可清单新鲜度、`cargo deny`、PE 契约、14 MiB 与离线引擎边界、tier-0 启动冒烟、安装包 `ProductVersion` 与三方 SHA-256 一致）。配置 `VEIL_SIGNING_CERTIFICATE_BASE64` / `VEIL_SIGNING_CERTIFICATE_PASSWORD` 后，同一流水线改为 Authenticode + RFC3161 并在发布前验签。自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`；NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用过，其信任仅限该开发机的当前用户根证书存储，**不构成跨机或生产信任锚**。未签名构建可能触发 SmartScreen。SHA-256 一致只能证明文件字节完整，不能代表发布者信誉。若 Windows 出现警告，请核对官方来源、摘要和发布者信息；有任何不一致就停止运行。不要关闭 SmartScreen 或其他 Windows 安全功能。生产签名计划见[可信发布者与外部验证状态](#可信发布者与外部验证状态)。
 
 ### 便携 exe
 
@@ -169,7 +169,7 @@ Veil **不提供屏幕阅读器 / UIA 支持**。AccessKit/UIA 层已于提交 `
 
 前置：Rust stable（edition 2021）。验收环境：Windows 11 23H2+；Windows 10 已有使用者实测可用，预期可正常运行，但不在正式验收矩阵内；Mica 亚克力在不可用时自动降级为纯色。
 
-**平台边界：Veil 是 Windows-only 桌面应用。** 不宣称 `veil.exe` 的界面、Windows 集成与发布产物可在 Linux 或 macOS 构建、运行。`veil-core` 按设计保持平台无关，但不是受支持的 Linux 产物。push/tag 与 release CI 均不运行 Linux job；仅保留一个手动触发的 [`Core Portability`](.github/workflows/core-portability.yml) workflow，供维护者在大版本变更时检查 `veil-core`，其结果不代表提供或支持 Linux 应用。
+**平台边界：Veil 是 Windows-only 桌面应用。** 不宣称 `veil.exe` 的界面、Windows 集成与发布产物可在 Linux 或 macOS 构建、运行。`veil-core` 按设计保持平台无关，但不是受支持的 Linux 产物。push/tag 与 release CI 均不运行 Linux job；Linux 线当前冻结，`packaging/linux/` 仅作为未来 P2 的脚手架保留，不参与任何发布。
 
 界面语言默认跟随 Windows 显示语言：中文系统使用 zh-CN，英文系统使用 en-US，其他语言统一回落 en-US。也可以在「设置 → 界面语言」中手动选择中文或 English；选择会保存并在重启后生效，选回「自动」即恢复跟随系统。所有界面文案均有中英两份，英文系统上不存在回退到中文的缺口。`VEIL_UI_LANG=zh-CN|en-US` 仅用于 QA，它会覆盖「自动」但不覆盖设置里的手动选择。正文、导出内容与图内文字不随界面翻译。
 
@@ -183,7 +183,7 @@ cargo build --release --bin veil
 cargo test -p veil-mermaid-offline
 ```
 
-历史发布门禁（v3.0.0 时期记录，**不是当前 v3.1.5 验收**）：串行 `cargo test --workspace --release -- --test-threads=1` 在 commit `0d229eb` 通过（`docs/qa/release-facts-2026-11-27.md`；本地证据包不随仓库分发）；记录的 `veil-ui` lib 分项为 **1281 passed / 11 ignored**。此前 commit `97d3a60` 记录为 1919 passed / 0 failed / 15 ignored（远程 SVG mock 使用 20 ms 墙钟截止，并行执行可能假超时）；同一历史记录还列出默认特性下 `cargo test -p veil --lib` 为 221 passed / 1 ignored，`cargo clippy --workspace --all-targets -- -D warnings` 零警告。当前 v3.1.5 门禁（2026-12-14 本机串行运行）：**2391 行合计 passed / 0 failed / 23 ignored**（全 workspace，含 doc-tests 共 26 个测试结果组）；`cargo clippy --workspace --all-targets -- -D warnings` 零警告。产物大小与 SHA-256 以对应 Release 与侧车文件为准。
+历史发布门禁（v3.0.0 时期记录，**不是当前 v3.1.6 验收**）：串行 `cargo test --workspace --release -- --test-threads=1` 在 commit `0d229eb` 通过（`docs/qa/release-facts-2026-11-27.md`；本地证据包不随仓库分发）；记录的 `veil-ui` lib 分项为 **1281 passed / 11 ignored**。此前 commit `97d3a60` 记录为 1919 passed / 0 failed / 15 ignored（远程 SVG mock 使用 20 ms 墙钟截止，并行执行可能假超时）；同一历史记录还列出默认特性下 `cargo test -p veil --lib` 为 221 passed / 1 ignored，`cargo clippy --workspace --all-targets -- -D warnings` 零警告。v3.1.5 门禁（2026-12-14 本机串行运行）记录为 **2391 行合计 passed / 0 failed / 23 ignored**（全 workspace，含 doc-tests 共 26 个测试结果组）；当前 v3.1.6 的计数见 [docs/facts/status.md](docs/facts/status.md)。产物大小与 SHA-256 以对应 Release 与侧车文件为准。
 
 `#[ignore]` 探针不再是没人解释的黑洞。现存 23 条 ignored 测试（15 条 release 优化级别性能探针、5 条病态/超大单块探针、1 条长跑 fuzz、1 条诊断、1 条 CJK PDF 证据生成器）逐条登记在 `docs/qa/ignored-tests-2026-11-27.md`，写明为何 ignore、如何判定；`mindmap_viewbox_debug` 已晋级为常规断言。一条命令即可对 release 构建跑完全部探针：
 
@@ -211,7 +211,7 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 
 ## 历史测量（目标值与结果）
 
-**以下是历史记录，不是 v3.1.5 的发布 PASS。** 本轮文档纠偏未对当前 v3.1.5 复测启动、击键、Working Set/RSS 或 Private Bytes；这些测量为 **NOT RUN**。产物体积已由 v3.1.5 release 构建实测并记录在下表。每项历史结果只属于其标明的日期、构建与提交。当前产物大小和 SHA-256 必须取自对应 Release 及随包 `veil.exe.sha256`，不得使用此处历史数字核验。复现命令：`cargo test --workspace`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run --release -p veil --example bench_typing`、`cargo test -p veil-ui --release --lib -- --ignored --nocapture --test-threads=1 perf_20k_blocks`、`cargo build --release -p veil` + `(Get-Item target\release\veil.exe).Length`，依赖计数用 `cargo tree -p veil --edges normal --prefix none`。方法与明细见 `docs/review/keystroke-attribution.md`。
+**以下是历史记录，不是 v3.1.6 的发布 PASS。** 本轮文档纠偏未对 v3.1.6 复测启动、击键、Working Set/RSS 或 Private Bytes；这些测量为 **NOT RUN**。产物体积已由 v3.1.5 release 构建实测并记录在下表。每项历史结果只属于其标明的日期、构建与提交。当前产物大小和 SHA-256 必须取自对应 Release 及随包 `veil.exe.sha256`，不得使用此处历史数字核验。复现命令：`cargo test --workspace`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run --release -p veil --example bench_typing`、`cargo test -p veil-ui --release --lib -- --ignored --nocapture --test-threads=1 perf_20k_blocks`、`cargo build --release -p veil` + `(Get-Item target\release\veil.exe).Length`，依赖计数用 `cargo tree -p veil --edges normal --prefix none`。方法与明细见 `docs/review/keystroke-attribution.md`。
 
 一致性维度不可混用：**A** 比较顶层 Markdown 生成块序列；**B_EXPORT_EXACT** 精确比较导出 HTML；**B_CANON** 比较规范化后的 HTML；**C** 与参照比较行内节点计数；**D** 比较行内前序森林签名。A/C/D 通过不代表 HTML 精确兼容。CommonMark 的 652 个官方用例与 GFM 的独立 23 例属于不同语料，不得合并为一个兼容率。
 
@@ -224,8 +224,8 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 | 冷启动（窗口句柄口径；P2 对比口径） | — | 30 ms（2026-10-30，`tools/bench/measure.ps1`；只是窗口句柄代理，不代表首帧或可交互延迟） |
 | 10 万字文档击键→提交上屏延迟 p95 | ≤ 16 ms | p50 2.231–2.268 ms · p95 2.556–2.615 ms · max ≤3.468 ms（`perf_20k_blocks` 21,000 块 / 300 样本，2 次，历史构建 2026-11-21 commit `0d229eb`；最差 p95 2.615 ms ≤ 16 ms。早期 10k 记录：0.973 / 1.566 ms） |
 | 10 万字文档内存（**Working Set / RSS**） | ≤ 150 MB | 40.76 MB（20 页深滚动后的单点观察；2026-11-05，pre-v3 构建；公开摘要未保留精确 commit；**不是 Private Bytes**） |
-| 当前 v3.1.5 的 Private Bytes | — | 本轮文档纠偏 **NOT RUN**；不得用上方的 Working Set/RSS 数值替代 |
-| 单文件 `veil.exe` 体积 | ≤ 14 MiB = 14,680,064 B | 当前 v3.1.5 Release 资产：**14,280,192 B（13.62 MiB）**，`ProductVersion=3.1.5`；SHA-256 `d4e3a370…d611826a`（完整值见[发布事实](docs/qa/release-facts-2026-11-27.md)）。不同历史构建不可混用（单一产物：离线 Mermaid 引擎 + 完整 `mermaid.js` + resvg，引擎惰性初始化） |
+| v3.1.5（历史）的 Private Bytes | — | 本轮文档纠偏 **NOT RUN**；不得用上方的 Working Set/RSS 数值替代 |
+| 单文件 `veil.exe` 体积 | ≤ 14 MiB = 14,680,064 B | v3.1.5 Release 资产（历史）：**14,280,192 B（13.62 MiB）**，`ProductVersion=3.1.5`；SHA-256 `d4e3a370…d611826a`（完整值见[发布事实](docs/qa/release-facts-2026-11-27.md)）。当前 v3.1.6 的体积与 SHA-256 必须取自它自己的 Release。不同历史构建不可混用（单一产物：离线 Mermaid 引擎 + 完整 `mermaid.js` + resvg，引擎惰性初始化） |
 | `veil-core` 单元+属性测试数 | ≥ 80 | 347（历史摘要，非 v3.1.5 复测） |
 | e2e 断言数 | ≥ 20 | 41（历史摘要：打开→保存→重开、表格+图片粘贴落盘、查找替换→崩溃恢复→自清） |
 | Markdown 往返一致率（无编辑时输出 == 输入字节；按字节比较） | 100% | 100%（历史摘要，非 v3.1.5 复测） |
@@ -245,7 +245,7 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 | 产物 / 安装占用（**定义不同**） | 5.46 MiB，单个 `veil.exe` | 488.95 MB，安装目录总量 | **不计算倍率**：单 exe 与安装目录不是同一产物口径 |
 | 冷启动（进程创建→主窗口句柄；5 轮中位数） | 30 ms | 30 ms | 仅此代理指标打平；**不代表首帧或可交互时间相同** |
 
-以上是历史 P2 测量，不是当前 v3.1.5 的对比。尤其不得把上方 40.76 MB 的 Working Set/RSS 观察值与本表 Private Bytes 混比。当前产物请以对应 Release 与 `veil.exe.sha256` 为准。
+以上是历史 P2 测量，不是当前 v3.1.6 的对比。尤其不得把上方 40.76 MB 的 Working Set/RSS 观察值与本表 Private Bytes 混比。当前产物请以对应 Release 与 `veil.exe.sha256` 为准。
 
 依赖黑名单：`tokio`、`wasmtime`、一切 webview crate（`webview2-com`/`wry` 等），引入即视为违规。
 
@@ -289,11 +289,11 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 
 ## 文档状态与措辞对照
 
-本轮措辞纠偏的状态基线：**源码版本 3.1.5，2026-12-14**。本表用于防止把历史证据误读为当前验收。版本、依赖数、advisory 豁免与证据状态的单一事实源为 [docs/facts/status.md](docs/facts/status.md) 与 [docs/facts/dependencies.md](docs/facts/dependencies.md)；本 README 的数字必须与之一致，机械可核对部分由 `docs_policy` 门禁。
+本轮措辞纠偏的状态基线：**源码版本 3.1.6，2026-12-20**。本表用于防止把历史证据误读为当前验收。版本、依赖数、advisory 豁免与证据状态的单一事实源为 [docs/facts/status.md](docs/facts/status.md) 与 [docs/facts/dependencies.md](docs/facts/dependencies.md)；本 README 的数字必须与之一致，机械可核对部分由 `docs_policy` 门禁。
 
 | 材料 | 状态与允许的解读 |
 |---|---|
-| `README.md` / `README.zh-CN.md` | 当前功能与默认值文档。上述测量与发布数字均为历史；本轮未复测当前 v3.1.5 性能，也未重新执行发布验收。 |
+| `README.md` / `README.zh-CN.md` | 当前功能与默认值文档。上述测量数字均为历史；v3.1.6 的测试计数见 [docs/facts/status.md](docs/facts/status.md)，本轮未复测性能。 |
 | `docs/commercial/LANDING.md` / `LANDING.zh-CN.md` | 当前公开摘要，不使用未复测的体积或性能数字；能力限制链接回双 README。 |
 | `docs/commercial/RELEASE-ARTICLE-3.0.zh-CN.md` | v3.0.1 历史快照（2026-11-23），不是当前发布证据。 |
 | `PRIVACY.md` / `SUPPORT.md` | 当前数据与支持边界：本地报告不自动上传、远程图片开关持久保存、检查更新仅打开 Release 页。 |
@@ -301,7 +301,7 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 | `docs/review/evaluation/EVALUATION-FINAL-v3.0.md` | 仅是 v3.0.1 历史工程门禁评价；不证明审美、声望、采用度、营收或市场地位。 |
 | `docs/review/evaluation/EVALUATION-v3.1.0.md` | 面向 v3.1.1 的评价：逐维度评级、未闭合项与本版不得宣称的内容。 |
 | `docs/review/external-matters.md` | 发布阻塞项、生产签名状态、证书续期计划与 P1/P2/P3 待办分层。 |
-| 本地 `evidence/` 的 v3.0.0 构建记录 | 仅历史；本地证据包已于 2026-11-28 清理，不随仓库分发。不可用于 v3.1.5 的体积、SHA-256 或发布 PASS。 |
+| 本地 `evidence/` 的 v3.0.0 构建记录 | 仅历史；本地证据包已于 2026-11-28 清理，不随仓库分发。不可用于 v3.1.6 的体积、SHA-256 或发布 PASS。 |
 | `.trae/`（本地 AI 工作区） | 已 gitignore，永不随仓库发布。历史文档中引用的路径是「证据曾经所在的本地记录」，不是随仓库分发的文件。 |
 | `docs/review/P2-benchmark.md` | 2026-10-30 的 Veil 0.1.0 / MarkText 0.23.0 历史对比；引用时保留其机器、语料、轮数、指标与产物定义。 |
 
@@ -345,11 +345,11 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 | `icons/` | 应用图标（`veil.ico`）与文档类型图标（`veil-doc.ico`） |
 | `docs/` | ADR（`adr/`）、公开路线图（`roadmap/`：v1.1/v1.2/v2.0）、策略文档；`review/` 评审基线（G0/G1/G2/P0/P1/P2 + `evaluation/` 子目录含 5 份从根目录归位的评估报告，final-polish 完成）— 作为历史记录保留，部分描述已被取代的方案 |
 | `.trae/` | 本地开发工作区（gitignored）——历史 agent spec，不随仓库发布 |
-| `.github/workflows/` | `ci.yml`（PR + main 分支门禁）、`release.yml`（`v*` tag 发布 + 手动 dry-run 触发）与 `core-portability.yml`（大版本时手动检查 `veil-core`，不参与任何门禁） |
+| `.github/workflows/` | `ci.yml`（push/PR 门禁 + 探针 tier=pr）与 `release.yml`（`v*` tag 发布 + 手动 dry-run，单 Windows job） |
 
 ## 隐私、安全与支持
 
-Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后台更新检查**。**帮助 → 检查更新**只用系统浏览器打开官方 Release 页，不在进程内发起更新请求。远程图片默认关闭，开关状态持久保存：开启后，之后打开含远程图片的文档可按需发起请求，不再逐次提示。外部链接与 mermaid.live 需要用户显式操作。崩溃与诊断报告在本地生成、不自动上传；只有你主动提交时才离开本机。可信生产签名与真实 SmartScreen 仍为 **NOT RUN**；v3.1.5 发布为 **UNSIGNED**。现行发布流水线**不是 fail-closed**：未配置证书时记录 `UNSIGNED` 后继续，发布步骤不校验 Authenticode。无证书即失败、发布前验签的门禁登记为 **ST9**，**尚未实现**，本 docs-only patch 未修改 workflow。v3.1.1 tag 的 GitHub Actions run `46159504267` 已 PASS；v3.1.3 tag 的 run `46242745123` 与 v3.1.4 tag 的 run `47964556386` 同样 PASS 并发布预期四件资产，均为 **UNSIGNED**；v3.1.5 tag 的 run `49245120083` 同样 PASS。历史本机范围受限抓包记录见 [PRIVACY.md](PRIVACY.md)，不代表全场景零出站已验证。
+Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后台更新检查**。**帮助 → 检查更新**只用系统浏览器打开官方 Release 页，不在进程内发起更新请求。远程图片默认关闭，开关状态持久保存：开启后，之后打开含远程图片的文档可按需发起请求，不再逐次提示。外部链接与 mermaid.live 需要用户显式操作。崩溃与诊断报告在本地生成、不自动上传；只有你主动提交时才离开本机。可信生产签名与真实 SmartScreen 仍为 **NOT RUN**；**v3.1.6 发布为 UNSIGNED**，发布记录显式写明该状态，不会暗示已签名。每个 Release 发布 `veil.exe`、`veil.exe.sha256`、`veil-setup-<version>.exe` 与其侧车文件；请用同一 Release 的侧车核验下载字节。历史本机范围受限抓包记录见 [PRIVACY.md](PRIVACY.md)，不代表全场景零出站已验证。
 
 - [PRIVACY.md](PRIVACY.md) — 收集与不收集什么、本地文件位置、网络能力与默认值、远程图片、诊断报告、如何删除数据
 - [SECURITY.md](SECURITY.md) — 支持版本（3.x）、私密漏洞报告渠道、报告内容与范围
@@ -358,13 +358,13 @@ Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后�
 
 ## 可信发布者与外部验证状态
 
-当前 `v3.1.5` 发布为 **UNSIGNED（未签名）**，自 v3.1.1 至 v3.1.5 的各次发布同样未签名。现行发布流水线**不是 fail-closed**：未配置生产或开发签名证书时，签名步骤打印 `UNSIGNED` 并 `exit 0`，发布步骤不校验 Authenticode。无证书即失败、发布前验签的门禁登记为 **ST9**，**尚未实现**，本 docs-only patch 未修改 workflow。自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`；NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用，且仅在该开发机上被信任。其他机器会显示未知发布者，SmartScreen 也可能警告或拦截。
+`v3.1.6` 发布为 **UNSIGNED（未签名）**，自 v3.1.1 至 v3.1.5 的各次发布同样未签名。发布流水线未配置 Authenticode 证书，因此在 `release-record.json` 记录 `artifact_class=unsigned`，并保持规范的 `veil.exe` / `veil-setup-<version>.exe` 命名。配置 `VEIL_SIGNING_CERTIFICATE_BASE64` / `VEIL_SIGNING_CERTIFICATE_PASSWORD` 后，同一流水线改为 Authenticode + RFC3161，并在发布前验签。自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`；NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用，且仅在该开发机上被信任。其他机器会显示未知发布者，SmartScreen 也可能警告或拦截。
 
 以下外部验证均保持 **NOT RUN** — 它们需要超出本仓库的操作：
 
 - **可信生产签名**：三条候选路径记录在 [docs/review/external-matters.md](docs/review/external-matters.md)：SignPath Foundation（合格开源项目免费 OV）、Azure Artifact Signing（US$9.99/月）、商业 OV/EV（US$129+/年）。所有路径都需要只能由维护者亲自完成的身份验证和/或付费。尚未申请或购买任何生产证书，也未配置签名 secrets。
 - **真实 SmartScreen + MotW 下载**：需要先有上面的可信生产证书。Microsoft SmartScreen 信誉系统随时间累积；即使有可信签名，首次发布仍可能警告。
-- **远端 GitHub Actions 证据**：v3.1.1 的 `v*` tag 触发 run `46159504267`；v3.1.3 的 run `46242745123` 与 v3.1.4 的 run `47964556386` 同样 PASS 并发布预期四件资产，v3.1.5 的 run `49245120083` 同样 PASS。从 v3.1.4 起发布流程为 Windows-only（`release` job）；`core-linux` job 已移除，因为 Veil 是 Windows-only 产品，`veil-core` 的平台无关性只由手动 `core-portability.yml` 检查。大小与 SHA 以各 Release 的 sidecar 为准。
+- **远端 GitHub Actions 证据**：v3.1.1 的 tag 触发 run `46159504267`；v3.1.3 的 run `46242745123` 与 v3.1.4 的 run `47964556386` 同样 PASS 并发布预期四件资产，v3.1.5 的 run `49245120083` 同样 PASS，均为 **UNSIGNED**。自 v3.1.6 起发布流程为单个 Windows job；Linux 线冻结，交互层与性能层为 `NOT_RUN`，均不作为门禁宣称。大小与 SHA 以各 Release 的 sidecar 为准。
 - **跨机信任吊销演练**：依赖于真实 CRL/AIA 基础设施，这只有在可信公共 CA 或企业 PKI 下才有。自签名证书没有公共同名吊销机制。
 
 ### 建议的下一步（当你准备好时）

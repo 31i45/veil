@@ -6,8 +6,7 @@
   [string]$CertificatePath,
   [string]$CertificatePassword,
   [string]$CertificateThumbprint,
-  [string]$TimestampUrl = 'http://timestamp.digicert.com',
-  [switch]$AllowUnsignedBeta
+  [string]$TimestampUrl = 'http://timestamp.digicert.com'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +17,6 @@ $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $RepoRoot
 . (Join-Path $PSScriptRoot 'signing.ps1')
 $script:ImportedSigningThumbprints = @()
-$AllowUnsigned = Test-VeilUnsignedBetaAllowed -AllowUnsignedBeta:$AllowUnsignedBeta
 # CI passes the PFX password through the environment so it never appears in argv.
 if (-not $PSBoundParameters.ContainsKey('CertificatePassword') -and
     -not [string]::IsNullOrWhiteSpace($CertificatePath) -and
@@ -121,16 +119,14 @@ function Write-ReleaseRecord {
     if (-not $SkipArchive -and $ReleaseRecord.checksum.post_archive_status -ne 'passed') { $GateIncomplete = $true }
     $SigningOk = $ReleaseRecord.signing.status -eq 'signed'
 
-    $ReleaseRecord.release_ready = -not $ReleaseRecord.error -and -not $Failed -and -not $GateIncomplete -and $SigningOk
+    $ReleaseRecord.release_ready = -not $ReleaseRecord.error -and -not $Failed -and -not $GateIncomplete
     if ($ReleaseRecord.error -or $Failed) {
       $ReleaseRecord.status = 'failed'
     } elseif ($GateIncomplete) {
       $ReleaseRecord.status = 'skipped'
-    } elseif (-not $SigningOk) {
-      # An explicit unsigned beta can finish every build gate, but it is never
-      # release_ready and its artifact class stays unsigned-beta.
-      $ReleaseRecord.status = if ($AllowUnsigned) { 'passed' } else { 'skipped' }
     } else {
+      # Unsigned releases are a first-class state: every build gate passed and the
+      # record states the absence of a signature explicitly.
       $ReleaseRecord.status = 'passed'
     }
     $ReleaseRecord.timestamp = [DateTimeOffset]::UtcNow.ToString('o')
@@ -363,9 +359,9 @@ $ReleaseRecord.smoke.status = 'passed'
 Write-OK 'smoke launch passed'
 
 # Step 8: sign the exact bytes that will be hashed and archived.
-# Fail-closed: a missing certificate aborts the release unless ALLOW_UNSIGNED_BETA
-# was explicitly requested, and even then the record stays not-release-ready.
-Write-Step 8 'Authenticode + RFC3161 signing (fail-closed)'
+# Supplying a certificate activates Authenticode + RFC3161; without one the build
+# records an explicit unsigned artifact and continues.
+Write-Step 8 'Authenticode + RFC3161 signing (optional)'
 $HasCertificatePath = -not [string]::IsNullOrWhiteSpace($CertificatePath)
 $HasCertificateThumbprint = -not [string]::IsNullOrWhiteSpace($CertificateThumbprint)
 $SigningRequested = $HasCertificatePath -or $HasCertificateThumbprint
@@ -374,9 +370,6 @@ if ($HasCertificatePath -and $HasCertificateThumbprint) {
 }
 if ($PSBoundParameters.ContainsKey('CertificatePassword') -and -not $HasCertificatePath) {
   Write-Fail 'CertificatePassword requires CertificatePath'
-}
-if (-not $SigningRequested -and -not $AllowUnsigned) {
-  Write-Fail 'SIGNING REQUIRED: no signing certificate supplied. Pass -CertificatePath/-CertificateThumbprint, or set ALLOW_UNSIGNED_BETA=1 for an explicitly unsigned beta build.'
 }
 if ([string]::IsNullOrWhiteSpace($TimestampUrl) -and $SigningRequested) {
   Write-Fail 'TimestampUrl must not be empty when signing'
@@ -437,19 +430,19 @@ if ($SigningRequested) {
     }
   }
 } else {
-  $ReleaseRecord.artifact_class = 'unsigned-beta'
-  $ReleaseRecord.signing.status = 'unsigned-beta'
+  $ReleaseRecord.artifact_class = 'unsigned'
+  $ReleaseRecord.signing.status = 'unsigned'
   $ReleaseRecord.signing.signature_validation = 'not_signed'
   $ReleaseRecord.signing.timestamp_validation = 'not_applicable'
   $ReleaseRecord.signing.timestamp_verified = $false
   $ReleaseRecord.signing.timestamp_url = $null
   $ReleaseRecord.signing.certificate_source = 'none'
   $ReleaseRecord.signing.signature_status = 'NotSigned'
-  $ReleaseRecord.signing.verification_method = 'none (ALLOW_UNSIGNED_BETA)'
+  $ReleaseRecord.signing.verification_method = 'none (no certificate configured)'
   $ReleaseRecord.signing.sha256_after = $ReleaseRecord.signing.sha256_before
-  $ReleaseRecord.signing.reason = 'ALLOW_UNSIGNED_BETA explicitly enabled'
-  $ReleaseRecord.signing.trust_note = 'UNSIGNED BETA: no Authenticode signature; must not be published as a release'
-  Write-Warn 'UNSIGNED BETA: ALLOW_UNSIGNED_BETA is active; this build is not release_ready and must not be published'
+  $ReleaseRecord.signing.reason = 'no signing certificate configured'
+  $ReleaseRecord.signing.trust_note = 'UNSIGNED: no Authenticode signature; release notes and docs must say so'
+  Write-Warn 'UNSIGNED: no signing certificate configured; artifact is recorded as unsigned'
 }
 
 # Step 8b: 最终体积门禁必须度量签名后的发布字节。
@@ -595,9 +588,11 @@ Write-Host "  Overall     : $($ReleaseRecord.status); release_ready=$($ReleaseRe
 Write-Host '=====================================================' -ForegroundColor Magenta
 Write-Host ''
 if ($ReleaseRecord.release_ready) {
-  Write-OK 'Release complete; all required gates passed'
-} elseif ($ReleaseRecord.artifact_class -eq 'unsigned-beta') {
-  Write-Warn "UNSIGNED BETA build finished; release_ready=false and the artifacts must not be published (overall=$($ReleaseRecord.status))"
+  if ($ReleaseRecord.artifact_class -eq 'unsigned') {
+    Write-OK 'Release complete (UNSIGNED); all required gates passed'
+  } else {
+    Write-OK 'Release complete (Authenticode signed); all required gates passed'
+  }
 } else {
   Write-Warn "Release artifacts complete, but required gates were skipped; overall=$($ReleaseRecord.status), release_ready=false"
 }

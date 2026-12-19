@@ -1,5 +1,10 @@
 # P1 门禁补丁交接说明（`p1/qa-gates`，ST6 第二轮 + ST8 整改后）
 
+> **已被取代（2026-12-20，v3.1.6）**：本文描述的 `release_parity` / `qa_gates_selftest` /
+> `qa-interactive` 门禁已随发布链收敛删除，`release.yml` 与 `ci.yml` 已重写。本文保留为
+> 历史交接记录，**不得**作为当前门禁或脚本清单的依据；当前事实见 `docs/facts/status.md`
+> 与 `.github/workflows/`。
+
 > 基线：`main` @ v3.1.5　性质：**只改 CI / 验证脚本 / 测试 / 文档**，`release.yml` 未改（该文件归 release-signing）。
 > 依据：P0 审计 `qa.md` §4–§6；红队 ST6 第一轮 5 项 + 第二轮 G-1 / E-1 + 追加 9 项；ST8 复核 4 项 + N1 升级 + ST9 N11/N12（F1–F3、N1、N11/N12，见 §3）。
 > 本文数字默认出自 §4 的命令输出；显式标注"ST8 复核"或"未实测（NOT_RUN）"的除外。

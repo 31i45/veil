@@ -1,7 +1,10 @@
+# 说明：Linux 线当前不在发布范围（Windows-only 发布链，无 Linux CI）。
+# 本文件作为未来 P2 的脚手架保留，不参与任何发布 job；版本号随 workspace 同步，
+# 以免解冻时出现版本漂移。
 %global debug_package %{nil}
 
 Name:           veil
-Version:        3.1.5
+Version:        3.1.6
 Release:        1%{?dist}
 Summary:        Local-first Markdown editor
 License:        MIT
@@ -55,5 +58,7 @@ install -Dpm0644 %{SOURCE4} %{buildroot}%{_docdir}/veil/LICENSE
 %{_docdir}/veil/LICENSE
 
 %changelog
+* Sat Dec 20 2026 Veil Contributors - 3.1.6-1
+- Version aligned with the Windows 3.1.6 release; Linux line remains frozen.
 * Fri Dec 19 2026 Veil Contributors - 3.1.5-1
 - Linux packaging preview: deb/rpm layout, desktop entry, AppStream metadata.

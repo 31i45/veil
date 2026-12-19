@@ -5,6 +5,41 @@ Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的
 > 历史条目中的依赖版本、advisory 数量、测试数与体积属于当时版本，不代表当前状态。当前事实以
 > [`docs/facts/status.md`](docs/facts/status.md) 与 [`docs/facts/dependencies.md`](docs/facts/dependencies.md) 为准。
 
+## v3.1.6 — 2026-12-20
+
+> 收敛版：不新增产品功能、不改视觉契约与渲染实现。目标是让目录、文档、发布链回到同一套事实。
+
+### Release / CI
+
+- `release.yml` 由 8 job / 1100 行收敛为**单个 Windows job**：版本对齐 → 构建 → 全量串行测试 →
+  fmt → clippy → 许可清单 → `cargo deny` → PE 契约 → 体积与离线引擎门禁 → tier-0 冒烟 →
+  可选签名 → SBOM → SHA-256 → bundle → 安装包校验 → 发布 → 清理陈旧资产。
+- `ci.yml` 由 6 job 收敛为 2 job：`gate`（fmt / 全量测试 / 写盘洁净 / clippy / 许可 / SBOM / deny /
+  CommonMark / GFM / 体积预算 / 分层信号表）与 `probes`（tier=pr）。
+- 删除 `linux.yml`、`qa-interactive.yml`、`core-portability.yml`：Linux 线冻结，仓库不提供
+  自托管交互 runner；交互层与四项性能预算明确记为 `NOT_RUN`，不再以“永久排队/永久红”伪装成门禁。
+- 删除随发布链收敛失效的脚本：`release_parity.py`、`release_signing_contract.py`、
+  `release_manifest.py`、`repro_build.ps1`、`packaging/windows/make-portable.ps1`、
+  `qa_gates_selftest.py`、`qa-gates-selftest.ps1`、`signing_dryrun_test.ps1`。
+
+### Signing
+
+- 取消 `ALLOW_UNSIGNED_BETA` 与 `veil-setup-*-UNSIGNED-BETA.exe` 命名：未签名是**显式常态**。
+  `release-record.json` 记录 `artifact_class=unsigned` / `signing.status=unsigned`，产物保持
+  `veil.exe` 与 `veil-setup-<version>.exe` 规范名，发布说明、README 与事实页一致写明 UNSIGNED。
+- 配置 `VEIL_SIGNING_CERTIFICATE_BASE64` / `VEIL_SIGNING_CERTIFICATE_PASSWORD` 时，同一流水线执行
+  Authenticode + RFC3161 并在发布前验签；`tools/installer.ps1` 按记录校验，并对 unsigned/signed
+  两种记录都要求 `status=passed` 与 `release_ready=true`。
+
+### Docs / Repository
+
+- 版本升到 `3.1.6`；`Cargo.lock`、`packaging/linux/veil.spec` 同步，Linux 打包文件标注为未启用脚手架。
+- 双 README、`SECURITY.md`、`SUPPORT.md`、`WINDOWS-ACCEPTANCE.md`、`docs/facts/status.md`、
+  `docs/review/external-matters.md`、`RELEASE-PLAN.md` 统一到同一套发布事实，删除
+  “workflow 不是 fail-closed / ST9 未实现 / release-signing 同批 / ALLOW_UNSIGNED_BETA” 等过期措辞。
+- `RELEASE-PLAN.md` 重写为当前发布 SOP（触发、门禁、资产、NOT_RUN、回滚）。
+- 清理本地构建产物与旧归档（`target/`、`release-bundle/veil-v3.1.5*`、`.tmp/`、`.screenshots/`、`__pycache__/`）。
+
 ## Unreleased — 文档真相纠偏（p1/docs-truth）
 
 > 仅文档与 docs_policy 测试；不改业务代码，不改视觉契约。

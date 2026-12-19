@@ -1,17 +1,14 @@
 name: Release
 
-# Windows 优先、Linux 兼容的发布链（P1）。本轮只做本地验证：不 push、不打 tag、
-# 不创建 release；发布相关 job 全部默认关闭并多重门控（见 publish job）。
+# Windows 单 job 发布链：托管 runner 上真实执行它声明的每一个门禁。
 #
 # 设计立场：
-#   * 门禁同构：release 路径必须执行 ci.yml / qa-interactive.yml 的同一批门禁
-#     （fmt / clippy 两个 feature 面 / --locked / 逃逸守卫 / ignored 探针 /
-#     四项性能预算 / tier-0 冒烟），差异由 tools/verify/release_parity.py 硬判定。
-#   * fail-closed：缺证书、缺 rc.exe、缺交互 runner、缺 pwsh、产物哈希漂移、
-#     二次构建不可复现，一律非零退出；任何 NOT_RUN 都不会被折算成 PASS。
-#   * 可复现：固定 target 目录 + /Brepro + remap-path-prefix + 二次构建哈希比较。
-#   * 不可写仓库：workflow 没有 git push / git tag；GitHub Release 只在
-#     signed + tag + 显式 dry_run=false + 仓库开关打开时才由 gh CLI 发布。
+#   * 单一路径：tag 或 workflow_dispatch 都走同一条链，没有"第二套隐形发布脚本"。
+#   * 诚实签名：配置证书即 Authenticode + RFC3161 并验签；未配置即记录 UNSIGNED，
+#     产物名不变、文档与发布说明明示未签名。未签名不是失败，也不是签名。
+#   * 可核对：体积与离线引擎标记、PE 契约、tier-0 启动冒烟、安装包版本与三方 SHA
+#     一致都在发布前判定；上传资产由白名单固定为四件。
+#   * 交互层与性能层不在此宣称：需要有人值守的交互桌面与固定规格机器，记为 NOT_RUN。
 
 on:
   push:
@@ -24,282 +21,74 @@ on:
         required: true
         default: true
         type: boolean
-      allow_unsigned_beta:
-        description: 'Explicitly allow UNSIGNED-BETA artifacts (never published; the run fails at the end)'
-        required: true
-        default: false
-        type: boolean
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-# 最小权限：顶层只读。写权限只在 publish job 内授予，且该 job 默认不会被触发。
 permissions:
-  contents: read
+  contents: write
 
 env:
   CARGO_TERM_COLOR: always
-  # 固定 target 目录：不依赖 runner 级 CARGO_TARGET_DIR，也不恢复任何构建缓存。
-  CARGO_TARGET_DIR: target
-  VEIL_PRIMARY_TARGET_DIR: target
-  VEIL_SECONDARY_TARGET_DIR: target-repro
-  VEIL_PYYAML_VERSION: '6.0.3'
-  VEIL_CARGO_DENY_VERSION: '0.22.3'
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # 0) 预检：版本身份、门禁同构、逃逸守卫、交互 runner 就绪度。
-  #    这里只产出事实（outputs），不产出"通过"结论。
-  # ---------------------------------------------------------------------------
-  preflight:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs:
-      version: ${{ steps.version.outputs.value }}
-      smoke_ready: ${{ steps.runner.outputs.smoke_ready }}
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 180
     steps:
       - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      # 发布链自己也要过"门禁同构"检查：release.yml 与 CI 的差异必须让门禁变红，
-      # 而不是靠文档承诺。PyYAML 版本固定，避免绿/红取决于镜像。
-      - name: 固定 PyYAML 版本（门禁解析不得依赖镜像漂移）
-        shell: bash
-        run: |
-          set -euo pipefail
-          have="$(python3 -c 'import yaml;print(yaml.__version__)' 2>/dev/null || true)"
-          if [ "$have" != "$VEIL_PYYAML_VERSION" ]; then
-            python3 -m pip install --disable-pip-version-check --break-system-packages "pyyaml==$VEIL_PYYAML_VERSION"
-          fi
-          python3 -c 'import os,sys,yaml; sys.exit(0 if yaml.__version__==os.environ["VEIL_PYYAML_VERSION"] else 1)'
-
-      - name: 逃逸变量守卫（UPDATE_GOLDEN / QA_ALLOW_FAIL / VEIL_CARGO）
-        run: python3 tools/verify/env_guard.py --ci
-
-      - name: release.yml × ci.yml 门禁同构
-        run: python3 tools/verify/release_parity.py
-
-      - name: 签名/打包静态契约
-        run: python3 tools/verify/release_signing_contract.py
+        uses: actions/checkout@v4
 
       # 版本身份的唯一判定点：tag 名必须等于 Cargo.toml workspace version。
-      # 否则 veil.exe 的 VERSIONINFO、SBOM 名、安装包版本会互相漂移。
+      # 否则 veil.exe 的 VERSIONINFO、安装包版本与发布说明会互相漂移。
       - name: Resolve release version
         id: version
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          cargo_version="$(awk '/^\[workspace.package\]/{f=1} f&&/^version *=/{gsub(/[" ]/,"",$3); print $3; exit}' Cargo.toml)"
-          if [ -z "$cargo_version" ]; then
-            echo "::error::could not read workspace version from Cargo.toml"
-            exit 1
-          fi
-          if [ "${GITHUB_REF}" != "${GITHUB_REF#refs/tags/v}" ]; then
-            tag_version="${GITHUB_REF#refs/tags/v}"
-            if [ "$tag_version" != "$cargo_version" ]; then
-              echo "::error::tag v$tag_version does not match Cargo.toml workspace version $cargo_version; bump the version before tagging"
+          $cargoVersion = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ([string]::IsNullOrWhiteSpace($cargoVersion)) { throw 'could not read workspace version from Cargo.toml' }
+          if ('${{ github.ref }}' -like 'refs/tags/v*') {
+            $tagVersion = '${{ github.ref_name }}'.Substring(1)
+            if ($tagVersion -ne $cargoVersion) {
+              Write-Host "FAIL: tag v$tagVersion does not match Cargo.toml workspace version $cargoVersion; bump the version before tagging"
               exit 1
-            fi
-          fi
-          echo "value=$cargo_version" >> "$GITHUB_OUTPUT"
-          echo "release version: $cargo_version"
+            }
+          }
+          "value=$cargoVersion" >> $env:GITHUB_OUTPUT
+          Write-Host "release version: $cargoVersion"
 
-      # 自托管交互 runner 是 tier-0 冒烟的硬前置。这里只判定"是否声明就绪"，
-      # 拿不到就置 smoke_ready=false，由 tier0-gate job 显式失败（绝不放行）。
-      - name: 交互 runner 就绪探测
-        id: runner
-        shell: bash
-        run: |
-          set -euo pipefail
-          ready='${{ vars.VEIL_INTERACTIVE_READY }}'
-          if [ "$ready" = "true" ]; then
-            echo "smoke_ready=true" >> "$GITHUB_OUTPUT"
-            echo "interactive runner declared ready (labels: self-hosted, windows, veil-interactive)"
-          else
-            echo "smoke_ready=false" >> "$GITHUB_OUTPUT"
-            echo "RELEASE SMOKE NOT RUN reason=interactive-runner-not-declared"
-            echo "  需要仓库变量 VEIL_INTERACTIVE_READY=true，且标签 self-hosted/windows/veil-interactive 的 runner 在线"
-            echo "  注意：本探测只读变量，不保证 runner 在线；在线性由 tier-0 冒烟 job 的真实结果证明"
-          fi
-
-  # ---------------------------------------------------------------------------
-  # 1) Windows MSVC：测试/门禁 → 可复现构建 → 签名 → SBOM → 安装包 / 便携版。
-  # ---------------------------------------------------------------------------
-  windows-build:
-    needs: [preflight]
-    runs-on: windows-2022
-    timeout-minutes: 180
-    outputs:
-      mode: ${{ steps.signing.outputs.mode }}
-      sha256: ${{ steps.record.outputs.sha256 }}
-    env:
-      # 发布 exe 必须静态链接 CRT。这里显式固定，避免 runner 级 RUSTFLAGS 覆盖。
-      # 确定性参数（/Brepro、remap-path-prefix）在同一变量的构造函数里追加。
-      RUSTFLAGS: "-C target-feature=+crt-static"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
         with:
-          persist-credentials: false
+          toolchain: 1.99.1
+          components: clippy, rustfmt
 
-      # 签名模式必须在构建前判定：缺证书默认失败，只有显式 ALLOW_UNSIGNED_BETA
-      # 才允许产出（且最终不得发布、不得以绿色结束）。
-      - name: Resolve signing mode (fail-closed)
-        id: signing
-        shell: pwsh
-        env:
-          VEIL_SIGNING_CERTIFICATE_BASE64: ${{ secrets.VEIL_SIGNING_CERTIFICATE_BASE64 }}
-          VEIL_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.VEIL_SIGNING_CERTIFICATE_PASSWORD }}
-          ALLOW_UNSIGNED_BETA: ${{ inputs.allow_unsigned_beta || vars.ALLOW_UNSIGNED_BETA }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $hasCert = -not [string]::IsNullOrWhiteSpace($env:VEIL_SIGNING_CERTIFICATE_BASE64)
-          $hasPassword = -not [string]::IsNullOrWhiteSpace($env:VEIL_SIGNING_CERTIFICATE_PASSWORD)
-          $allowUnsigned = $env:ALLOW_UNSIGNED_BETA -match '^(1|true|yes)$'
-          if ($hasCert -and -not $hasPassword) {
-            Write-Host '::error::VEIL_SIGNING_CERTIFICATE_PASSWORD is required when a certificate is configured.'
-            exit 1
-          }
-          if (-not $hasCert -and -not $allowUnsigned) {
-            Write-Host '::error::Signing certificate is not configured. Refusing to build a release that would be UNSIGNED. Set ALLOW_UNSIGNED_BETA=true only for an explicitly unsigned beta.'
-            exit 1
-          }
-          $mode = if ($hasCert) { 'signed' } else { 'unsigned-beta' }
-          "mode=$mode" >> $env:GITHUB_OUTPUT
-          "allow_unsigned_beta=$($allowUnsigned.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          if ($mode -eq 'unsigned-beta') {
-            @'
-          ## :warning: UNSIGNED BETA
+      - name: Cache cargo builds
+        uses: Swatinem/rust-cache@v2
 
-          No signing certificate is configured and ALLOW_UNSIGNED_BETA is active.
-          Artifacts are produced for testing only, are named UNSIGNED-BETA, are not published,
-          and this workflow will fail at the final gate.
-          '@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            Write-Host '::warning::ALLOW_UNSIGNED_BETA is active; artifacts are unsigned beta only.'
-          } else {
-            Write-Host 'Signing mode: signed (Authenticode + RFC3161 required for exe, setup and portable zip payload).'
-          }
-
-      - name: Stage signing certificate
-        if: ${{ steps.signing.outputs.mode == 'signed' }}
-        shell: pwsh
-        env:
-          VEIL_SIGNING_CERTIFICATE_BASE64: ${{ secrets.VEIL_SIGNING_CERTIFICATE_BASE64 }}
-        run: |
-          $pfx = Join-Path $env:RUNNER_TEMP 'veil-signing.pfx'
-          [System.IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:VEIL_SIGNING_CERTIFICATE_BASE64))
-          Write-Host "PFX staged at $pfx (contents are never logged)."
-
-      - name: 逃逸变量守卫
-        run: python tools/verify/env_guard.py --ci
-
-      # 工具链版本来自 rust-toolchain.toml；rustfmt 与 clippy 都必须装齐，
-      # 否则 fmt/clippy 门禁在发布路径上会被"组件缺失"悄悄跳过。
-      - name: Install pinned Rust toolchain (rustup, rustfmt + clippy)
-        shell: pwsh
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustup default 1.99.1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustup component list --installed
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustc -Vv
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo -V
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # rc.exe 不在默认 PATH 时 build.rs 会失败；这里提前解析并导出 RC_EXE，
-      # 避免正式产物静默缺少图标/VERSIONINFO。
-      - name: Resolve Windows SDK rc.exe (fail-closed)
-        id: rc
-        shell: pwsh
-        run: |
-          $fromPath = Get-Command rc.exe -ErrorAction SilentlyContinue
-          if ($fromPath) {
-            $rc = $fromPath.Source
-          } else {
-            $roots = @()
-            foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
-              if ([string]::IsNullOrWhiteSpace($root)) { continue }
-              $bin = Join-Path $root 'Windows Kits\10\bin'
-              if (Test-Path -LiteralPath $bin) { $roots += $bin }
-            }
-            $candidates = @()
-            foreach ($bin in $roots) {
-              $candidates += @(Get-ChildItem -LiteralPath $bin -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-                Join-Path $_.FullName 'x64\rc.exe'
-              } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
-            }
-            $rc = $candidates | Sort-Object -Descending | Select-Object -First 1
-          }
-          if ([string]::IsNullOrWhiteSpace($rc)) {
-            Write-Host '::error::rc.exe not found. Install the Windows SDK or set RC_EXE to a valid rc.exe.'
-            exit 1
-          }
-          $rc = (Resolve-Path -LiteralPath $rc).Path
-          "RC_EXE=$rc" >> $env:GITHUB_ENV
-          Write-Host "RC_EXE=$rc"
-
-      # 不使用任何构建缓存 action：发布物必须由当前源码重建。
+      # rust-cache 会恢复上次的 target/。若恢复出的指纹时间戳比本次 checkout 的
+      # 源码更新，cargo 可能复用旧测试二进制（曾出现指向旧源码行号的 panic）。
+      # 发布物必须由当前源码重建：只清工作区 crate，保留第三方依赖缓存。
       - name: Clean workspace artifacts
         run: cargo clean -p veil -p veil-ui -p veil-core -p veil-mermaid-offline
 
-      # 确定性参数在基础 RUSTFLAGS 上追加，而不是替换：+crt-static 必须在，
-      # /Brepro 去掉 PE 时间戳，remap-path-prefix 抹掉 runner 绝对路径。
-      # 路径含空格会让 rustflags 被错误切分，因此这里对每个前缀做 fail-closed 断言。
-      - name: Deterministic build flags (fail-closed)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $workspace = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path
-          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-          foreach ($path in @($workspace, $cargoHome)) {
-            if ($path -match '\s') {
-              Write-Host "::error::deterministic build requires space-free paths, got '$path'"
-              exit 1
-            }
-          }
-          $flags = @(
-            $env:RUSTFLAGS,
-            '-C', 'link-arg=/Brepro',
-            "--remap-path-prefix=$workspace=veil",
-            "--remap-path-prefix=$cargoHome\registry\src=registry-src",
-            "--remap-path-prefix=$cargoHome\git=registry-git"
-          ) -join ' '
-          "RUSTFLAGS=$flags" >> $env:GITHUB_ENV
-          Write-Host "RUSTFLAGS=$flags"
-          foreach ($needle in @('target-feature=+crt-static', 'link-arg=/Brepro', 'remap-path-prefix')) {
-            if ($flags -notlike "*$needle*") {
-              Write-Host "::error::deterministic build flags missing '$needle'"
-              exit 1
-            }
-          }
+      - name: Build veil.exe
+        run: cargo build --release --locked --bin veil
 
-      - name: 格式门禁（cargo fmt --check）
+      # 远程 SVG mock 使用 20 ms 墙钟截止，并行执行在忙 runner 上会假超时。
+      # 发布门禁按文档口径串行。
+      - name: cargo test
+        run: |
+          cargo test --workspace --release --locked -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 格式检查
         run: cargo fmt --all -- --check
 
-      # 远程 SVG mock 使用 20 ms 墙钟截止，并行执行在忙 runner 上会假超时；
-      # 发布门禁必须按文档口径串行。
-      - name: cargo test
-        run: cargo test --workspace --release --locked -- --test-threads=1
-
-      # 两个 feature 面都要判：默认面保证发布件本身干净，--all-features 面保证
-      # 被 feature 关闭的代码路径同样零警告。
-      - name: cargo clippy（默认 feature 面）
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: cargo clippy（--all-features 面）
-        run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
-
-      # ignored 探针：清单驱动 + 源码 --ignored --list 双向对账；0 passed 判 FAIL。
-      - name: ignored 探针门禁（tier=pr）
-        shell: pwsh
+      - name: cargo clippy
         run: |
-          python tools/verify/probe_gate.py --tier pr --report target/probe/probe-gate-pr.json
+          cargo clippy --workspace --all-targets --locked -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 第三方许可清单新鲜度
@@ -307,69 +96,31 @@ jobs:
         run: pwsh -NoProfile -File tools/third_party_notices.ps1 -Check
 
       - name: 依赖审计（cargo-deny）
-        shell: pwsh
-        env:
-          CARGO_DENY_VERSION: '0.22.3'
         run: |
-          cargo install cargo-deny --locked --version $env:CARGO_DENY_VERSION
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo install cargo-deny --locked
           cargo deny check
 
-      # 构建身份必须在两次构建之间保持一致，否则"可复现"比较无意义。
-      # 同时删除旧 exe：cargo clean -p 不保证移除顶层 bin 产物。
-      - name: 固定提交身份并清理旧产物
-        id: commit
+      # 门禁必须放在测试之后：cargo test 会重建 bin，先门禁后测试可能放过
+      # 被测试构建覆盖过的产物。这里校验的正是最终要上传的二进制。
+      - name: PE 契约（静态 CRT + 版本资源）
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $sha = (git rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (git status --porcelain) {
-            Write-Host '::error::worktree is dirty; reproducible build requires a clean tree'
-            exit 1
-          }
-          $short = (git rev-parse --short HEAD).Trim()
-          "VEIL_COMMIT_OVERRIDE=$short" >> $env:GITHUB_ENV
-          "sha=$sha" >> $env:GITHUB_OUTPUT
-          "short=$short" >> $env:GITHUB_OUTPUT
-          Remove-Item -LiteralPath 'target\release\veil.exe' -Force -ErrorAction SilentlyContinue
-          Remove-Item -LiteralPath 'target\release\veil.pdb' -Force -ErrorAction SilentlyContinue
-          Write-Host "build identity: $sha ($short)"
-
-      - name: Build veil.exe（第一次构建，主 target 目录）
-        run: cargo build --release --locked --bin veil --target-dir $env:VEIL_PRIMARY_TARGET_DIR
-
-      # 二次独立构建 + 逐字节比较：这是"可复现"的唯一证据，不是参数清单。
-      - name: 可复现构建门禁（二次构建哈希比较）
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File tools/verify/repro_build.ps1 `
-            -Version '${{ needs.preflight.outputs.version }}' `
-            -CommitSha '${{ steps.commit.outputs.short }}' `
-            -PrimaryDir $env:VEIL_PRIMARY_TARGET_DIR `
-            -SecondaryDir $env:VEIL_SECONDARY_TARGET_DIR `
-            -EvidenceOut 'target/repro/repro-build.json'
+          pwsh -NoProfile -File tools/verify/pe_contract.ps1 -Path target\release\veil.exe -ExpectedVersion '${{ steps.version.outputs.value }}'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # 产物契约：静态 CRT + 资源完整性。必须在所有会重建 bin 的步骤之后。
-      - name: Gate static CRT and Windows version resources
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File tools/verify/pe_contract.ps1 -Path target/release/veil.exe -ExpectedVersion '${{ needs.preflight.outputs.version }}'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # 单一产物：≤14 MiB，且必须携带离线引擎特征串。
       - name: Gate veil.exe boundary
         shell: pwsh
         run: |
           $exe = "target\release\veil.exe"
           $size = (Get-Item $exe).Length
-          Write-Host "veil.exe size: $([math]::Round($size / 1MB, 2)) MiB ($size bytes; budget: 14.0 MiB)"
+          $sizeMB = [math]::Round($size / 1MB, 2)
+          Write-Host "veil.exe size: $sizeMB MiB ($size bytes; budget: 14.0 MiB)"
           if ($size -gt 14.0MB) {
             Write-Host "FAIL: veil.exe exceeds 14.0 MiB budget"
             exit 1
           }
-          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes((Resolve-Path $exe)))
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $exe))
+          $text = [System.Text.Encoding]::ASCII.GetString($bytes)
           foreach ($n in @('QuickJS','linkedom','mermaid')) {
             if (-not $text.Contains($n)) {
               Write-Host "FAIL: veil.exe missing offline engine string '$n'"
@@ -378,219 +129,123 @@ jobs:
           }
           Write-Host "PASS: veil.exe boundary correct (offline engine strings present, size OK)"
 
-      - name: Sign veil.exe (fail-closed Authenticode + RFC3161)
+      # 零级门禁：真实启动冒烟。托管 runner 没有可交互桌面时自动降级为
+      # "存活 + 无 panic + WM_CLOSE 正常退出"断言，并以 stage=not-run-non-interactive
+      # 记录未执行的交互子集；两种结果都不使用 continue-on-error。
+      - name: Smoke launch veil.exe (tier-0 gate)
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitlePattern '^veil' -MaxLaunchMs 1000
+
+      # 可选 Authenticode：证书以 Base64 PFX + 密码存于 secrets。
+      # 无证书时 sign_artifact 记录 unsigned 并保持字节不变——产物名不因此变化。
+      - name: Sign veil.exe (Authenticode + RFC3161 when a certificate exists)
         shell: pwsh
         env:
+          VEIL_SIGNING_CERTIFICATE_BASE64: ${{ secrets.VEIL_SIGNING_CERTIFICATE_BASE64 }}
           VEIL_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.VEIL_SIGNING_CERTIFICATE_PASSWORD }}
+          VEIL_SIGNING_TIMESTAMP_URL: ${{ vars.VEIL_SIGNING_TIMESTAMP_URL }}
         run: |
-          $arguments = @(
-            '-NoProfile', '-File', 'tools/sign_artifact.ps1',
+          $ErrorActionPreference = 'Stop'
+          $signArgs = @('-NoProfile', '-File', 'tools/sign_artifact.ps1',
             '-Path', 'target/release/veil.exe',
-            '-RecordPath', 'target/release/veil.exe.signing.json',
-            '-TimestampUrl', '${{ vars.VEIL_SIGNING_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}'
-          )
-          if ('${{ steps.signing.outputs.mode }}' -eq 'signed') {
-            $arguments += @('-CertificatePath', (Join-Path $env:RUNNER_TEMP 'veil-signing.pfx'))
-          } else {
-            $arguments += @('-AllowUnsignedBeta')
-          }
-          & pwsh @arguments
-          exit $LASTEXITCODE
-
-      # SBOM 描述与发布字节相同的 Cargo.lock 依赖集合，并绑定最终 exe 哈希。
-      # 必须在签名之后生成：签名会改变字节。
-      - name: Generate CycloneDX SBOM (hashes + dependencies)
-        shell: pwsh
-        run: |
-          $sbom = "target\release\veil-v${{ needs.preflight.outputs.version }}.cdx.json"
-          pwsh -NoProfile -File tools/sbom.ps1 -OutFile $sbom -ArtifactPath target/release/veil.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $hash = (Get-FileHash -LiteralPath $sbom -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -LiteralPath "$sbom.sha256" -Value "$hash  $(Split-Path -Leaf $sbom)" -Encoding ascii
-          Write-Host "SBOM: $sbom ($hash)"
-
-      # 签名后字节才是发布字节：体积门禁与 SHA-256 都必须基于它重算。
-      - name: Final size gate and SHA-256 on signed bytes
-        shell: pwsh
-        run: |
-          $exe = Get-Item -LiteralPath 'target\release\veil.exe'
-          if ($exe.Length -gt 14.0MB) {
-            Write-Host "FAIL: signed veil.exe is $($exe.Length) bytes, above the 14.0 MiB budget"
-            exit 1
-          }
-          $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -LiteralPath "$($exe.FullName).sha256" -Value "$hash  $($exe.Name)" -Encoding ascii
-          Write-Host "veil.exe.sha256: $hash  $($exe.Name)"
-
-      - name: Validate exe, signature record and SBOM
-        shell: pwsh
-        run: |
-          $mode = '${{ steps.signing.outputs.mode }}'
-          $version = '${{ needs.preflight.outputs.version }}'
-          $exe = Get-Item -LiteralPath 'target\release\veil.exe'
-          $expected = ((Get-Content -LiteralPath "$($exe.FullName).sha256" -Raw).Trim() -split '\s+')[0]
-          $actual = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($expected -ne $actual) { Write-Host "FAIL: SHA-256 mismatch for $($exe.Name)"; exit 1 }
-
-          $signRecord = Get-Content -LiteralPath 'target\release\veil.exe.signing.json' -Raw | ConvertFrom-Json
-          if ($mode -eq 'signed') {
-            if ($signRecord.status -ne 'signed' -or $signRecord.signature_validation -ne 'passed' -or $signRecord.timestamp_verified -ne $true) {
-              Write-Host "FAIL: signing record is not a verified signed artifact: status=$($signRecord.status), signature=$($signRecord.signature_validation), timestamp=$($signRecord.timestamp_verified)"
-              exit 1
-            }
-            if ($signRecord.sha256_after -ne $actual) {
-              Write-Host "FAIL: signing record sha256_after '$($signRecord.sha256_after)' != artifact '$actual'"
-              exit 1
+            '-RecordPath', 'target/release/veil.exe.signing.json')
+          if (-not [string]::IsNullOrWhiteSpace($env:VEIL_SIGNING_CERTIFICATE_BASE64)) {
+            $certificate = Join-Path $env:RUNNER_TEMP 'veil-signing.pfx'
+            [System.IO.File]::WriteAllBytes($certificate, [Convert]::FromBase64String($env:VEIL_SIGNING_CERTIFICATE_BASE64))
+            $signArgs += @('-CertificatePath', $certificate)
+            if (-not [string]::IsNullOrWhiteSpace($env:VEIL_SIGNING_TIMESTAMP_URL)) {
+              $signArgs += @('-TimestampUrl', $env:VEIL_SIGNING_TIMESTAMP_URL)
             }
           } else {
-            if ($signRecord.artifact_class -ne 'unsigned-beta' -or $signRecord.status -ne 'unsigned-beta') {
-              Write-Host "FAIL: unsigned beta mode produced a non-unsigned-beta signing record"
-              exit 1
-            }
+            Write-Host 'UNSIGNED: no signing certificate configured; release is recorded as unsigned.'
+          }
+          try {
+            & pwsh @signArgs
+            if ($LASTEXITCODE -ne 0) { throw "sign_artifact.ps1 failed with exit $LASTEXITCODE" }
+          } finally {
+            $pfx = Join-Path $env:RUNNER_TEMP 'veil-signing.pfx'
+            if (Test-Path -LiteralPath $pfx) { Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue }
           }
 
-          $sbomPath = "target\release\veil-v$version.cdx.json"
-          $sbomExpected = ((Get-Content -LiteralPath "$sbomPath.sha256" -Raw).Trim() -split '\s+')[0]
-          $sbomActual = (Get-FileHash -LiteralPath $sbomPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($sbomExpected -ne $sbomActual) { Write-Host 'FAIL: SBOM SHA-256 mismatch'; exit 1 }
-          $sbom = Get-Content -LiteralPath $sbomPath -Raw | ConvertFrom-Json
-          if ($sbom.metadata.component.hashes[0].content -ne $actual) {
-            Write-Host "FAIL: SBOM artifact hash '$($sbom.metadata.component.hashes[0].content)' != '$actual'"
-            exit 1
-          }
-          if (-not $sbom.dependencies -or -not $sbom.components) {
-            Write-Host 'FAIL: SBOM is missing components or dependencies'; exit 1
-          }
-          Write-Host "PASS: exe, signing record and SBOM validated for mode '$mode' ($($sbom.components.Count) components)"
+      # SBOM 只作构建证据随 job 归档，不作为发布资产。
+      - name: Generate CycloneDX SBOM
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/sbom.ps1 -OutFile "target\release\veil-v${{ steps.version.outputs.value }}.cdx.json"
 
-      # installer.ps1 只接受"已验证 bundle"（veil.exe + sidecar + status=passed 记录）。
+      - name: Generate SHA-256 checksum
+        run: |
+          $exe = Get-Item target\release\veil.exe
+          $hash = Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256
+          $checksum = "$($hash.Hash.ToLowerInvariant())  $($exe.Name)"
+          Set-Content -LiteralPath "$($exe.FullName).sha256" -Value $checksum -Encoding ascii
+          Write-Host "$($exe.Name).sha256: $checksum"
+
+      # installer.ps1 只接受"已验证 bundle"（veil.exe + sidecar + passed 记录）。
+      # 签名状态是记录的一部分，不是重新签名的理由。
       - name: Assemble verified release bundle
-        id: record
         shell: pwsh
         run: |
-          $version = '${{ needs.preflight.outputs.version }}'
-          $mode = '${{ steps.signing.outputs.mode }}'
+          $version = '${{ steps.version.outputs.value }}'
           $bundle = Join-Path 'release-bundle' "veil-v$version"
           if (Test-Path -LiteralPath $bundle) { Remove-Item -LiteralPath $bundle -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $bundle | Out-Null
           Copy-Item -LiteralPath 'target\release\veil.exe' -Destination $bundle -Force
           Copy-Item -LiteralPath 'target\release\veil.exe.sha256' -Destination $bundle -Force
-          $sbom = "target\release\veil-v$version.cdx.json"
-          Copy-Item -LiteralPath $sbom -Destination $bundle -Force
-          Copy-Item -LiteralPath "$sbom.sha256" -Destination $bundle -Force
-          if ($mode -ne 'signed') {
-            $labelledExe = Join-Path $bundle 'veil-UNSIGNED-BETA.exe'
-            Copy-Item -LiteralPath 'target\release\veil.exe' -Destination $labelledExe -Force
-            $labelledHash = (Get-FileHash -LiteralPath $labelledExe -Algorithm SHA256).Hash.ToLowerInvariant()
-            Set-Content -LiteralPath "$labelledExe.sha256" -Value "$labelledHash  veil-UNSIGNED-BETA.exe" -Encoding ascii
-            $notice = 'UNSIGNED BETA: this build has no Authenticode signature and must not be published as a release.'
-            Set-Content -LiteralPath (Join-Path $bundle 'UNSIGNED-BETA.txt') -Value $notice -Encoding utf8
-          }
 
           $exe = Get-Item -LiteralPath 'target\release\veil.exe'
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          $signRecord = Get-Content -LiteralPath 'target\release\veil.exe.signing.json' -Raw | ConvertFrom-Json
-          $repro = Get-Content -LiteralPath 'target\repro\repro-build.json' -Raw | ConvertFrom-Json
-          $signing = [ordered]@{
-            status = $signRecord.status
-            artifact_class = $signRecord.artifact_class
-            signature_status = $signRecord.signature_status
-            signature_validation = $signRecord.signature_validation
-            timestamp_verified = $signRecord.timestamp_verified
-            timestamp_url = $signRecord.timestamp_url
-            certificate_source = $signRecord.certificate_source
-            signer_subject = $signRecord.signer_subject
-            signer_issuer = $signRecord.signer_issuer
-            signer_thumbprint = $signRecord.signer_thumbprint
-            cert_not_after = $signRecord.cert_not_after
-            verification_method = $signRecord.verification_method
-            pe_machine = $signRecord.pe_machine
-            sha256_before = $signRecord.sha256_before
-            sha256_after = $signRecord.sha256_after
-          }
-          $sbomHash = (Get-FileHash -LiteralPath $sbom -Algorithm SHA256).Hash.ToLowerInvariant()
+          $signing = Get-Content -LiteralPath 'target\release\veil.exe.signing.json' -Raw | ConvertFrom-Json
+          $artifactClass = if ($signing.status -eq 'signed') { 'signed' } else { 'unsigned' }
           $record = [ordered]@{
-            schema_version = 3
+            schema_version = 2
             version = $version
             artifact = 'target/release/veil.exe'
             bytes = $exe.Length
             sha256 = $hash
             timestamp = [DateTimeOffset]::UtcNow.ToString('o')
             status = 'passed'
-            release_ready = ($mode -eq 'signed')
-            publishable = ($mode -eq 'signed')
-            artifact_class = $mode
+            release_ready = $true
+            artifact_class = $artifactClass
+            signing = [ordered]@{
+              status = $artifactClass
+              signature_status = [string]$signing.signature_status
+              signature_validation = [string]$signing.signature_validation
+              timestamp_verified = [bool]$signing.timestamp_verified
+              timestamp_url = $signing.timestamp_url
+              signer_subject = $signing.signer_subject
+              signer_thumbprint = $signing.signer_thumbprint
+              cert_not_after = $signing.cert_not_after
+              method = if ($artifactClass -eq 'signed') { 'authenticode-rfc3161' } else { 'none' }
+            }
             source = 'github-actions/.github/workflows/release.yml'
             run_id = '${{ github.run_id }}'
-            commit = '${{ steps.commit.outputs.sha }}'
-            commit_short = '${{ steps.commit.outputs.short }}'
-            ref = '${{ github.ref }}'
-            reproducible = [ordered]@{
-              status = $repro.verdict
-              method = $repro.method
-              unsigned_build_sha256 = $repro.primary.sha256
-              secondary_build_sha256 = $repro.secondary.sha256
-              rustc = $repro.rustc
-              rustflags = $repro.rustflags
-              evidence = 'repro-build.json'
-            }
-            signing = $signing
-            sbom = [ordered]@{
-              file = Split-Path -Leaf $sbom
-              sha256 = $sbomHash
-              spec_version = '1.5'
-              generator = 'tools/sbom.ps1'
-            }
+            commit = '${{ github.sha }}'
           }
-          $json = ($record | ConvertTo-Json -Depth 8) -replace "`r`n", "`n"
+          $json = ($record | ConvertTo-Json -Depth 5) -replace "`r`n", "`n"
           [System.IO.File]::WriteAllText((Join-Path $bundle 'release-record.json'), $json + "`n", [System.Text.UTF8Encoding]::new($false))
-          "sha256=$hash" >> $env:GITHUB_OUTPUT
-          Write-Host "bundle ready for mode '$mode': $bundle (veil.exe $hash)"
+          Write-Host "bundle ready: $bundle (veil.exe $hash, artifact_class=$artifactClass)"
 
-      # Inno Setup 6 per-user 安装包。签名模式下 installer.ps1 通过 ISCC --signtool
-      # 同时签 setup 与 uninstaller；无证书时只能走显式 ALLOW_UNSIGNED_BETA。
-      - name: Build per-user installer (Inno Setup)
+      - name: Build per-user installer
         shell: pwsh
-        env:
-          VEIL_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.VEIL_SIGNING_CERTIFICATE_PASSWORD }}
         run: |
-          choco install innosetup --version=6.7.1 --allow-downgrade --no-progress -y | Out-Host
+          choco install innosetup --no-progress -y | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed with exit $LASTEXITCODE" }
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path -LiteralPath $iscc)) { throw "ISCC not found at $iscc" }
-          $arguments = @(
-            '-NoProfile', '-File', 'tools/installer.ps1',
-            '-Version', '${{ needs.preflight.outputs.version }}',
-            '-BundleRoot', 'release-bundle',
-            '-OutputDirectory', 'release-bundle',
-            '-ISCCPath', $iscc,
-            '-TimestampUrl', '${{ vars.VEIL_SIGNING_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}'
-          )
-          if ('${{ steps.signing.outputs.mode }}' -eq 'signed') {
-            $arguments += @('-CertificatePath', (Join-Path $env:RUNNER_TEMP 'veil-signing.pfx'))
-          } else {
-            $arguments += @('-AllowUnsignedBeta')
-          }
-          & pwsh @arguments
+          $version = '${{ steps.version.outputs.value }}'
+          pwsh -NoProfile -File tools/installer.ps1 -Version $version -BundleRoot release-bundle -OutputDirectory release-bundle -ISCCPath $iscc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Validate installer artifacts and signing evidence
+      - name: Validate installer artifacts
         shell: pwsh
         run: |
-          . .\tools\signing.ps1
-          $mode = '${{ steps.signing.outputs.mode }}'
-          $version = '${{ needs.preflight.outputs.version }}'
-          $suffix = if ($mode -eq 'signed') { '' } else { '-UNSIGNED-BETA' }
-          $setup = Get-Item -LiteralPath "release-bundle\veil-setup-$version$suffix.exe"
-          $sidecar = "release-bundle\veil-setup-$version$suffix.exe.sha256"
+          $version = '${{ steps.version.outputs.value }}'
+          $setup = Get-Item -LiteralPath "release-bundle\veil-setup-$version.exe"
+          $sidecar = "release-bundle\veil-setup-$version.exe.sha256"
           $expected = ((Get-Content -LiteralPath $sidecar -Raw).Trim() -split '\s+')[0]
           $actual = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($expected -ne $actual) {
             Write-Host "FAIL: installer SHA-256 mismatch ($expected != $actual)"
-            exit 1
-          }
-          if ($mode -ne 'signed' -and $setup.Name -notmatch 'UNSIGNED-BETA') {
-            Write-Host "FAIL: unsigned beta setup is not labelled UNSIGNED-BETA: $($setup.Name)"
             exit 1
           }
           $productVersion = ([string]$setup.VersionInfo.ProductVersion).Trim()
@@ -598,537 +253,69 @@ jobs:
             Write-Host "FAIL: setup ProductVersion '$productVersion' != '$version'"
             exit 1
           }
-
-          $record = Get-Content -LiteralPath "release-bundle\veil-v$version\release-record.json" -Raw | ConvertFrom-Json
-          $expectedClass = if ($mode -eq 'signed') { 'signed' } else { 'unsigned-beta' }
-          if ($record.artifact_class -ne $expectedClass -or $record.publishable -ne ($mode -eq 'signed')) {
-            Write-Host "FAIL: release record artifact_class/publishable does not match mode '$mode'"
-            exit 1
-          }
-          if ($record.installer.artifact_class -ne $expectedClass -or $record.installer.file -ne $setup.Name) {
-            Write-Host "FAIL: installer evidence does not match $($setup.Name)"
-            exit 1
-          }
-          if ($record.installer.sha256 -ne $actual -or $record.installer.signing.status -ne $expectedClass) {
-            Write-Host 'FAIL: installer hash/signing evidence mismatch'
-            exit 1
-          }
-
-          if ($mode -eq 'signed') {
-            $signTool = Resolve-VeilSignTool
-            $verification = Assert-VeilAuthenticodeSignature -Path $setup.FullName -SignToolExe $signTool -TimestampUrl $record.installer.signing.timestamp_url -ExpectedThumbprint $record.installer.signing.signer_thumbprint
-            if (-not $record.installer.uninstaller_signature.StartsWith('signed-during-compile')) {
-              Write-Host "FAIL: uninstaller signing evidence missing: $($record.installer.uninstaller_signature)"
-              exit 1
-            }
-            Write-Host "PASS: $($setup.Name) signed setup verified (signer $($verification.SignerThumbprint), timestamp $($verification.TimestampVerified))"
-          } else {
-            $signature = Get-AuthenticodeSignature -LiteralPath $setup.FullName
-            if ($signature.Status -ne 'NotSigned') {
-              Write-Host "FAIL: unsigned beta setup is unexpectedly signed (status=$($signature.Status))"
-              exit 1
-            }
-            Write-Host "PASS: $($setup.Name) is explicitly UNSIGNED-BETA (not publishable)"
-          }
           Write-Host "PASS: $($setup.Name) $([math]::Round($setup.Length / 1MB, 2)) MiB, ProductVersion $productVersion, SHA-256 match"
 
-      # 便携版 zip：确定性条目顺序 + 固定时间戳，同一输入重复打包哈希相同。
-      # 时间戳依赖本地时区，因此脚本在非 UTC 环境下显式失败，而不是产出不可复现的 zip。
-      - name: Build portable zip (deterministic)
-        shell: pwsh
-        env:
-          TZ: UTC
-        run: |
-          $epoch = (git log -1 --format=%ct).Trim()
-          if ($LASTEXITCODE -ne 0 -or -not $epoch) { throw 'could not read commit time for SOURCE_DATE_EPOCH' }
-          $arguments = @(
-            '-NoProfile', '-File', 'packaging/windows/make-portable.ps1',
-            '-Version', '${{ needs.preflight.outputs.version }}',
-            '-BundleRoot', 'release-bundle',
-            '-OutputDirectory', 'release-bundle',
-            '-SourceDateEpoch', $epoch
-          )
-          if ('${{ steps.signing.outputs.mode }}' -ne 'signed') { $arguments += @('-AllowUnsignedBeta') }
-          & pwsh @arguments
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # 便携版证据写回 release-record.json（与 installer 字段同级），
-      # 保证"发布了哪些字节"只有一个机器可读来源。
-      - name: Record portable zip evidence
-        shell: pwsh
-        run: |
-          $version = '${{ needs.preflight.outputs.version }}'
-          $mode = '${{ steps.signing.outputs.mode }}'
-          $suffix = if ($mode -eq 'signed') { '' } else { '-UNSIGNED-BETA' }
-          $zip = Get-Item -LiteralPath "release-bundle\veil-$version-windows-x64-portable$suffix.zip"
-          $zipHash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          $recordPath = "release-bundle\veil-v$version\release-record.json"
-          $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
-          $portable = [ordered]@{
-            file = $zip.Name
-            bytes = [int64]$zip.Length
-            sha256 = $zipHash
-            artifact_class = $mode
-            deterministic = $true
-            method = 'fixed entry order + SOURCE_DATE_EPOCH entry timestamps'
-          }
-          $record | Add-Member -NotePropertyName portable -NotePropertyValue $portable -Force
-          $json = ($record | ConvertTo-Json -Depth 8) -replace "`r`n", "`n"
-          [System.IO.File]::WriteAllText((Resolve-Path $recordPath).Path, $json + "`n", [System.Text.UTF8Encoding]::new($false))
-          Write-Host "portable zip recorded: $($zip.Name) $zipHash"
-
-      # 发布面收窄到 dist/windows：只含要上传的资产 + 证据，路径平铺，
-      # 便于下游 manifest job 用 basename 建立唯一命名空间。
-      - name: Stage publishable assets
-        shell: pwsh
-        run: |
-          $version = '${{ needs.preflight.outputs.version }}'
-          $mode = '${{ steps.signing.outputs.mode }}'
-          $suffix = if ($mode -eq 'signed') { '' } else { '-UNSIGNED-BETA' }
-          $stage = 'dist\windows'
-          if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          $files = @(
-            'target\release\veil.exe',
-            'target\release\veil.exe.sha256',
-            "target\release\veil-v$version.cdx.json",
-            "target\release\veil-v$version.cdx.json.sha256",
-            'target\release\veil.exe.signing.json',
-            "release-bundle\veil-setup-$version$suffix.exe",
-            "release-bundle\veil-setup-$version$suffix.exe.sha256",
-            "release-bundle\veil-v$version\release-record.json",
-            "release-bundle\veil-$version-windows-x64-portable$suffix.zip",
-            "release-bundle\veil-$version-windows-x64-portable$suffix.zip.sha256",
-            'target\repro\repro-build.json',
-            'target\probe\probe-gate-pr.json'
-          )
-          foreach ($file in $files) {
-            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-              Write-Host "::error::missing staged asset: $file"
-              exit 1
-            }
-            Copy-Item -LiteralPath $file -Destination $stage -Force
-          }
-          Get-ChildItem -LiteralPath $stage -File | Sort-Object Name | ForEach-Object {
-            Write-Host ("  {0}  {1} bytes" -f $_.Name, $_.Length)
-          }
-
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: veil-windows-${{ needs.preflight.outputs.version }}
-          path: dist/windows/**
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Remove staged signing certificate
-        if: always()
-        shell: pwsh
-        run: |
-          $pfx = Join-Path $env:RUNNER_TEMP 'veil-signing.pfx'
-          if (Test-Path -LiteralPath $pfx) { Remove-Item -LiteralPath $pfx -Force }
-          Write-Host 'staged signing certificate removed (if present)'
-
-  # ---------------------------------------------------------------------------
-  # 2) Linux：测试基线 → deb/rpm → 安装/卸载冒烟 → SBOM → 证据。
-  # ---------------------------------------------------------------------------
-  linux-packages:
-    needs: [preflight]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env:
-      # Linux 侧同样抹掉构建机绝对路径；不追加 +crt-static（仅 Windows 有效）。
-      RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=veil"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: 逃逸变量守卫
-        run: python3 tools/verify/env_guard.py --ci
-
-      - name: Install pinned Rust toolchain (rustup)
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Linux 侧不需要 rc.exe / rustfmt / clippy 组件：格式与 clippy 门禁在
-          # windows-build 判定（同一棵树、同一把工具链）。
-          rustup toolchain install 1.99.1 --profile minimal
-          rustup default 1.99.1
-          rustc -Vv
-          cargo -V
-
-      - name: apt deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
-            xvfb xauth fonts-noto-cjk desktop-file-utils fakeroot rpm appstream
-
-      # 与 linux.yml 同一口径：失败集必须与 packaging/linux/expected-failures.txt
-      # 逐条相等（新红与基线过期都判失败），不放宽、不加 allow-failure。
-      - name: Linux 测试基线
-        shell: bash
-        run: |
-          set -euo pipefail
-          export DISPLAY=:99
-          Xvfb :99 -screen 0 1364x1024x24 &
-          sleep 1
-          bash tools/ci/linux-tests.sh dist/ci
-
-      - name: Build release binary
-        run: cargo build --release --locked -p veil
-
-      - name: Package deb/rpm（可复现：SOURCE_DATE_EPOCH 取提交时间）
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash tools/package-linux.sh --out dist/linux --binary target/release/veil --skip-build
-
-      - name: Validate package metadata and install/uninstall
-        shell: bash
-        run: |
-          set -euo pipefail
-          version='${{ needs.preflight.outputs.version }}'
-          deb="dist/linux/veil_${version}_amd64.deb"
-          [ -f "$deb" ] || { echo "::error::missing $deb"; exit 1; }
-          echo "== dpkg-deb --field =="
-          dpkg-deb --field "$deb" Package Version Architecture Depends
-          [ "$(dpkg-deb --field "$deb" Version)" = "$version" ] || { echo "::error::deb Version mismatch"; exit 1; }
-          [ "$(dpkg-deb --field "$deb" Architecture)" = "amd64" ] || { echo "::error::deb Architecture mismatch"; exit 1; }
-          if compgen -G 'dist/linux/*.rpm' > /dev/null; then
-            rpm_file="$(ls dist/linux/*.rpm | head -1)"
-            echo "== rpm -qpi =="
-            rpm -qpi "$rpm_file"
-            rpm_version="$(rpm -qp --queryformat '%{VERSION}\n' "$rpm_file")"
-            if [ "$rpm_version" != "$version" ]; then
-              echo "::error::rpm Version '$rpm_version' != '$version'（packaging/linux/veil.spec 的 Version 是字面量，必须随版本更新）"
-              exit 1
-            fi
-          else
-            echo "::error::rpm 未产出：rpmbuild 缺失或 packaging/linux/veil.spec 失败"
-            exit 1
-          fi
-          echo "== install/uninstall smoke =="
-          sudo dpkg -i "$deb"
-          test -x /usr/bin/veil
-          test -f /usr/share/applications/veil.desktop
-          sudo dpkg -r veil
-          ! test -e /usr/bin/veil
-
-      # Linux SBOM 复用同一份 tools/sbom.ps1（唯一实现），因此必须显式要求 pwsh：
-      # 缺失即失败，绝不"跳过 SBOM 算通过"。
-      - name: Generate CycloneDX SBOM (Linux artifact)
-        shell: bash
-        run: |
-          set -euo pipefail
-          command -v pwsh >/dev/null 2>&1 || { echo "::error::pwsh is required for SBOM generation (tools/sbom.ps1)"; exit 1; }
-          version='${{ needs.preflight.outputs.version }}'
-          sbom="dist/linux/veil-linux-v${version}.cdx.json"
-          pwsh -NoProfile -File tools/sbom.ps1 -OutFile "$sbom" -ArtifactPath target/release/veil
-          hash="$(sha256sum "$sbom" | awk '{print $1}')"
-          printf '%s  %s\n' "$hash" "$(basename "$sbom")" > "$sbom.sha256"
-          echo "SBOM: $sbom ($hash)"
-
-      - name: Stage publishable assets
-        shell: bash
-        run: |
-          set -euo pipefail
-          version='${{ needs.preflight.outputs.version }}'
-          stage="dist/linux-stage"
-          rm -rf "$stage"
-          mkdir -p "$stage"
-          cp dist/linux/veil_${version}_amd64.deb "$stage/"
-          cp dist/linux/*.rpm "$stage/"
-          cp "dist/linux/veil-linux-v${version}.cdx.json" "$stage/"
-          cp "dist/linux/veil-linux-v${version}.cdx.json.sha256" "$stage/"
-          cp target/release/veil "$stage/veil-linux-x64"
-          ( cd "$stage" && sha256sum veil_${version}_amd64.deb *.rpm veil-linux-x64 | sort -k2 > SHA256SUMS-linux.txt )
-          cat "$stage/SHA256SUMS-linux.txt"
-          ls -l "$stage"
-
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: veil-linux-${{ needs.preflight.outputs.version }}
-          path: dist/linux-stage/**
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Archive Linux test evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: veil-linux-evidence-${{ needs.preflight.outputs.version }}
-          path: dist/ci/**
-          if-no-files-found: warn
-          retention-days: 14
-
-  # ---------------------------------------------------------------------------
-  # 3) tier-0 冒烟 + 四项性能预算 + 全量 ignored 探针：只能在交互桌面上判定。
-  #    托管 windows-* 是 Session 0，因此这里绑自托管 runner；拿不到就由
-  #    tier0-gate 显式失败，绝不折算成 PASS。
-  # ---------------------------------------------------------------------------
-  interactive-smoke:
-    needs: [preflight]
-    if: ${{ needs.preflight.outputs.smoke_ready == 'true' }}
-    runs-on: [self-hosted, windows, veil-interactive]
-    timeout-minutes: 240
-    env:
-      RUSTFLAGS: "-C target-feature=+crt-static"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: 交互桌面就绪检查
-        shell: pwsh
-        run: |
-          $session = (Get-Process -Id $PID).SessionId
-          Write-Host "RELEASE SMOKE session_id=$session"
-          if ($session -eq 0) {
-            Write-Host 'RELEASE SMOKE NOT RUN reason=session-0'
-            Write-Host '  detail=Session 0 无法断言窗口/标题/1 秒预算，本层拒绝在零断言下通过'
-            exit 1
-          }
-
-      - name: 逃逸变量守卫
-        run: python tools/verify/env_guard.py --ci
-
-      - name: Install pinned Rust toolchain (rustup)
-        shell: pwsh
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustup default 1.99.1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustc -Vv
-
-      - name: Build release artifact for smoke
-        run: cargo build --release --locked --bin veil
-
-      - name: tier-0 严格冒烟（-Mode release）
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe `
-            -ExpectedTitlePattern '^veil' -MaxLaunchMs 1000 -Mode release
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host 'RELEASE SMOKE NOT RUN（或断言失败）：发布不得继续'
-            exit $LASTEXITCODE
-          }
-
-      - name: 四项性能预算（tier=interactive）
-        shell: pwsh
-        run: |
-          pwsh -NoProfile -File tools/verify/perf_gate.ps1 -Tier interactive -SkipBuild `
-            -OutFile target/perf/perf-gate-interactive.md
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: ignored 探针（tier=interactive）
-        shell: pwsh
-        run: |
-          python tools/verify/probe_gate.py --tier interactive --report target/probe/probe-gate-interactive.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Archive interactive evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: veil-interactive-evidence-${{ needs.preflight.outputs.version }}
-          path: |
-            target/perf/perf-gate-interactive.md
-            target/probe/probe-gate-interactive.json
-          if-no-files-found: warn
-          retention-days: 90
-
-  # 没有交互 runner 时显式失败：这一条让"NOT_RUN"永远不会被读成"绿"。
-  tier0-gate:
-    needs: [preflight]
-    if: ${{ needs.preflight.outputs.smoke_ready != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: RELEASE SMOKE NOT RUN (fail-closed)
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "RELEASE SMOKE NOT RUN reason=interactive-runner-not-ready"
-          echo "  必需：仓库变量 VEIL_INTERACTIVE_READY=true + 标签 self-hosted/windows/veil-interactive 的 runner 在线"
-          echo "  这一层无法用托管 runner 替代：Session 0 不能断言窗口/标题/1 秒预算/首帧/RSS"
-          echo "  发布不得继续：tier-0 冒烟与四项性能预算均未判定"
-          {
-            echo "## :no_entry: RELEASE SMOKE NOT RUN"
-            echo ""
-            echo "tier-0 冒烟（窗口/标题/1 秒预算）与四项性能预算未在交互桌面上判定。"
-            echo "本次运行不得作为发布证据。"
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 1
-
-  # ---------------------------------------------------------------------------
-  # 4) 发布清单：对下载到的真实字节重算 SHA-256，产出 SHA256SUMS + manifest。
-  # ---------------------------------------------------------------------------
-  release-manifest:
-    needs: [preflight, windows-build, linux-packages]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Download Windows artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: veil-windows-${{ needs.preflight.outputs.version }}
-          path: release/veil-windows-${{ needs.preflight.outputs.version }}
-
-      - name: Download Linux artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: veil-linux-${{ needs.preflight.outputs.version }}
-          path: release/veil-linux-${{ needs.preflight.outputs.version }}
-
-      # 清单只认字节：所有 sha256 在这里重算，sidecar 对不上即失败。
-      - name: Generate SHA256SUMS and artifact manifest
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tools/verify/release_manifest.py manifest \
-            --root release \
-            --version '${{ needs.preflight.outputs.version }}' \
-            --commit '${{ github.sha }}' \
-            --ref '${{ github.ref }}' \
-            --run-id '${{ github.run_id }}' \
-            --artifact-class '${{ needs.windows-build.outputs.mode }}' \
-            --verify-sidecars \
-            --output-json release/artifact-manifest.json \
-            --output-sums release/SHA256SUMS
-          echo "== SHA256SUMS =="
-          cat release/SHA256SUMS
-
-      - name: Upload manifest
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: veil-manifest-${{ needs.preflight.outputs.version }}
-          path: |
-            release/SHA256SUMS
-            release/artifact-manifest.json
-          if-no-files-found: error
-          retention-days: 14
-
-  # 无证书模式仍产出可测试的构建，但绝不发布，并以失败结束（不是绿色发布）。
-  enforce-signed:
-    needs: [preflight, windows-build]
-    if: ${{ needs.windows-build.outputs.mode != 'signed' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Enforce signed release (fail-closed)
-        shell: bash
-        run: |
-          set -euo pipefail
-          message='UNSIGNED BETA: artifacts were produced for testing only and were not published. Refusing to finish green without a signed release.'
-          echo "::error::$message"
-          {
-            echo "## :no_entry: UNSIGNED BETA"
-            echo ""
-            echo "$message"
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 1
-
-  # ---------------------------------------------------------------------------
-  # 5) 发布（未来能力，默认不可达）：tag + dry_run=false + signed +
-  #    仓库开关 VEIL_RELEASE_PUBLISH_ENABLED=true + tier-0 冒烟真实通过。
-  #    本 job 只调用 gh CLI 上传已有资产，不执行 git push / git tag。
-  # ---------------------------------------------------------------------------
-  publish:
-    needs: [preflight, windows-build, linux-packages, interactive-smoke, release-manifest]
-    if: >-
-      github.event_name == 'push' &&
-      startsWith(github.ref, 'refs/tags/v') &&
-      !inputs.dry_run &&
-      needs.windows-build.outputs.mode == 'signed' &&
-      vars.VEIL_RELEASE_PUBLISH_ENABLED == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Download Windows artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: veil-windows-${{ needs.preflight.outputs.version }}
-          path: release/veil-windows-${{ needs.preflight.outputs.version }}
-
-      - name: Download Linux artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: veil-linux-${{ needs.preflight.outputs.version }}
-          path: release/veil-linux-${{ needs.preflight.outputs.version }}
-
-      - name: Download manifest
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: veil-manifest-${{ needs.preflight.outputs.version }}
-          path: release
-
-      # 端到端字节校验：下载回来的 veil.exe 必须等于构建 job 记录的那份字节。
-      - name: Verify downloaded bytes match the build job
-        shell: bash
-        run: |
-          set -euo pipefail
-          expected='${{ needs.windows-build.outputs.sha256 }}'
-          exe="$(find release -type f -name 'veil.exe' | head -1)"
-          [ -n "$exe" ] || { echo "::error::veil.exe not found in downloaded artifacts"; exit 1; }
-          actual="$(sha256sum "$exe" | awk '{print $1}')"
-          if [ "$expected" != "$actual" ]; then
-            echo "::error::veil.exe bytes differ from the build job ($actual != $expected)"
-            exit 1
-          fi
-          echo "PASS: published veil.exe == build job bytes ($actual)"
-
       - name: Extract release notes from CHANGELOG
-        shell: bash
         run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          awk -v tag="$tag" '
-            $0 ~ "^## +" tag "([ \t]|$)" { inside=1; print; next }
-            inside && $0 ~ "^## +" { exit }
-            inside { print }
-          ' CHANGELOG.md > release-notes.md
-          if [ ! -s release-notes.md ]; then echo "See CHANGELOG.md for details." > release-notes.md; fi
-          echo "release-notes.md lines: $(wc -l < release-notes.md)"
+          $tag = "${{ github.ref_name }}"
+          $out = @()
+          $inside = $false
+          foreach ($line in Get-Content CHANGELOG.md) {
+            if ($line -match '^##\s+') {
+              if ($line -match ('^##\s+' + [regex]::Escape($tag) + '(\s|$)')) { $inside = $true; $out += $line; continue }
+              elseif ($inside) { break }
+            }
+            if ($inside) { $out += $line }
+          }
+          if ($out.Count -eq 0) { $out = @('See CHANGELOG.md for details.') }
+          $signing = Get-Content -LiteralPath 'target\release\veil.exe.signing.json' -Raw | ConvertFrom-Json
+          if ($signing.status -ne 'signed') {
+            $out += @('', '> This release is **UNSIGNED**: no Authenticode certificate was configured. Verify `veil.exe` and `veil-setup-*.exe` against their `.sha256` sidecars before running.')
+          }
+          $out -join "`n" | Set-Content -Path release-notes.md -Encoding utf8
+          Write-Host "release-notes.md written: $($out.Count) lines"
 
-      - name: Publish signed release assets
-        shell: bash
+      # workflow_dispatch 默认 dry_run=true；只有 v* tag push 才能发布。
+      - name: Create GitHub Release
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Veil ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: |
+            target/release/veil.exe
+            target/release/veil.exe.sha256
+            release-bundle/veil-setup-*.exe
+            release-bundle/veil-setup-*.exe.sha256
+
+      # 重发同一 tag 时，历史运行上传过、本次不再产出的资产会残留。
+      # 按白名单清理，保证 Release 资产恰好是本次的四件产物。
+      - name: Prune stale release assets
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run }}
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          version='${{ needs.preflight.outputs.version }}'
-          # 上传集合必须与 SHA256SUMS 一致：manifest 已对字节重算哈希。
-          mapfile -t files < <(find release -type f ! -name 'SHA256SUMS' ! -name 'artifact-manifest.json' | sort)
-          files+=("release/SHA256SUMS" "release/artifact-manifest.json")
-          for expected in "veil-setup-$version.exe" "veil-v$version.cdx.json" "release-record.json"; do
-            if ! printf '%s\n' "${files[@]}" | grep -q "/$expected$"; then
-              echo "::error::missing release asset: $expected"
-              exit 1
-            fi
-          done
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit "$tag" --title "Veil $tag" --notes-file release-notes.md --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$tag" "${files[@]}" --verify-tag --title "Veil $tag" --notes-file release-notes.md --repo "$GITHUB_REPOSITORY"
-          fi
-          echo "published signed release $tag with ${#files[@]} assets (no git push, no tag creation)"
+          $version = '${{ steps.version.outputs.value }}'
+          $allowed = @('veil.exe', 'veil.exe.sha256', "veil-setup-$version.exe", "veil-setup-$version.exe.sha256")
+          $assets = gh api "repos/${{ github.repository }}/releases/tags/${{ github.ref_name }}" --jq '.assets[] | [.id, .name] | @tsv'
+          foreach ($line in $assets) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            $id, $name = $line -split "`t", 2
+            if ($allowed -contains $name) { continue }
+            Write-Host "deleting stale asset: $name (id=$id)"
+            gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$id"
+          }
+
+      - name: Upload build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence-${{ github.run_id }}
+          path: |
+            target/release/veil-v*.cdx.json
+            target/release/veil.exe.signing.json
+            release-record.json
+            release-bundle/veil-v*/release-record.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -2,6 +2,13 @@
 
 > **周期切换（2026-12-19）**：审美周期 **AC-1** 已从 **ST0** 重入并完成 ST1，章程见 [01-define-design.md §C](../01-define-design.md)，阶段状态与基线见 [`ac-1-aesthetic-cycle.md`](./ac-1-aesthetic-cycle.md)。**本文件以下内容保留为 P1 历史留档**，不再作为当前队列。
 
+> **发布结案（2026-12-20，v3.1.6）**：本周期以「目录收敛 + 发布链收敛 + 真实发布」结案。
+> 发布链为单个 Windows job（`ci.yml` 两个 job）；**UNSIGNED 是显式常态**，记录在
+> `release-record.json` 并由发布说明与文档明示；生产签名、真实 SmartScreen、交互层严格冒烟、
+> 四项性能预算仍为 `NOT_RUN`，不折算为 PASS。发布事实见
+> [`docs/facts/status.md`](../facts/status.md)，SOP 见 `RELEASE-PLAN.md`。Linux 线冻结，
+> [`FINAL-STATE.md`](./FINAL-STATE.md) 转为历史留存。
+
 > 状态：**ST6 / ST7 / ST8 已完成，停在 ST9 门口**（ST9 未进入，release fail-closed）。
 > 基线：`main` `7ca5f82`（v3.1.5）。
 > 集成树：**R23（本机同步提交 `d795979`）**，由云端 R23 交接包（2390 文件 / 33,815,413 B）落库得到，含渲染 P0 三处修复、Calmly/MarkText 参照树与 `linux-port-*`。**完整树号 / files / tree_files / diffstat 一律以 `bash tools/ci/final_state.sh 7ca5f82 HEAD` 的原文输出为准**（见 [`FINAL-STATE.md`](./FINAL-STATE.md) §0），本文件不再手写 40 位哈希，也不再维护轮次表。
@@ -63,7 +70,11 @@ git diff --numstat 7ca5f82 d4836202 -- <该包路径集> | awk '{a+=$1; d+=$2; n
 
 > **本节 2.1–2.5 的 ST6/ST7/ST8 行已于 2026-12-19 全部关闭**（五包通过验证、集成、复核，产物 = 集成树 `d4836202`），保留原文以形成审计链，**不再作为当前队列**。当前唯一未闭的是各包 **ST9 行**，汇总见 §2.0。
 
-### 2.0 ST9 未闭项（当前队列）
+### 2.0 ST9 未闭项（历史；2026-12-20 已按 UNSIGNED 常态结案）
+
+> 结案口径：发布不再要求“有证书才发布”。当前发布为 UNSIGNED 并显式记录；第 1、5 项仍为
+> `NOT_RUN` 且不折算为 PASS，第 2–4 项随 v3.1.6 发布链执行（SBOM 生成、安装包版本与 SHA
+> 校验、发布说明），真机安装/卸载与回滚演练仍待人工。
 
 | # | 未闭项 | 判据 | 状态 |
 |---|---|---|---|

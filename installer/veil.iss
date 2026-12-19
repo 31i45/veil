@@ -23,9 +23,6 @@
 #ifndef OutputDirectory
   #error "OutputDirectory must be supplied by tools/installer.ps1"
 #endif
-#ifndef ArtifactSuffix
-  #define ArtifactSuffix ""
-#endif
 #ifndef VersionDescription
   #define VersionDescription "Veil Setup"
 #endif
@@ -45,7 +42,7 @@ VersionInfoVersion={#AppVersion}
 VersionInfoTextVersion={#AppVersion}
 VersionInfoProductVersion={#AppVersion}
 VersionInfoProductTextVersion={#AppVersion}
-VersionInfoOriginalFileName=veil-setup-{#AppVersion}{#ArtifactSuffix}.exe
+VersionInfoOriginalFileName=veil-setup-{#AppVersion}.exe
 ; {autopf} 在普通用户模式映射到 {localappdata}\Programs，在管理员模式映射到
 ; {commonpf}（Program Files）。UsePreviousAppDir 保证覆盖升级沿用旧目录。
 DefaultDirName={autopf}\Veil
@@ -60,7 +57,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 LicenseFile={#RepoRoot}\LICENSE
 OutputDir={#OutputDirectory}
-OutputBaseFilename=veil-setup-{#AppVersion}{#ArtifactSuffix}
+OutputBaseFilename=veil-setup-{#AppVersion}
 SetupIconFile={#RepoRoot}\icons\veil.ico
 UninstallDisplayIcon={app}\veil.exe
 UninstallDisplayName=Veil {#AppVersion}

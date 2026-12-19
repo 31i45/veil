@@ -1,15 +1,15 @@
 # Signs a single release artifact and emits a machine-readable signing record.
 #
-# Default behaviour is fail-closed: without a certificate (PFX or certificate-store
-# thumbprint) this script exits non-zero. An unsigned beta build is possible only
-# when explicitly requested with -AllowUnsignedBeta or ALLOW_UNSIGNED_BETA=1.
+# A certificate (PFX or certificate-store thumbprint) activates Authenticode +
+# RFC3161 timestamping. Without one the artifact is recorded as unsigned and left
+# byte-for-byte unchanged: unsigned is an explicit state, never a silent degrade.
 #
 # Usage:
 #   pwsh -NoProfile -File tools/sign_artifact.ps1 -Path target/release/veil.exe `
 #     -CertificatePath $env:RUNNER_TEMP\veil-signing.pfx -CertificatePassword $env:VEIL_SIGNING_CERTIFICATE_PASSWORD
 #
-#   # No certificate required: validates configuration and prints the record without signing.
-#   pwsh -NoProfile -File tools/sign_artifact.ps1 -Path target/release/veil.exe -DryRun
+#   # No certificate: records the unsigned state without modifying the artifact.
+#   pwsh -NoProfile -File tools/sign_artifact.ps1 -Path target/release/veil.exe
 #
 # The record never contains certificate passwords or private key material.
 
@@ -21,7 +21,6 @@ param(
   [string]$CertificatePassword,
   [string]$CertificateThumbprint,
   [string]$TimestampUrl = 'http://timestamp.digicert.com',
-  [switch]$AllowUnsignedBeta,
   [string]$RecordPath,
   [switch]$DryRun
 )
@@ -37,7 +36,6 @@ function Write-Warn($text) { Write-Host "  WARN $text" -ForegroundColor Yellow }
 $ArtifactPath = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
 $HasPfx = -not [string]::IsNullOrWhiteSpace($CertificatePath)
 $HasThumbprint = -not [string]::IsNullOrWhiteSpace($CertificateThumbprint)
-$AllowUnsigned = Test-VeilUnsignedBetaAllowed -AllowUnsignedBeta:$AllowUnsignedBeta
 
 # CI passes the PFX password through the environment so it never appears in argv.
 if ($HasPfx -and -not $PSBoundParameters.ContainsKey('CertificatePassword') -and
@@ -51,17 +49,11 @@ if ($HasPfx -and $HasThumbprint) {
 if ($PSBoundParameters.ContainsKey('CertificatePassword') -and -not $HasPfx) {
   throw 'CertificatePassword requires CertificatePath.'
 }
-if ([string]::IsNullOrWhiteSpace($TimestampUrl)) {
+if ([string]::IsNullOrWhiteSpace($TimestampUrl) -and ($HasPfx -or $HasThumbprint)) {
   throw 'TimestampUrl must not be empty when signing.'
 }
 
-$Mode = if ($HasPfx -or $HasThumbprint) {
-  'signed'
-} elseif ($AllowUnsigned) {
-  'unsigned-beta'
-} else {
-  throw 'SIGNING REQUIRED: no signing certificate was supplied. Set ALLOW_UNSIGNED_BETA=1 (or pass -AllowUnsignedBeta) to build an explicitly unsigned beta artifact.'
-}
+$Mode = if ($HasPfx -or $HasThumbprint) { 'signed' } else { 'unsigned' }
 
 if ([string]::IsNullOrWhiteSpace($RecordPath)) {
   $RecordPath = "$ArtifactPath.signing.json"
@@ -80,8 +72,7 @@ $Record = [ordered]@{
   mode                    = $Mode
   status                  = 'pending'
   artifact_class          = $Mode
-  signing_required        = $true
-  allow_unsigned_beta     = $AllowUnsigned
+  unsigned                = (-not ($HasPfx -or $HasThumbprint))
   certificate_source      = if ($HasThumbprint) { 'certificate-store' } elseif ($HasPfx) { 'pfx' } else { 'none' }
   sign_tool               = $null
   signer_subject          = $null
@@ -159,17 +150,16 @@ if ($Mode -eq 'signed') {
     }
   }
 } else {
-  Write-Step 'unsigned beta'
-  $Record.status = if ($DryRun) { 'dry-run' } else { 'unsigned-beta' }
+  Write-Step 'unsigned'
+  $Record.status = if ($DryRun) { 'dry-run' } else { 'unsigned' }
   $Record.signature_status = 'NotSigned'
   $Record.timestamp_url = $null
   $Record.signature_validation = if ($DryRun) { 'planned' } else { 'not_signed' }
-  $Record.verification_method = 'none (unsigned beta override)'
+  $Record.verification_method = 'none (no certificate configured)'
   $Record.sha256_after = $Sha256Before
-  $Record.warning = 'UNSIGNED BETA: this artifact has no Authenticode signature and must not be published as a release.'
-  Write-Warn 'ALLOW_UNSIGNED_BETA is active: producing an explicitly UNSIGNED beta artifact.'
-  Write-Warn 'Derived artifact names and release notes must carry UNSIGNED-BETA; publishing is blocked.'
-  if ($DryRun) { Write-OK 'dry-run: unsigned beta plan validated; artifact was not modified' }
+  $Record.warning = 'UNSIGNED: this artifact has no Authenticode signature.'
+  Write-Warn 'No certificate configured: the artifact is recorded as unsigned and left unchanged.'
+  if ($DryRun) { Write-OK 'dry-run: unsigned plan validated; artifact was not modified' }
 }
 
 Write-VeilJsonFile -Path $RecordPath -Object $Record

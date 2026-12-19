@@ -2,18 +2,11 @@
 # Dot-source this file; it never prints or persists certificate passwords.
 #
 # Trust model:
-#   - A release artifact must be Authenticode-signed and RFC3161-timestamped.
-#   - Missing signing material is a hard failure unless the caller explicitly
-#     opts into an unsigned beta build via -AllowUnsignedBeta / ALLOW_UNSIGNED_BETA=1.
+#   - Supplying a certificate activates Authenticode signing and RFC3161 timestamping.
+#   - Without a certificate the caller records the artifact as unsigned; unsigned is
+#     an explicit state, never a silent substitute for a signature.
 #   - PFX files are imported into Cert:\CurrentUser\My only for the duration of
 #     the operation; the private key never reaches a command line or log.
-
-function Test-VeilUnsignedBetaAllowed {
-  param([switch]$AllowUnsignedBeta)
-
-  if ($AllowUnsignedBeta) { return $true }
-  return ($env:ALLOW_UNSIGNED_BETA -match '^(1|true|yes)$')
-}
 
 function Resolve-VeilSignTool {
   param([switch]$Optional)

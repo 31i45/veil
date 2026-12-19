@@ -36,7 +36,7 @@ Veil 以 **3.x** 系列为当前支持版本。安全修复进入最新 3.x 发�
 不属于范围的例子：
 
 - 需要在本机已具备管理员权限或已能改配置文件的前提下才成立的问题。
-- 未签名发布或新证书触发的 SmartScreen 提示（这是分发信誉问题，见 [README](README.md)）。当前发布产物为 **UNSIGNED**。fail-closed 门禁由 `release-signing` **同批**提供：两个 patch 都合入后，未配置证书会在构建前 `exit 1`，发布前校验 Authenticode；单独应用本 docs patch 时，`release.yml` 仍是旧行为（打印 `UNSIGNED`、`exit 0`、发布前不验签），因此不能把 fail-closed 当作已生效事实。`ALLOW_UNSIGNED_BETA` 不是绕过开关：它只构建测试用 UNSIGNED-BETA 工件，不发布，最终仍以 `exit 1` 结束。历史自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`，NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用，**不是跨机或生产信任锚**，可信生产签名仍为 **NOT RUN**。
+- 未签名发布或新证书触发的 SmartScreen 提示（这是分发信誉问题，见 [README](README.md)）。当前发布产物为 **UNSIGNED**：发布流水线未配置证书时在 `release-record.json` 记录 `artifact_class=unsigned`，并在发布说明与文档中明示；配置证书后同一流水线改为 Authenticode + RFC3161 并在发布前验签。历史自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`，NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用，**不是跨机或生产信任锚**，可信生产签名仍为 **NOT RUN**。
 - 第三方依赖自身的上游问题（欢迎告知，但修复以上游为准；依赖清单见 `THIRD-PARTY-LICENSES.md`）。
 - 纯主观的界面 / 文案问题。
 

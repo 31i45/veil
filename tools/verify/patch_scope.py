@@ -23,12 +23,10 @@ from pathlib import Path
 
 # 本包允许触碰的路径（CI / 验证脚本 / 测试 / 文档）。
 # `tools/` **不**整目录放行：签名链文件（tools/release.ps1、tools/signing.ps1、
-# tools/sign_artifact.ps1、tools/sbom.ps1、tools/installer.ps1、
-# tools/verify/release_signing_contract.py、tools/verify/signing_dryrun_test.ps1）
+# tools/sign_artifact.ps1、tools/sbom.ps1、tools/installer.ps1）
 # 归 release-signing，一旦用前缀放行，本包就能悄悄改签名/打包路径而不被 red。
 ALLOWED_EXACT = {
     ".github/workflows/ci.yml",
-    ".github/workflows/qa-interactive.yml",
     ".gitignore",
     "README.md",
     "README.zh-CN.md",
@@ -38,11 +36,8 @@ ALLOWED_EXACT = {
     "tools/verify/perf_gate.ps1",
     "tools/verify/probe-gate.ps1",
     "tools/verify/probe_gate.py",
-    "tools/verify/qa-gates-selftest.ps1",
-    "tools/verify/qa_gates_selftest.py",
     "tools/verify/qa_manifest.py",
     "tools/verify/rebuild-digest.ps1",
-    "tools/verify/release_parity.py",
 }
 ALLOWED_PREFIXES = (
     "tests/qa/",

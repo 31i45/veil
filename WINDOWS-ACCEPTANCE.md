@@ -23,21 +23,21 @@
 在 Windows 11 x64 构建机仓库根目录执行（PowerShell 7；安装器要求 Inno Setup 6.3+）：
 
 ```powershell
-# 1) 构建、门禁、bundle（未签名 beta；正式发布必须提供证书）
-pwsh -NoProfile -File tools/release.ps1 -AllowUnsignedBeta
+# 1) 构建、门禁、bundle（UNSIGNED 为常态；提供证书时自动签名）
+pwsh -NoProfile -File tools/release.ps1
 
-# 2) 安装器（ISCC 路径按机器调整；无证书时输出 ...-UNSIGNED-BETA.exe）
-pwsh -NoProfile -File tools/installer.ps1 -AllowUnsignedBeta
+# 2) 安装器（ISCC 路径按机器调整；无证书时产物仍为 veil-setup-<version>.exe，记录为 unsigned）
+pwsh -NoProfile -File tools/installer.ps1
 
-# 3) 便携 zip（读取 release-bundle\veil-v3.1.5）
+# 3) 便携 zip（读取 release-bundle\veil-v3.1.6）
 pwsh -NoProfile -File tools/portable.ps1
 ```
 
 产物：
 
-- `release-bundle\veil-v3.1.5\veil.exe` + `.sha256` + `release-record.json`
-- `release-bundle\veil-setup-3.1.5-UNSIGNED-BETA.exe` + `.sha256`
-- `release-bundle\veil-portable-3.1.5.zip` + `.sha256` + `veil-portable-3.1.5.json`
+- `release-bundle\veil-v3.1.6\veil.exe` + `.sha256` + `release-record.json`
+- `release-bundle\veil-setup-3.1.6.exe` + `.sha256`
+- `release-bundle\veil-portable-3.1.6.zip` + `.sha256` + `veil-portable-3.1.6.json`
 
 便携 zip 内含 `veil.portable` 标记；程序启动时若发现该标记且未显式设置 `VEIL_HOME`，配置、会话、版本历史、快照与崩溃日志都写到解压目录，不写 `%APPDATA%\Veil`。删除标记即回到常规行为。
 
@@ -59,8 +59,8 @@ pwsh -NoProfile -File tools/portable.ps1
 - 静默安装示例：
 
 ```powershell
-.\veil-setup-3.1.5-UNSIGNED-BETA.exe /VERYSILENT /CURRENTUSER /TASKS="associate,desktopicon"
-.\veil-setup-3.1.5-UNSIGNED-BETA.exe /VERYSILENT /ALLUSERS /TASKS="associate"
+.\veil-setup-3.1.6.exe /VERYSILENT /CURRENTUSER /TASKS="associate,desktopicon"
+.\veil-setup-3.1.6.exe /VERYSILENT /ALLUSERS /TASKS="associate"
 ```
 
 ## 3. 真机验收（逐项）
@@ -87,7 +87,7 @@ pwsh -NoProfile -File tools/portable.ps1
   2. 双击运行，记录 SmartScreen 文案（「Windows 已保护你的电脑」/「未知发布者」/直接运行）。
   3. 右键属性 → 勾选「解除锁定」后再运行，记录差异。
   4. `Get-AuthenticodeSignature .\veil-setup-*.exe | Format-List` 记录签名状态与发布者。
-- 预期：本轮 `UNSIGNED-BETA` 必须出现未知发布者/警告，**不得**记录为已信任；签名版应显示证书发布者名称，时间戳有效。SmartScreen 信誉需要真实下载量与时间，不能由本机构造。
+- 预期：本轮未签名产物必须出现未知发布者/警告，**不得**记录为已信任；签名版应显示证书发布者名称，时间戳有效。SmartScreen 信誉需要真实下载量与时间，不能由本机构造。
 - 证据：SmartScreen 截图、`Zone.Identifier`、签名输出、下载 URL 与时间。
 - 判定：未签名版本出现警告 = 符合预期；「没有警告」才是异常。
 
@@ -236,7 +236,7 @@ pwsh -NoProfile -File tools/portable.ps1
 ## 5. 未验证项与阻塞
 
 1. **Windows 构建与安装器编译**：本沙箱 Linux，缺 `clang-cl`、`lld-link`、`llvm-ar`、`rc.exe`、Inno Setup `ISCC` 与 Wine；`cargo xwin check --target x86_64-pc-windows-msvc` 在 `rquickjs-sys` 处失败。未产出 exe/安装器，未运行任何 Windows 行为。命令与日志见 [02-windows-build-attempt.txt](docs/qa/evidence/windows-acceptance-2026-12-19/02-windows-build-attempt.txt)。
-2. **签名与 SmartScreen**：本轮不签名、不创建 release/tag、不 push；`UNSIGNED-BETA` 不可作为对外发布资产。证书与 SmartScreen 信誉仍需外部条件。
+2. **签名与 SmartScreen**：本轮发布为 **UNSIGNED**（`release-record.json` 记录 `artifact_class=unsigned`），不得描述为已签名；证书与 SmartScreen 信誉仍需外部条件。
 3. **真机项 W1–W11**：全部 `NOT_RUN`；尤其四档 DPI、多屏混合 DPI、Mica、IME、GDI 打印、文件关联、单实例、安装/卸载/升级必须由真机执行。
 4. **触控**：代码未处理 `WindowEvent::Touch`，本轮不猜实现；真机若不可用记 FAIL 并进入已知限制。
 5. **未改 CI**：`.github/workflows/**` 未触碰；发布流水线仍由发布任务负责。

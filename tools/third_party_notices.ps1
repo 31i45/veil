@@ -40,8 +40,10 @@ function Invoke-CargoMetadata {
   $psi.UseShellExecute = $false
   $psi.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
   $process = [System.Diagnostics.Process]::Start($psi)
+  # stderr 必须与 stdout 并发读取：串行 ReadToEnd 会在 stderr 管道写满时死锁。
+  $stderrTask = $process.StandardError.ReadToEndAsync()
   $stdout = $process.StandardOutput.ReadToEnd()
-  $stderr = $process.StandardError.ReadToEnd()
+  $stderr = $stderrTask.GetAwaiter().GetResult()
   $process.WaitForExit()
   if ($process.ExitCode -ne 0) {
     throw "cargo metadata --locked failed with exit $($process.ExitCode): $($stderr.Trim())"

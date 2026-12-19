@@ -299,9 +299,6 @@ pub enum MenuAction {
     ToggleSourceMode,
     /// 全局阻止/允许远程图片（默认自动加载）。
     ToggleRemoteImages,
-    /// 文档统计：字数/行列写入状态栏提示（契约 §十一 第 7 条：
-    /// 退场态下统计必须能从菜单取得，菜单展开期间 chrome 不离场）。
-    DocumentStats,
     /// 视图缩放（3c-2）：放大/缩小一档、还原 100%。
     ZoomIn,
     ZoomOut,
@@ -460,12 +457,6 @@ pub const MENUS: [MenuDef; 4] = [
                 Key::MenuViewAllowRemoteImages,
                 Key::Empty,
                 MenuAction::ToggleRemoteImages,
-            ),
-            (Key::Empty, Key::Empty, MenuAction::Separator),
-            (
-                Key::MenuViewDocumentStats,
-                Key::Empty,
-                MenuAction::DocumentStats,
             ),
             (Key::Empty, Key::Empty, MenuAction::Separator),
             (

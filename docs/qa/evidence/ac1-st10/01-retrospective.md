@@ -10,7 +10,7 @@ AC-1 审美周期 · ST10 复盘（01）
 | chrome 出场/退场（顶+底同时、1 s 延迟、入场 ≤120 ms、`Esc Esc` ≤500 ms 召回、静息命中区 0、命中=绘制） | `chrome/mod.rs`、`app/frame.rs`、`chrome/paint.rs` | `ac1-st7-f01/02-gates.txt`、probe 10/0 |
 | 启动态修正（F-01）：指针 `(0,0)` 不再被当作在命中带 | `app/state.rs`、`frame.rs`、`qa.rs` | `ac1-st5-f01/01-fix.txt`、`ac1-st6-f01/01-st6-verification.md` |
 | 焦点压暗闭集 `{28,40,48}%`、默认 40%、三主题 × 三档 ≥3.0:1、单层遮罩 | `tokens.rs`、`theme/config.rs`、`paint/mod.rs`、设置行 | `ac1-st6` 矩阵、`theme_matrix_tests` |
-| 视图菜单「文档统计」+ 状态栏摘要 | `interaction_menu/dispatch.rs`、`i18n` | `app_tests/chrome_ui.rs` |
+| 视图菜单「文档统计」+ 状态栏摘要 | ~~`interaction_menu/dispatch.rs`、`i18n`~~ → 用户裁定 2026-12-20 移除菜单项（底栏常驻统计已足够），菜单动作 41→40 | `chrome/tests.rs`、`app_tests/chrome_ui.rs` |
 | 内部 RC `3.1.5-rc.1`（SBOM/侧车/record/回滚物） | `release-bundle/veil-v3.1.5-rc.1/` | `ac1-st9/03-st9-report.md` |
 | 发布门 | **fail-closed**：无证书 `SIGNING REQUIRED` exit 1 | `ac1-st9/01-failclosed.txt` |
 

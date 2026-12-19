@@ -567,19 +567,6 @@ fn status_line_reports_caret_line_col() {
     assert_eq!(right, "3 字 · 行 2，列 2");
 }
 
-/// 契约 §十一 第 7 条：退场态下字数/行列统计必须能从菜单取得。
-#[test]
-fn document_stats_menu_reports_words_line_and_column() {
-    let store = MemStore::default();
-    let (mut a, _) = app_dialogs("ab\n中c\n", Some("a.md"), false, &store, None, None);
-    a.editor.set_caret(6);
-    let _ = a.perform_menu(MenuAction::DocumentStats);
-    let notice = a.ui_state.chrome.notice.clone();
-    assert!(notice.contains("3 字"), "统计必须包含字数：{notice}");
-    assert!(notice.contains("行 2"), "统计必须包含行号：{notice}");
-    assert!(notice.contains("列 2"), "统计必须包含列号：{notice}");
-}
-
 // ---- 信任显性化：保存态（已保存 HH:MM / 未保存 / 失败可行动提示） ----
 
 /// 隐藏半周期内收到输入活跃信号：下一次 tick 必须把光标拉回可见。

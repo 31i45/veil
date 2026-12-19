@@ -118,10 +118,6 @@ fn main() {
     (Key::MenuViewSourceMode, "Source Mode"),
     (Key::MenuViewFocusMode, "Focus Mode"),
     (Key::MenuViewAllowRemoteImages, "Allow Remote Images"),
-    (
-        Key::MenuViewDocumentStats,
-        "Document Statistics (Words / Line / Column)",
-    ),
     (Key::MenuViewSettings, "Settings…"),
     (Key::MenuHelp, "Help"),
     (Key::MenuHelpAbout, "About Veil"),

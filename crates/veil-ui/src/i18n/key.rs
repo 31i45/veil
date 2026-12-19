@@ -69,7 +69,6 @@ keys! {
     MenuViewFocusMode => "menu.view.focus_mode";
     MenuViewTypewriter => "menu.view.typewriter";
     MenuViewAllowRemoteImages => "menu.view.allow_remote_images";
-    MenuViewDocumentStats => "menu.view.document_stats";
     MenuViewSettings => "menu.view.settings";
     MenuHelp => "menu.help";
     MenuHelpAbout => "menu.help.about";

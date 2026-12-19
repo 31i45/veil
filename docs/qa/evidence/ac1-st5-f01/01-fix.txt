@@ -44,7 +44,7 @@ AC-1 ST5 回退修复 · F-01 启动态指针判定（01）
 - `crates/veil-ui/src/paint/mod.rs` 压暗注释：55% → 48%。
 - `docs/pipeline/ac-1-aesthetic-cycle.md` §1 焦点压暗事实行与 §4 EP-3 阈值（120 → 500 ms）。
 
-## 6. ST6 复核（首轮 FAIL）后的门禁补强（提交 6c2c9a1 系列）
+## 6. ST6 复核（首轮 FAIL）后的门禁补强（提交 340d9fa）
 ST6 判定产品行为成立（M1 可红），但证据链有两处盲区，退回 ST5 补强：
 
 | ST6 发现 | 补强 |

@@ -11,7 +11,7 @@
 | 项 | 值 |
 |---|---|
 | 周期 | **AC-1 审美周期**（Calmly Writer + Script + Online 参照） |
-| 当前阶段 | **ST5 回退修复完成（F-01 已落地），待 ST6 独立复核** |
+| 当前阶段 | **ST6 复核 PASS（F-01 修复），待 ST7 复集成** |
 | ST0 出口 | 已冻结（提交 `03fba42`，章程 §C） |
 | ST1 出口 | 已产出基线（本文 §1）；像素基线 v0 已实测（§1.3），覆盖缺口见 §1.4 |
 | ST2 出口 | 已冻结登记（R-07 / R-08 / R-24 / R-25 可排期；R-26 判 `参照保留`），见 §3 |
@@ -22,7 +22,7 @@
 | ST6 出口 | **独立验证 PASS**（三轮：FAIL → FAIL → PASS，13 条条款追溯全过，4 组突变全部可红）；报告 [`05-st6-report.md`](../qa/evidence/ac1-st6/05-st6-report.md) |
 | ST7 出口 | **集成回归 PASS**（core → visual → qa → docs 顺序合入；全量测试除既有环境红外全绿；体积 14,562,304 B、启动 190 ms 达标）；冒烟 `NOT_RUN`（环境注入 `Character("0")`，pre-AC-1 同样失败）；报告 [`05-st7-report.md`](../qa/evidence/ac1-st7/05-st7-report.md) |
 | ST8 出口 | **红队否决，不放行**：F-01 启动态指针 `(0,0)` 被当命中带 ⇒ chrome 常驻（S-1 证据盲区）；F-02 章程 S-3 仍写 55%；发布记录 failed、无回滚包。结论与风险登记见 [`03-verdict.md`](../qa/evidence/ac1-st8/03-verdict.md) |
-| 下一条队列 | **ST6 独立复核（突变反证）→ ST7 复集成 → ST8 红队复验** |
+| 下一条队列 | **ST7 复集成（全量/体积/启动/冒烟 NOT_RUN）→ ST8 红队复验** |
 | 基线 HEAD（测量时） | `03fba42`（2026-12-19，ST0 章程提交；ST1 文档提交后 HEAD 前进一格属预期） |
 | 工具链 | cargo / rustc `1.99.1`（本机，Windows 11） |
 | 参照树版本 | `docs/reference/calmly-parity-tree.md`（R24：新增 Script 枝 §3.O，Online 复验见「文首之二」） |
@@ -208,4 +208,5 @@ ST4 设计冻结 → ST5 实现窗（5/5）→ ST6 独立验证 → ST7 集成�
 | ST8 红队 checklist | [`02-red-team-checklist.md`](../qa/evidence/ac1-st8/02-red-team-checklist.md) |
 | ST8 否决结论与风险登记 | [`03-verdict.md`](../qa/evidence/ac1-st8/03-verdict.md) |
 | ST5 回退修复 F-01（启动态指针判定） | [`01-fix.txt`](../qa/evidence/ac1-st5-f01/01-fix.txt) |
+| ST6 复核 F-01（首轮 FAIL → PASS） | [`01-st6-verification.md`](../qa/evidence/ac1-st6-f01/01-st6-verification.md) |
 | 参照树 | [`docs/reference/calmly-parity-tree.md`](../reference/calmly-parity-tree.md) |

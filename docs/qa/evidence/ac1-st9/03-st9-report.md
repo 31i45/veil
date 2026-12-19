@@ -14,7 +14,7 @@ HEAD：`556ecd3`（版本号 3.1.5-rc.1；RC 在**干净 detached worktree** @ 5
 ## 2. 产物（内部 unsigned-beta，不得发布）
 | 项 | 值 |
 |---|---|
-| 路径 | `release-bundle/veil-v3.1.5-rc.1/`（exe / sha256 侧车 / pdb / SBOM / 合规四件 / record；由干净 worktree 构建后复制回主树） |
+| 路径 | `release-bundle/veil-v3.1.5-rc.1/`（exe / sha256 侧车 / pdb / SBOM / 合规四件 / record；由干净 worktree 构建后复制回主树）；另附 `veil-signed-local.exe`（本地自签名，见 §3 与 `06-local-signing.txt`） |
 | 字节 | 14,579,200 B（13.90 MiB ≤ 14 MiB） |
 | SHA-256 前 16 | `375d5833019cad7e`（exe = bundle exe = 侧车 = record 一致） |
 | 内嵌 commit | `556ecd3`（record `build.commit=556ecd3`，无 `-dirty`；工作树 clean） |
@@ -24,8 +24,8 @@ HEAD：`556ecd3`（版本号 3.1.5-rc.1；RC 在**干净 detached worktree** @ 5
 ## 3. 发布门 check 逐条
 | 检查 | 结果 |
 |---|---|
-| `signtool verify /pa /all /v` | **NOT_RUN**（无签名产物；无证书环境） |
-| RFC3161 时间戳 | **NOT_RUN**（未签名） |
+| `signtool verify /pa /all /v` | **本地自签名 PASS**：`Status=Valid`、`Successfully verified`（`veil-signed-local.exe`，sha 前 16 `A4023972743F6239`）；公开信任/正式签名 **NOT_RUN** |
+| RFC3161 时间戳 | **PASS（本地签名物）**：`TimestampVerified=True`（DigiCert TSA）；正式发布链路 NOT_RUN |
 | 签名 fail-closed | **PASS**：无 `-AllowUnsignedBeta` 时 `SIGNING REQUIRED` → exit 1（[`01-failclosed.txt`](./01-failclosed.txt)） |
 | SBOM 与 `Cargo.lock` 一致 | **PASS**（362 == 362） |
 | SHA-256 侧车 | **PASS**（归档前后复校一致） |
@@ -34,12 +34,15 @@ HEAD：`556ecd3`（版本号 3.1.5-rc.1；RC 在**干净 detached worktree** @ 5
 
 ## 4. 为什么不发布
 - `signing.status=unsigned-beta`、`release_ready=false`：按章程 §C5 第 5 条与阶段机 ST9
-  「无签名、无 SBOM 的正式发布 = 禁止」，只产内部构建。
+  「无签名、无 SBOM 的正式发布 = 禁止」，只产内部构建。本地自签名（`06-local-signing.txt`）
+  只证明签名机制与时间戳可用，**不构成公开信任**。
 - 未移动/新增 tag：`v3.1.5` 仍指向 `a38fcae`；本 RC 以 `3.1.5-rc.1` 标识区分。
-- 安装包与 SmartScreen/时间戳验证留待有证书的发布环境（ST9 重入条件）。
+- `release.ps1` Step 7 冒烟被**环境按键注入**阻塞（close-timeout，独立探针已复现），
+  因此签名步骤改为同组函数手动执行并独立验证；安装包与 SmartScreen/时间戳的正式链路
+  留待有 CA 证书的发布环境。
 
 ## 5. NOT_RUN（如实）
-1. Authenticode 签名 / RFC3161 时间戳 / SmartScreen。
+1. 正式 CA 签名 / 公开信任链 / SmartScreen（本地自签名与 RFC3161 时间戳已验证，见 [`06-local-signing.txt`](./06-local-signing.txt)）。
 2. 本机安装/卸载/升级 smoke（用户裁定跳过）。
 3. 真机 150% DPI / Mica / 字体回退截图。
 4. S-6 五名非作者走查。

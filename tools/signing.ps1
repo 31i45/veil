@@ -55,7 +55,7 @@ function Test-VeilCertificateUsable {
     throw "$Description expired at $($notAfter.ToString('o'))."
   }
   $ekuOid = Get-VeilCodeSigningEkuOid
-  $eku = @($Certificate.EnhancedKeyUsageList | ForEach-Object { $_.ObjectId.Value })
+  $eku = @($Certificate.EnhancedKeyUsageList | ForEach-Object { $_.ObjectId })
   if ($eku.Count -gt 0 -and $eku -notcontains $ekuOid) {
     throw "$Description does not carry the Code Signing EKU ($ekuOid)."
   }
@@ -123,7 +123,7 @@ function Import-VeilSigningCertificate {
   $ekuOid = Get-VeilCodeSigningEkuOid
   $usable = @($imported | Where-Object {
     $_.HasPrivateKey -and
-    @($_.EnhancedKeyUsageList | ForEach-Object { $_.ObjectId.Value }) -contains $ekuOid
+    @($_.EnhancedKeyUsageList | ForEach-Object { $_.ObjectId }) -contains $ekuOid
   } | Sort-Object NotAfter -Descending)
 
   if ($usable.Count -eq 0) {

@@ -735,11 +735,20 @@ fn strikethrough_nests_strong() {
 }
 
 #[test]
-fn strikethrough_unclosed_empty_or_single_tilde_is_text() {
+fn strikethrough_unclosed_or_empty_is_text() {
     assert_eq!(sexp(&parse("~~a")), ""); // 未闭合
     assert_eq!(sexp(&parse("~~~~")), ""); // 空内容
-    assert_eq!(sexp(&parse("a ~x~ b")), ""); // 单 `~` 为纯文本
     assert_eq!(sexp(&parse("a ~1 b ~2")), ""); // 价格风单波浪线不误判
+}
+
+#[test]
+fn single_tilde_pair_is_subscript() {
+    // 单 `~` 不再是纯文本：`~x~` 是 Typora 下标简写（见 try_sup_sub）
+    let text = "a ~x~ b";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 1);
+    assert_eq!(sup_sub_tag(&ns[0]), Some(HtmlTag::Sub));
+    assert_eq!(&text[ns[0].content.start..ns[0].content.end], "x");
 }
 
 #[test]
@@ -1430,4 +1439,105 @@ fn html_autolink_not_affected() {
     // try_html 在 autolink 形态（无空白 + 含 :/@）时应返回 None，交给 try_autolink
     assert_eq!(sexp(&parse("<a+b+c:d>")), "Link[0..9 c=1..8 url=1..8]");
     assert_eq!(sexp(&parse("<a@b.c>")), "Link[0..7 c=1..6 url=1..6]");
+}
+
+// ===== 上下标（Typora 简写）：`^上^` / `~下~` =====
+
+/// 上下标节点的标签（非 Html 节点返回 None）。
+fn sup_sub_tag(n: &InlineNode) -> Option<HtmlTag> {
+    match n.kind {
+        InlineKind::Html { tag, .. } => Some(tag),
+        _ => None,
+    }
+}
+
+#[test]
+fn superscript_basic() {
+    let text = "E = mc^2^";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 1);
+    assert_eq!(sup_sub_tag(&ns[0]), Some(HtmlTag::Sup));
+    assert_eq!(&text[ns[0].content.start..ns[0].content.end], "2");
+    assert_eq!((ns[0].range.start, ns[0].range.end), (6, 9));
+}
+
+#[test]
+fn subscript_basic() {
+    let text = "H~2~O";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 1);
+    assert_eq!(sup_sub_tag(&ns[0]), Some(HtmlTag::Sub));
+    assert_eq!(&text[ns[0].content.start..ns[0].content.end], "2");
+}
+
+#[test]
+fn sup_sub_reject_whitespace_empty_and_unclosed() {
+    assert_eq!(sexp(&parse("x^a b^")), ""); // 含空白
+    assert_eq!(sexp(&parse("x^2")), ""); // 未闭合
+    assert_eq!(sexp(&parse("^^")), ""); // 空内容
+    assert_eq!(sexp(&parse("x\\^2^")), ""); // 开标记被转义
+    assert_eq!(sexp(&parse("a ~ b ~ c")), ""); // 两侧空白的 `~` 是普通字符
+}
+
+#[test]
+fn strikethrough_wins_over_subscript() {
+    // `~~` 优先归删除线，不会被拆成两个下标
+    let ns = parse("~~a~~");
+    assert_eq!(ns.len(), 1);
+    assert_eq!(ns[0].kind, InlineKind::Strikethrough);
+}
+
+#[test]
+fn sup_sub_adjacent_splits() {
+    // 相邻两个上标：`^^` 的第一个字符闭合前一个，第二个开启后一个
+    let text = "^甲^^乙^";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 2);
+    assert!(ns.iter().all(|n| sup_sub_tag(n) == Some(HtmlTag::Sup)));
+    assert_eq!(&text[ns[0].content.start..ns[0].content.end], "甲");
+    assert_eq!(&text[ns[1].content.start..ns[1].content.end], "乙");
+    // 下标后紧跟删除线：`~~~` 的第一个 `~` 闭合下标，其余开删除线
+    let text = "~甲~~~乙~~";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 2);
+    assert_eq!(sup_sub_tag(&ns[0]), Some(HtmlTag::Sub));
+    assert_eq!(ns[1].kind, InlineKind::Strikethrough);
+    assert_eq!(&text[ns[1].content.start..ns[1].content.end], "乙");
+}
+
+#[test]
+fn sup_sub_children_are_parsed() {
+    let ns = parse("^**a**^");
+    assert_eq!(ns.len(), 1);
+    assert_eq!(sup_sub_tag(&ns[0]), Some(HtmlTag::Sup));
+    assert_eq!(ns[0].children.len(), 1);
+    assert_eq!(ns[0].children[0].kind, InlineKind::Strong);
+}
+
+#[test]
+fn sup_sub_multibyte_offsets_are_bytes() {
+    let text = "中文^甲^";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 1);
+    assert_eq!((ns[0].range.start, ns[0].range.end), (6, 11));
+    assert_eq!(&text[ns[0].content.start..ns[0].content.end], "甲");
+}
+
+// ===== TeX 分隔符别名：`\(…\)` / `\[…\]` =====
+
+#[test]
+fn math_alias_paren() {
+    let text = "行内 \\(x+y\\) 公式";
+    let ns = parse(text);
+    assert_eq!(ns.len(), 1);
+    assert_eq!(ns[0].kind, InlineKind::Math);
+    assert_eq!(&text[ns[0].content.start..ns[0].content.end], "x+y");
+}
+
+#[test]
+fn math_alias_rejects_empty_unclosed_or_bracket_form() {
+    assert_eq!(sexp(&parse("\\(\\)")), "");
+    assert_eq!(sexp(&parse("\\(x+y")), ""); // 无闭合，保持字面
+                                            // `\[…\]` 是转义方括号，不做公式别名（CommonMark 语义）
+    assert_eq!(sexp(&parse("\\[a^2\\]")), "");
 }

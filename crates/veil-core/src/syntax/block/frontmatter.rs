@@ -1,12 +1,13 @@
-/// Front Matter 围栏开标记：`---` 或 `+++`（≥3 字符，无 info string、无缩进）。
-/// 返回分隔符字节和长度。只在文档首行命中（调用方约束）。
+/// Front Matter 围栏开标记：`---`（YAML）、`+++`（TOML）或 `;;;`（JSON）
+/// （≥3 字符，无 info string、无缩进）。返回分隔符字节和长度。
+/// 只在文档首行命中（调用方约束）。
 pub(super) fn frontmatter_open(line: &str) -> Option<(u8, usize)> {
     // 围栏必须在行首（不允许缩进）：缩进的 `---` 在 CommonMark 里是分隔线/缩进代码，
     // 不能吞掉整篇文档。
     let t = line;
     let b = t.as_bytes();
     let ch = *b.first()?;
-    if ch != b'-' && ch != b'+' {
+    if ch != b'-' && ch != b'+' && ch != b';' {
         return None;
     }
     let mut n = 0usize;
@@ -94,9 +95,21 @@ pub(super) fn looks_like_toml_frontmatter(lines: &[&str]) -> bool {
         })
 }
 
+/// JSON Front Matter body 判定（`;;;` 围栏）：整体去空白后必须是 `{…}` 或 `[…]`。
+/// 只看首尾括号，不解析 JSON——解析失败由渲染层按源码卡片降级，不吞正文。
+pub(super) fn looks_like_json_frontmatter(lines: &[&str]) -> bool {
+    let joined = lines.join("\n");
+    let t = joined.trim();
+    !t.is_empty()
+        && ((t.starts_with('{') && t.ends_with('}')) || (t.starts_with('[') && t.ends_with(']')))
+}
+
 /// v0 数学块标记（pandoc 风格 `$$`）：`$$` 独占行 = 开/闭标记（Some(false)）；
 /// `$$x$$` 单行自足（Some(true)，要求内容非空即标记长 > 4）。
 /// `$$x`（开标记后随同行内容且不闭合）不算标记——独占行约束收紧误判面。
+///
+/// 不认 `\[`/`\]`：CommonMark 里 `\[` 是转义方括号，任何形式的块级接管都会把
+/// 作者写的字面括号变成公式（`CASE-INL-022` 因此回归），故块级只保留 `$$`。
 pub(super) fn math_marker(t: &str) -> Option<bool> {
     if !t.starts_with("$$") {
         return None;

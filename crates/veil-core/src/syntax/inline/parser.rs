@@ -244,6 +244,15 @@ impl<'a> InlineParser<'a> {
                 break;
             }
             if let Some(after) = rest.strip_prefix('\\') {
+                // TeX 公式定界符 `\(…\)` / `\[…\]`：此处的反斜杠不是转义符，
+                // 须先于通用转义分支判定。`\\` 会被上一轮转义分支成对消费，
+                // 因此走到这里时前导反斜杠必为奇数个，无需再做奇偶判定。
+                if depth < MAX_INLINE_DEPTH {
+                    if let Some(node) = self.try_math_alias() {
+                        toks.push(Tok::Node(node, 0));
+                        continue;
+                    }
+                }
                 // 转义 ASCII 标点则两字符皆为纯文本；否则 `\` 自身为普通字符
                 match after.chars().next() {
                     Some(c) if is_escapable(c) => self.pos += 1 + c.len_utf8(),
@@ -259,6 +268,7 @@ impl<'a> InlineParser<'a> {
                     .or_else(|| self.try_math())
                     .or_else(|| self.try_strikethrough(depth))
                     .or_else(|| self.try_highlight(depth))
+                    .or_else(|| self.try_sup_sub(depth))
                     .or_else(|| self.try_footnote_ref())
                     .or_else(|| self.try_image())
                     .or_else(|| {
@@ -509,6 +519,48 @@ impl<'a> InlineParser<'a> {
         ))
     }
 
+    /// TeX 分隔符别名 `\(…\)`：与 `$…$` 等价的行内公式（pandoc/KaTeX 生态常见写法），
+    /// 内容为内部 TeX 源码，产出同一种 `InlineKind::Math`，三个渲染通道无需分叉。
+    /// 括号内的 `\)` 若被反斜杠转义（`\\)`）不算闭合。
+    ///
+    /// 只认圆括号形式：`\[…\]` 在 CommonMark 里是转义方括号，块级/行内接管都会把作者
+    /// 写的字面括号变成公式（`CASE-INL-022` 回归），故不做。
+    fn try_math_alias(&mut self) -> Option<InlineNode> {
+        let rest = &self.s[self.pos..];
+        if !rest.starts_with("\\(") {
+            return None;
+        }
+        let close = b')';
+        let start = self.pos;
+        let bytes = rest.as_bytes();
+        let mut i = 2usize;
+        let rel = loop {
+            let c = *bytes.get(i)?;
+            if c == b'\\' {
+                if bytes.get(i + 1) == Some(&close) {
+                    break i;
+                }
+                i += 2; // 转义字符连同其后的字节整体跳过
+                continue;
+            }
+            i += 1;
+        };
+        if rel == 2 {
+            return None; // 空公式不开节点
+        }
+        let content_start = start + 2;
+        let content_end = content_start + (rel - 2);
+        self.pos = content_end + 2;
+        Some(self.node(
+            InlineKind::Math,
+            start,
+            content_start,
+            content_end,
+            None,
+            Vec::new(),
+        ))
+    }
+
     /// `$math$`：内容非空、首尾非空格、闭 `$` 后不随数字（pandoc 规则）。
     /// 反斜杠转义的 `\$` 不是闭定界符（`$6 \$` 保持纯文本）。
     fn try_math(&mut self) -> Option<InlineNode> {
@@ -543,7 +595,7 @@ impl<'a> InlineParser<'a> {
     }
 
     /// `~~del~~`（GFM 删除线）：最近闭标记成节点，内容非空，子节点递归。
-    /// 单个 `~` 为纯文本（下标语法不在 v0 范围）。
+    /// 单个 `~` 归下标（`try_sup_sub`），双连 `~~` 归本分支。
     fn try_strikethrough(&mut self, depth: usize) -> Option<InlineNode> {
         if !self.s[self.pos..].starts_with("~~") {
             return None;
@@ -632,6 +684,79 @@ impl<'a> InlineParser<'a> {
             start,
             start + 2,
             content_end,
+            None,
+            children,
+        ))
+    }
+
+    /// `^上^` 上标 / `~下~` 下标（Typora 简写语法）：内容非空、不含空白、不跨行；
+    /// 闭标记是任意一个未转义的同类定界符（`~~` 在开标记位置归删除线，故下标只在
+    /// 单 `~` 处开启）。
+    ///
+    /// 产出 `InlineKind::Html { tag: Sup/Sub }`：与作者手写 `<sup>`/`<sub>` 共用同一条
+    /// 渲染路径（视图缩字号+抬/降基线、HTML 导出 `<sup>`、PDF 缩放已在既有代码里就绪），
+    /// 不为简写另开一套渲染分支，避免三个通道各写一遍导致画面分叉。
+    /// 转义 `\^` / `\~` 由主循环转义分支消费，不会进本函数。
+    ///
+    /// 闭标记取「遇到的第一个同类字符」，因此 `^甲^^乙^` 解析为两个上标、
+    /// `~甲~~~乙~~` 解析为下标 + 删除线（与 GFM 删除线的连号优先级一致）。
+    fn try_sup_sub(&mut self, depth: usize) -> Option<InlineNode> {
+        let ch = *self.s.as_bytes().get(self.pos)?;
+        if ch != b'^' && ch != b'~' {
+            return None;
+        }
+        // `~~` 是删除线开标记：本函数不抢（删除线分支在前，未闭合时才落到这里）。
+        if ch == b'~' && self.s[self.pos..].starts_with("~~") {
+            return None;
+        }
+        let b = self.s.as_bytes();
+        let start = self.pos;
+        let mut i = start + 1;
+        let close = loop {
+            let c = *b.get(i)?;
+            // 空白/换行出现在内容里：不构成上下标（保持一致的可预期边界）
+            if c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' {
+                return None;
+            }
+            if c == b'\\' {
+                // 转义字符连同其后一字节整体跳过：`~a\~b~` 里的 `\~` 不作闭标记
+                i += 2;
+                continue;
+            }
+            if c == ch {
+                break i;
+            }
+            i += 1;
+        };
+        if close == start + 1 {
+            return None; // 空内容（`^^` / `~~`）不开节点
+        }
+        let content_start = start + 1;
+        let mut sub = InlineParser {
+            s: &self.s[content_start..close],
+            base: self.base + content_start,
+            refs: self.refs,
+            pos: 0,
+            bracket_pairs: Vec::new(),
+            resolved_prefix: Vec::new(),
+            backtick_runs: Vec::new(),
+            adjacent_highlight_open: None,
+        };
+        let children = sub.parse_until(None, true, depth + 1);
+        self.pos = close + 1;
+        let tag = if ch == b'^' {
+            HtmlTag::Sup
+        } else {
+            HtmlTag::Sub
+        };
+        Some(self.node(
+            InlineKind::Html {
+                tag,
+                attrs: Default::default(),
+            },
+            start,
+            content_start,
+            close,
             None,
             children,
         ))

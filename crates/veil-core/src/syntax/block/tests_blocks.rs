@@ -1047,3 +1047,31 @@ fn table_from_paragraph_tail() {
         [(BlockKind::Paragraph, 0, 1), (BlockKind::Table, 1, 3)]
     );
 }
+
+// ===== JSON Front Matter（`;;;`）=====
+
+#[test]
+fn json_frontmatter_recognized() {
+    let b = Buffer::new(";;;\n{\"title\": \"测试\"}\n;;;\n\n正文\n");
+    let bs = kinds(&b);
+    assert_eq!(bs.len(), 2);
+    assert!(matches!(bs[0].0, BlockKind::FrontMatter(_)));
+    assert_eq!((bs[0].1, bs[0].2), (0, 3));
+    assert_eq!(bs[1].0, BlockKind::Paragraph);
+}
+
+#[test]
+fn json_frontmatter_rejects_non_json_body() {
+    // 非 JSON 形态：不得当元数据吞掉，`;;;` 行按正文可见
+    let b = Buffer::new(";;;\ntitle = x\n;;;\n");
+    assert_eq!(kinds(&b), [(BlockKind::Paragraph, 0, 3)]);
+}
+
+#[test]
+fn json_frontmatter_multiline_object() {
+    let b = Buffer::new(";;;\n{\n  \"a\": 1\n}\n;;;\n\n正文\n");
+    let bs = kinds(&b);
+    assert_eq!(bs.len(), 2);
+    assert!(matches!(bs[0].0, BlockKind::FrontMatter(_)));
+    assert_eq!((bs[0].1, bs[0].2), (0, 5));
+}

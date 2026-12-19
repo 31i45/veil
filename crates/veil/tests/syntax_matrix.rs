@@ -32,9 +32,9 @@ const ADJ_TOTAL: usize = ADJ_UNITS * ADJ_UNITS;
 const ADJ_FRONT_MATTER: usize = 17;
 const ADJ_NA_REASON: &str = "FrontMatter 仅识别于文档首块";
 
-/// 生成式行内相邻矩阵（ADJI）：12 个行内单元 × 12 × 2 种边界 = 288 个用例。
+/// 生成式行内相邻矩阵（ADJI）：14 个行内单元 × 14 × 2 种边界 = 392 个用例。
 const ADJI_GROUP: &str = "ADJI";
-const ADJ_INLINE_UNITS: usize = 12;
+const ADJ_INLINE_UNITS: usize = 14;
 const ADJ_INLINE_BOUNDARIES: usize = 2;
 const ADJI_TOTAL: usize = ADJ_INLINE_UNITS * ADJ_INLINE_UNITS * ADJ_INLINE_BOUNDARIES;
 
@@ -53,7 +53,7 @@ const ADJC_GOLDEN: [usize; 20] = [
 const ADJN_GROUP: &str = "ADJN";
 const ADJN_TOTAL: usize = ADJ_TOTAL;
 
-/// 生成式行内边界矩阵（ADJI2）：12×12×6 = 864。
+/// 生成式行内边界矩阵（ADJI2）：14×14×6 = 1176。
 const ADJI2_GROUP: &str = "ADJI2";
 const ADJI2_BOUNDARIES: [&str; 6] = ["\n", "。", "，", "）", ".", ","];
 const ADJI2_TOTAL: usize = ADJ_INLINE_UNITS * ADJ_INLINE_UNITS * ADJI2_BOUNDARIES.len();
@@ -1721,7 +1721,7 @@ struct InlineUnitSpec {
     pdf_label: bool,
 }
 
-/// 12 个行内单元。标签恒为 CJK（甲/乙），图片复用 `image_fixture_dir` 的 1×1 PNG。
+/// 14 个行内单元。标签恒为 CJK（甲/乙），图片复用 `image_fixture_dir` 的 1×1 PNG。
 const INLINE_UNITS: [InlineUnitSpec; ADJ_INLINE_UNITS] = [
     InlineUnitSpec {
         name: "Strong",
@@ -1813,6 +1813,22 @@ const INLINE_UNITS: [InlineUnitSpec; ADJ_INLINE_UNITS] = [
         label_html: LabelHtml::Present,
         pdf_label: true,
     },
+    // Typora 简写上下标：解析层产出 `Html { tag: Sup/Sub }`，与手写 `<sup>`/`<sub>`
+    // 共用同一条渲染路径，故节点类型仍是 Html，只有导出的标签不同。
+    InlineUnitSpec {
+        name: "Superscript",
+        kind: Some("Html"),
+        marker: Some("<sup"),
+        label_html: LabelHtml::Present,
+        pdf_label: true,
+    },
+    InlineUnitSpec {
+        name: "Subscript",
+        kind: Some("Html"),
+        marker: Some("<sub"),
+        label_html: LabelHtml::Present,
+        pdf_label: true,
+    },
 ];
 
 /// 行内单元夹具。`label` 为该单元的甲/乙标签（HtmlSelfClosed 无标签）。
@@ -1830,6 +1846,8 @@ fn inline_unit_source(unit: usize, label: &str) -> String {
         9 => format!("<kbd>{label}</kbd>"),
         10 => "<br />".to_string(),
         11 => format!("<foo>{label}</foo>"),
+        12 => format!("^{label}^"),
+        13 => format!("~{label}~"),
         _ => unreachable!("未知行内单元序号 {unit}"),
     }
 }
@@ -1892,7 +1910,7 @@ fn inline_expected_kinds(a: usize, b: usize, no_space: bool) -> Vec<&'static str
 /// 曾是「既不开也不闭」的死区，整段降级为纯文本；`try_highlight` 现允许该 4 连 run
 /// 的前两个闭合、后两个开启，解析为两个 Highlight（见报告「已修复」条目）。
 const ADJI_FIXED_DEFECTS: [(usize, &str); 1] = [(
-    184,
+    212,
     "Highlight + Highlight（无空格，`==甲====乙==`）：`=` run 长度 4 曾既不能开也不能闭，整段降级为纯文本；`try_highlight` 的 4 连等号边界规则已修复，现解析出两个 Highlight 并导出两个 `<mark>`",
 )];
 
@@ -4708,7 +4726,7 @@ fn write_report(rows: &[Row], stats: &MatrixStats, adj_na: &[&Case], adjn_na: &[
     let mut out = String::new();
     out.push_str("# 语法矩阵测试报告（2026-11-27）\n\n");
     out.push_str(&format!(
-        "- 语料：`docs/qa/syntax-matrix.md`（契约 200 条，解析校验通过 {corpus_cases}）\n- 生成式块级相邻（ADJB）：{adj_total} 个有序对（18×18），执行 {adj_exec}，N/A {}\n- 生成式行内相邻（ADJI）：{adji_total} 个用例（12×12×2 边界），执行 {adji_exec}，N/A 0\n- 生成式容器内容（ADJC）：{adjc_total} 个用例（5 类容器×18 单元），执行 {adjc_exec}，N/A 0\n- 生成式块级单换行（ADJN）：{adjn_total} 个有序对（18×18），执行 {adjn_exec}，N/A {}\n- 生成式行内边界（ADJI2）：{adji2_total} 个用例（12×12×6 边界），执行 {adji2_exec}，N/A 0\n- 生成式容器内相邻（ADJC2）：{adjc2_total} 个用例（5×18 自相邻 + 5×4 跨类型），执行 {adjc2_exec}，N/A 0\n- 嵌套容器（ADJX）：{adjx_total} 个组合（3×3），执行 {adjx_exec}，N/A 0\n- 用例总数：{total_cases}\n- 金样：`docs/qa/golden/html/<CASE>.html`（{golden_count} 份；ADJB/ADJI/ADJC/ADJN/ADJI2/ADJC2/ADJX 抽样，`UPDATE_GOLDEN=1` 时更新）\n- 相邻矩阵全量 HTML 摘要：`docs/qa/adjacency-digest.txt`（{adj_exec}+{adji_exec}+{adjc_exec}+{adjn_exec}+{adji2_exec}+{adjc2_exec}+{adjx_exec} 行 SHA-256，运行时重算比对）\n- 命令：`cargo test -p veil --test syntax_matrix`\n\n",
+        "- 语料：`docs/qa/syntax-matrix.md`（契约 200 条，解析校验通过 {corpus_cases}）\n- 生成式块级相邻（ADJB）：{adj_total} 个有序对（18×18），执行 {adj_exec}，N/A {}\n- 生成式行内相邻（ADJI）：{adji_total} 个用例（14×14×2 边界），执行 {adji_exec}，N/A 0\n- 生成式容器内容（ADJC）：{adjc_total} 个用例（5 类容器×18 单元），执行 {adjc_exec}，N/A 0\n- 生成式块级单换行（ADJN）：{adjn_total} 个有序对（18×18），执行 {adjn_exec}，N/A {}\n- 生成式行内边界（ADJI2）：{adji2_total} 个用例（14×14×6 边界），执行 {adji2_exec}，N/A 0\n- 生成式容器内相邻（ADJC2）：{adjc2_total} 个用例（5×18 自相邻 + 5×4 跨类型），执行 {adjc2_exec}，N/A 0\n- 嵌套容器（ADJX）：{adjx_total} 个组合（3×3），执行 {adjx_exec}，N/A 0\n- 用例总数：{total_cases}\n- 金样：`docs/qa/golden/html/<CASE>.html`（{golden_count} 份；ADJB/ADJI/ADJC/ADJN/ADJI2/ADJC2/ADJX 抽样，`UPDATE_GOLDEN=1` 时更新）\n- 相邻矩阵全量 HTML 摘要：`docs/qa/adjacency-digest.txt`（{adj_exec}+{adji_exec}+{adjc_exec}+{adjn_exec}+{adji2_exec}+{adjc2_exec}+{adjx_exec} 行 SHA-256，运行时重算比对）\n- 命令：`cargo test -p veil --test syntax_matrix`\n\n",
         adj_total - adj_exec,
         adjn_total - adjn_exec
     ));

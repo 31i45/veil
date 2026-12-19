@@ -653,20 +653,20 @@ A &amp; B &copy; 2026
 ### CASE-INL-010 上标
 - 源：
 ```md
-E = mc<sup>2</sup>
+E = mc^2^
 ```
-- 期望：sup 保留，指数上标显示。
+- 期望：`^x^` 简写渲染为 `<sup>`，指数上标显示，两侧 `^` 不显示。
 - 表面：ALL
-- 检查：html_contains=<sup>2</sup>
+- 检查：blocks=1; kinds=Paragraph; html_contains=<sup>2</sup>; html_not_contains=^2^
 
 ### CASE-INL-011 下标
 - 源：
 ```md
-H<sub>2</sub>O
+H~2~O
 ```
-- 期望：sub 保留，2 为下标。
+- 期望：`~x~` 简写渲染为 `<sub>`，2 为下标，两侧 `~` 不显示；`~~` 仍归删除线。
 - 表面：ALL
-- 检查：html_contains=<sub>2</sub>
+- 检查：blocks=1; kinds=Paragraph; html_contains=<sub>2</sub>; html_not_contains=~2~
 
 ### CASE-INL-012 键盘按键 kbd
 - 源：
@@ -984,12 +984,12 @@ H<sub>2</sub>O
 - 表面：ALL
 - 检查：html_contains=alt="截图"; html_not_contains=<my file.png>
 
-### CASE-IMG-012 Typora 尺寸语法（=宽x高）不被识别时保留原文
+### CASE-IMG-012 尺寸简写（=宽x高）不被识别时保留原文
 - 源：
 ```md
 ![甲](a.png =100x50)
 ```
-- 期望：本版不支持 Typora 的 `=宽x高` 尺寸语法（显式尺寸仅经 `<img width height>`）；不识别时整段保留为字面文本，不产生图片、不吞字符。
+- 期望：本版不支持 `=宽x高` 尺寸简写（该写法见于部分 Markdown 工具与服务，Typora 官方文档只承诺 `<img width/style>`）；不识别时整段保留为字面文本，不产生图片、不吞字符。显式尺寸请用 `<img width height>`。
 - 表面：ALL
 - 检查：blocks=1; kinds=Paragraph; html_contains=![甲](a.png =100x50); html_not_contains=<img
 
@@ -1580,31 +1580,31 @@ fn main() {}
 ```md
 :smile: ^上^ ~下~ {++diff++}
 ```
-- 期望：emoji 短代码、上下标简写、行内 diff 均为未支持扩展；不产生 sup/sub/del 节点，四段源码逐字保留，不吞字符、不崩溃。
+- 期望：emoji 短代码与行内 diff 仍属未支持扩展，按字面保留；`^上^` 与 `~下~` 已支持，分别渲染为上标/下标。
 - 表面：ALL
-- 检查：blocks=1; kinds=Paragraph; html_contains=:smile:; html_contains=^上^; html_contains=~下~; html_contains={++diff++}; html_not_contains=<sup; html_not_contains=<sub; html_not_contains=<del
+- 检查：blocks=1; kinds=Paragraph; html_contains=:smile:; html_contains=<sup>上</sup>; html_contains=<sub>下</sub>; html_contains={++diff++}; html_not_contains=^上^; html_not_contains=~下~
 
-### CASE-EXT-020 JSON front matter（;;;）不被识别
+### CASE-EXT-020 JSON front matter（;;;）
 - 源：
 ```md
 ;;;
-title = x
+{"title": "测试", "tags": ["qa"]}
 ;;;
 
 正文
 ```
-- 期望：本版只识别 YAML/TOML front matter；`;;;` 不是元数据围栏，元数据行按正文可见，不被吞掉。
+- 期望：`;;;` 围栏 + JSON 对象 body 识别为 FrontMatter 元数据卡片，元数据不得作为正文文字输出；非 JSON body 不吞正文。
 - 表面：ALL
-- 检查：blocks=2; kinds=Paragraph,Paragraph; html_contains=title = x; html_contains=<p>正文</p>
+- 检查：blocks=2; kinds=FrontMatter,Paragraph; html_not_contains=测试; html_contains=<p>正文</p>
 
-### CASE-EXT-021 TeX 反斜杠分隔符（\(…\)）不被识别
+### CASE-EXT-021 TeX 反斜杠分隔符（\(…\)）
 - 源：
 ```md
 行内 \(x+y\) 公式
 ```
-- 期望：本版只支持 `$…$` 与 `$$…$$`；`\(…\)` 按反斜杠转义显示为普通括号文本，不产生公式节点、不崩。
+- 期望：`\(…\)` 作为 `$…$` 别名解析为行内公式，与 `$x+y$` 同一条渲染路径；`\[…\]` 不接管（CommonMark 转义方括号）。
 - 表面：ALL
-- 检查：blocks=1; kinds=Paragraph; html_contains=(x+y); html_not_contains=math-inline
+- 检查：blocks=1; kinds=Paragraph; html_contains=math-inline; html_not_contains=\(x+y\)
 
 ### CASE-EXT-022 行内脚注（^[...]）不被识别
 - 源：

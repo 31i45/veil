@@ -6,8 +6,8 @@ use super::container::{
     split_list_container, split_quote_container,
 };
 use super::frontmatter::{
-    frontmatter_close, frontmatter_open, looks_like_toml_frontmatter, looks_like_yaml_frontmatter,
-    math_marker,
+    frontmatter_close, frontmatter_open, looks_like_json_frontmatter, looks_like_toml_frontmatter,
+    looks_like_yaml_frontmatter, math_marker,
 };
 use super::html::{
     html_block_interrupts_paragraph, html_block_lines, html_block_start, is_single_img_line,
@@ -110,6 +110,8 @@ pub(super) fn scan_blocks_raw(
                 let body_trimmed: Vec<&str> = body_lines.iter().map(|s| s.trim()).collect();
                 let looks_like = if ch == b'+' {
                     looks_like_toml_frontmatter(&body_trimmed)
+                } else if ch == b';' {
+                    looks_like_json_frontmatter(&body_trimmed)
                 } else {
                     looks_like_yaml_frontmatter(&body_trimmed)
                 };

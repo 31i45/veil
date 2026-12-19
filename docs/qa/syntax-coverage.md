@@ -17,14 +17,15 @@
    生成式矩阵 `ADJB`（324 有序对，空行边界）与 `ADJN`（324 有序对，单换行边界）按 **A×B 全排列双向**覆盖，
    每个有序对都有块序列断言与 HTML/PDF 断言。
 2. **行内闭集 = `InlineKind` 的 12 个变体**：Strong、Emph、Code、Link、Image、Math、Strikethrough、
-   Highlight、FootnoteRef、Html、HtmlSelfClosed、HtmlLiteral。`ADJI`（12×12×2 边界）+ `ADJI2`（12×12×6 边界）
-   按全排列双向覆盖。
+   Highlight、FootnoteRef、Html、HtmlSelfClosed、HtmlLiteral。`ADJI`（14×14×2 边界）+ `ADJI2`（14×14×6 边界）
+   按全排列双向覆盖；比闭集多出的 2 个单元是上标/下标简写（`^x^`/`~x~`），解析层复用 `Html` 变体，
+   因此不新增 `InlineKind`。
 3. **容器闭集 = ListItem / BlockQuote / Details / Admonition / Callout**：`ADJC`（5×18）、`ADJC2`（5×18 自相邻 +
    5×4 跨类型）、`ADJX`（3×3 嵌套）覆盖。
 4. 矩阵单元即闭集本身：新增一个 `BlockKind`/`InlineKind` 变体会立刻让编译器与条数断言暴露缺口，
    所以「闭集 100%」是可复算的，不靠人工声明。
 
-生成式用例合计 **2009** 条（ADJB 324 + ADJN 324 + ADJI 288 + ADJI2 864 + ADJC 90 + ADJC2 110 + ADJX 9）。
+生成式用例合计 **2425** 条（ADJB 324 + ADJN 324 + ADJI 392 + ADJI2 1176 + ADJC 90 + ADJC2 110 + ADJX 9）。
 
 ## 1. 语料规模（可复算）
 
@@ -62,7 +63,7 @@
 | P3-20 | HTML 块 | `CASE-BLK-028/029/041..044`、`CASE-SEC-006..009/013`、`ADJN` HtmlBlock 单元 | 支持·断言（类型 1–7 子集） |
 | P3-21 | YAML Front Matter | `CASE-BLK-030/031`、`CASE-ADV-006` | 支持·断言（YAML + TOML） |
 | P3-22 | Front Matter 作为每文件配置 | — | 不实现（登记 R-14） |
-| P3-23 | 脚注 | `CASE-EXT-013/014/015`、`CASE-ADV-004`、`CASE-EXT-022` | 部分支持·断言（`[^id]` 支持；`^[...]` 字面回退） |
+| P3-23 | 脚注 | `CASE-EXT-013/014/015`、`CASE-ADV-004`、`CASE-EXT-022` | 部分支持·断言（`[^id]` 支持；`^[...]` 行内脚注**未实现**：Typora 是否支持 **NOT_RUN**（本机未实测），故不据此扩展语法） |
 | P3-24 | TOC 块 | `CASE-BLK-032/033` | 支持·断言（`[TOC]` / `[[TOC]]`） |
 | P3-25 | TOC 层级与自动编号 | `CASE-BLK-032` 导出断言 | 部分支持（嵌套有序列表；章节自动编号不实现） |
 | P3-26 | Mermaid | `CASE-EXT-001..009`、`CASE-ADV-011` | 支持·断言 |
@@ -70,15 +71,15 @@
 | P3-28 | 强调（粗/斜/粗斜） | `CASE-INL-001..004/017/023`、652 例官方语料 | 支持·断言 |
 | P3-29 | 删除线 | `CASE-INL-005` | 支持·断言 |
 | P3-30 | 高亮 | `CASE-INL-006` | 支持·断言 |
-| P3-31 | 上标/下标 | `CASE-INL-010/011`、`CASE-EXT-019` | 部分支持·断言（`<sup>/<sub>` 支持；`^x^`/`~x~` 字面回退） |
+| P3-31 | 上标/下标 | `CASE-INL-010/011`、`CASE-EXT-019`、`ADJI`/`ADJI2` 的 Superscript/Subscript 单元 | 支持·断言（`^x^`/`~x~` 简写与 `<sup>/<sub>` 同一条渲染路径） |
 | P3-32 | 行内代码 | `CASE-INL-007/018/020/024` | 支持·断言 |
 | P3-33 | 链接（内联/引用/自动） | `CASE-LNK-001..006/009/010` | 支持·断言 |
 | P3-34 | 内部链接（标题/文件） | `CASE-LNK-007/008` | 支持·断言（页内锚点 + 相对路径） |
 | P3-35 | 图片（本地路径） | `CASE-IMG-001..011`、`CASE-EDGE-013/014` | 支持·断言 |
-| P3-36 | 图片尺寸/对齐 | `syntax/inline/tests.rs::html_img_explicit_size_parsed`、`CASE-IMG-012` | 部分支持·断言（`<img width height>` 支持；Typora `=WxH` 字面回退；对齐不实现） |
+| P3-36 | 图片尺寸/对齐 | `syntax/inline/tests.rs::html_img_explicit_size_parsed`、`CASE-IMG-012` | 部分支持·断言（`<img width height>` 支持；`=WxH` 简写字面回退——Typora 官方文档只承诺 `<img>`；对齐不实现） |
 | P3-37 | 图片上传图床 | — | 不实现（离线定位，R8） |
 | P3-38 | 图片文件操作 | — | 不实现 |
-| P3-39 | 行内公式 | `CASE-INL-014/015/016`、`CASE-EXT-012/021` | 部分支持·断言（`$…$` 支持；`\(…\)` 字面回退） |
+| P3-39 | 行内公式 | `CASE-INL-014/015/016`、`CASE-EXT-012/021` | 支持·断言（`$…$` 与别名 `\(…\)`；渲染依赖注入的公式后端） |
 | P3-40 | Emoji 语法与补全 | `CASE-EXT-019`、`CASE-EDGE-015`、`CASE-ADV-009` | 不支持短代码·断言（Unicode emoji 正常） |
 | P3-41 | 转义与 HTML 实体 | `CASE-INL-008/009/022`、652 例官方语料 | 支持·断言 |
 | P3-42 | 下划线 | `CASE-INL-021`（`<u>`） | 部分支持·断言（仅 HTML 形式） |
@@ -109,15 +110,15 @@
 | B-17 | 自动链接（尖括号 + 裸 URL/www） | `CASE-LNK-004/005/006/010` | 支持·断言 |
 | B-18 | 行内数学 | `CASE-INL-014/015/016` | 支持·断言 |
 | B-19 | 数学块 `$$…$$` | `CASE-EXT-010/011` | 支持·断言 |
-| B-20 | TeX 分隔符变体 | `CASE-EXT-021` | 不支持·断言（字面回退） |
+| B-20 | TeX 分隔符变体 | `CASE-EXT-021` | 部分支持·断言（`\(…\)` 行内别名支持；`\[…\]` 不接管，保持 CommonMark 转义方括号语义） |
 | B-21 | Mermaid | `CASE-EXT-001..009` | 支持·断言 |
 | B-22 | 其他图表引擎 | — | 不实现（离线/依赖冲突） |
 | B-23 | 脚注 | `CASE-EXT-013/014/015` | 支持·断言 |
-| B-24 | Front matter（YAML/TOML/JSON） | `CASE-BLK-030/031`、`CASE-EXT-020` | 部分支持·断言（JSON `;;;` 字面回退） |
+| B-24 | Front matter（YAML/TOML/JSON） | `CASE-BLK-030/031`、`CASE-EXT-020` | 支持·断言（`---`/`+++`/`;;;`；`;;;` 要求 body 为 JSON 对象/数组，否则不吞正文） |
 | B-25 | GitHub Alerts | `CASE-BLK-017/018/019`、`CASE-EXT-016` | 支持·断言 |
 | B-26 | Emoji 短代码 | `CASE-EXT-019` | 不支持·断言（字面回退） |
 | B-27 | 高亮 `==…==` | `CASE-INL-006` | 支持·断言 |
-| B-28 | 上标/下标（`^x^`/`~x~`） | `CASE-EXT-019`、`CASE-INL-010/011` | 部分支持·断言 |
+| B-28 | 上标/下标（`^x^`/`~x~`） | `CASE-EXT-019`、`CASE-INL-010/011` | 支持·断言 |
 | B-29 | 下划线（`<u>`） | `CASE-INL-021` | 部分支持·断言 |
 | B-30 | 行内 diff | `CASE-EXT-019` | 不支持·断言（字面回退） |
 | B-31 | 粗体 | `CASE-INL-002` | 支持·断言 |
@@ -146,12 +147,13 @@
 | 图床上传、媒体嵌入、Pandoc 外部进程 | 破坏「文档不出机器」的可验证承诺 | 登记 R8 |
 | RTL 双向文本 | 排版栈未建模 bidi，属能力缺口而非缺陷 | 登记（能力缺口） |
 | 严格模式、方言开关、代码行号 | 与「行为可预测、测试矩阵可控」冲突 | 登记 R-14 |
+| Emoji 短代码、行内 diff `{++…++}` | 需维护码表与块内 diff 模型，收益低于成本；字面回退已有断言（`CASE-EXT-019`） | 登记 R-14 |
 | 物理打印 | 无实体打印机；只断言分页模型 | 登记 R-20 |
 
 ## 5. 复算命令
 
 ```bash
-# 契约语料 200 条 × 7 表面 + 生成式矩阵 2009 条
+# 契约语料 200 条 × 7 表面 + 生成式矩阵 2425 条
 cargo test -p veil --test syntax_matrix
 
 # 规范一致性（652 + 23）与真实文档差分（51 篇）

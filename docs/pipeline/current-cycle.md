@@ -1,6 +1,6 @@
 # 当前周期 · 2026-12-18 P1
 
-> **周期切换（2026-12-19）**：审美周期 **AC-1** 已从 **ST0** 重入，章程见 [01-define-design.md §C](../01-define-design.md)（「AC-1 审美周期章程」节）。AC-1 的阶段状态、WIP 与门禁结论以 `docs/pipeline/ac-1-aesthetic-cycle.md` 为准（该文件由 ST1 建立）。**本文件以下内容保留为 P1 历史留档**，不再作为当前队列。
+> **周期切换（2026-12-19）**：审美周期 **AC-1** 已从 **ST0** 重入并完成 ST1，章程见 [01-define-design.md §C](../01-define-design.md)，阶段状态与基线见 [`ac-1-aesthetic-cycle.md`](./ac-1-aesthetic-cycle.md)。**本文件以下内容保留为 P1 历史留档**，不再作为当前队列。
 
 > 状态：**ST6 / ST7 / ST8 已完成，停在 ST9 门口**（ST9 未进入，release fail-closed）。
 > 基线：`main` `7ca5f82`（v3.1.5）。

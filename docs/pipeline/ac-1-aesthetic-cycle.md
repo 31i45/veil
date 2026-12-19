@@ -1,0 +1,149 @@
+# AC-1 审美周期（2026-12-19）
+
+> 性质：审美周期的**阶段状态与事实基线**单一居所（ICM ST0–ST10）。
+> 章程：[`docs/01-define-design.md` §C](../01-define-design.md)（为谁 / 不做什么 / 谁拍板 / 成功判据 S-1…S-6 / 发布禁忌）。
+> 阶段机：[`icm-project-pipeline.md`](./icm-project-pipeline.md)。需求登记：[`requirements-register.md`](./requirements-register.md)。
+> 参照树：[`docs/reference/calmly-parity-tree.md`](../reference/calmly-parity-tree.md)（Calmly 事实唯一居所，本文件不复述其数值）。
+> 本文只记 AC-1 阶段、WIP、基线与队列；不复制视觉数值（真源是 `visual-contract.md` 与 `tokens.rs`）。
+
+## 0. 一页状态
+
+| 项 | 值 |
+|---|---|
+| 周期 | **AC-1 审美周期**（Calmly Writer + Script + Online 参照） |
+| 当前阶段 | **ST1 完成，待进 ST2** |
+| ST0 出口 | 已冻结（提交 `03fba42`，章程 §C） |
+| ST1 出口 | 已产出基线（本文 §1）；像素基线 v0 已实测（§1.3），覆盖缺口见 §1.4 |
+| ST5 WIP | **0 / 5** |
+| 下一条队列 | **ST2 需求登记**（§3 三条候选，WIP ≤3） |
+| 基线 HEAD（测量时） | `03fba42`（2026-12-19，ST0 章程提交；ST1 文档提交后 HEAD 前进一格属预期） |
+| 工具链 | cargo / rustc `1.99.1`（本机，Windows 11） |
+| 参照树版本 | `docs/reference/calmly-parity-tree.md`（R24：新增 Script 枝 §3.O，Online 复验见「文首之二」） |
+
+**一句话**：审美目标现在有了**像素级基线**（chrome 条带、段落节距、真实合成对比度），但三主题与四档 DPI 的像素矩阵尚不可测——这是 ST4 必须先关掉的 harness 缺口，不是"应该没问题"。
+
+## 1. 事实基线（ST1）
+
+### 1.1 代码与工具链
+
+| 项 | 实测 |
+|---|---|
+| HEAD | `03fba42`（`docs(pipeline): 冻结 AC-1 审美周期章程（ST0）`） |
+| crate 分层 | `veil` → `veil-ui` → `veil-core`（单向，`boundary_guard` 守护） |
+| 工具链 | cargo 1.99.1 / rustc 1.99.1 |
+| 渲染栈 | winit + softbuffer + cosmic-text，自绘 chrome，无 egui / 无 WebView |
+
+### 1.2 令牌实测（数值真源，本文只引位置）
+
+| 令牌 | 实测值 | 出处 |
+|---|---|---|
+| 正文 | `BODY_SIZE=16` / `BODY_LINE_HEIGHT=26`（1.625） | `crates/veil-ui/src/tokens.rs:420,422` |
+| 段距 | `PARA_GAP=8`、`HEADING_GAP=16`（= `PARA_GAP×2`）、`BLANK_LINE_H=8` | `tokens.rs:453,456,460` |
+| 动效 | `FAST=120ms`、`DIM=250ms`、`TIERS=[FAST,DIM]`（两档闭集） | `tokens.rs:610,615,619` |
+| alpha 阶梯 | `P8/P12/P20/P28/P40/P55/P70/P100`；`SCRIM=P40` | `tokens.rs:15-32,70` |
+| 焦点压暗 | `FOCUS_DIM_ALPHA = alpha::SCRIM`（固定 40%，无档位） | `crates/veil-ui/src/paint/mod.rs:36` |
+| 圆角 | `RADIUS_CONTROL=4 < CORNER=6 < DIALOG=8`；`SEGMENT=CONTROL−PAD(3)` | `tokens.rs:137,144` |
+| 阴影 | `SHADOW_FLOAT`(5 层) / `SHADOW_WINDOW`(7 层)，`SHADOW_TIERS` 两档白名单 | `tokens.rs:107,114,129` |
+| chrome | `MENU_H=30.0`、`STATUS_H=26.0`、`SCROLL_W=12` | `crates/veil-ui/src/chrome/mod.rs:25,26` |
+
+**判定**：R-04 / R-05 / R-06 的令牌已落地（与登记表一致）；R-07 / R-08 仍无实现；R-09 只有固定 40%。
+
+### 1.3 像素基线 v0（实测，非推断）
+
+证据：[`docs/qa/evidence/ac1-st1/01-pixel-baseline.txt`](../qa/evidence/ac1-st1/01-pixel-baseline.txt)
+探针：`crates/veil-ui/tests/probe_pixel_baseline.rs`（`#[ignore]`，只测量、不设门禁）
+命令：`cargo test -p veil-ui --test probe_pixel_baseline -- --ignored --nocapture`
+
+| 指标 | 实测 | 与契约关系 | 判定 |
+|---|---:|---|---|
+| 帧尺寸 | 800 × 600 | headless 默认（无窗口） | 口径 |
+| 纸面底色 | `#FFFFFF` | Light 主题 `bg` | 一致 |
+| 顶部 chrome | 29 px `#F8F8F8` + 1 px `#D0D5DD` 分隔线 = **30 px** | `MENU_H=30` | 一致（差 1 不是缺陷，是分隔线） |
+| 纸面行数 | **544 px**（y=30…573） | `600 − 30 − 26` | 一致 |
+| 底部 chrome | 1 px 分隔线 + 25 px `#F8F8F8` = **26 px** | `STATUS_H=26` | 一致 |
+| 相邻段落首行墨迹起点 | 52 / 94 / 136 / 178 → 节距 **42 px** | `26 + 8 + 8 = 42`（契约 §3.1） | 一致 |
+| 正文墨迹对纸面（最有利像素） | **16.86 : 1** | 契约 §7 目标 ≥4.5 | 通过 |
+| 焦点压暗后墨迹对纸面 | **4.48 : 1** | 契约 §5 规则 4 目标 ≥3.0 | 通过 |
+| 顶栏墨迹列组 | 4（proxy） | 可视字符组数，非命中区枚举 | 仅趋势 |
+| 底栏墨迹列组 | 10（proxy） | 同上 | 仅趋势 |
+| 常驻 chrome 像素总量 | **56 px**（30 + 26） | 参照树判定的"纸感第一因" | 待 ST5 |
+
+**方法说明（可复算）**：`QaApp::render_pixels()` 返回的位图与产品 `Frame::pixels` **同源**（present 是唯一外部副作用），因此这里量的是"窗口真正收到的像素"，不含窗口装饰与 Mica。行众数色用于识别条带边界（对字形抗锯齿与光标稳健）；段落节距用"连续墨迹段起点差"取中位数；对比度用 WCAG 2.x 相对亮度，取区域内**最有利像素**（可读性上限）。
+
+### 1.4 像素基线的覆盖缺口（ST4 必须关闭，否则 ST6 不可放行）
+
+| # | 缺口 | 现状 | 关闭判据 |
+|---|---|---|---|
+| 1 | 三主题像素基线（Dark / HighContrast） | `veil_ui::qa` 门面**无**主题设置入口，只能测 Light | 门面暴露主题选择，探针输出三主题矩阵 |
+| 2 | 四档 DPI（1.0 / 1.25 / 1.5 / 2.0） | 门面**无** scale 设置、无法构造 `ScaleFactorChanged` | 门面暴露 scale；探针输出四档节距与条带 |
+| 3 | S-1「静止态可点击控件 ≤2」 | **无判据**：像素只能数墨迹组，不能枚举命中区 | 在 ST4 定义可测口径（命中区枚举，或"栏是否绘制"的等价判据） |
+| 4 | 真机窗口像素（装饰 / Mica / 字体回退） | 未截图 | 真机 150% DPI 截图 + 与 headless 帧比对差异归因 |
+| 5 | 探针的 golden 断言 | 只打印 `PROBE` 行 | ST5 把基线转成断言（ST6 才可"曾红今绿"） |
+
+> 缺口 1/2 是**门面 API 缺失**，不是产品缺陷；但按"不能让验证等实现"的纪律，它们必须在 ST4 之前进设计，在 ST5 里由独立工作包关闭。
+
+### 1.5 测试与门禁现状（本机实测）
+
+证据：[`02-test-baseline.txt`](../qa/evidence/ac1-st1/02-test-baseline.txt)、[`03-failure-and-syntax.txt`](../qa/evidence/ac1-st1/03-failure-and-syntax.txt)
+
+| 命令 | 结果 | 判定 |
+|---|---|---|
+| `cargo test -p veil-ui`（lib） | 1557 passed / **1 failed** / 15 ignored | 既有红，见下 |
+| `cargo test -p veil --lib` | 307 passed / 0 failed / 2 ignored | 绿 |
+| `cargo test -p veil --test syntax_matrix` | 5 passed（471.58 s） | 绿（`syntax_matrix_surfaces` 本机不再复现红） |
+
+**唯一失败**：`shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt`
+- 断言位置 `crates/veil-ui/src/shell.rs:633`，差值为**文本前缀多一个 `0`**：
+
+```text
+left : "0# 原始文档\n\n第二窗口失败后这段文字必须保留。"
+right: "# 原始文档\n\n第二窗口失败后这段文字必须保留。"
+```
+
+- 判定：与审美无关的**既有失败**，属于渲染/持久化路径的独立缺陷；AC-1 不修（章程 C2「不新增功能」不含修 bug，但本周期范围是表现层）。已登记为 ST2 输入，由用户决定是否开独立周期。
+
+### 1.6 环境与 `NOT_RUN`（不得冒充已验证）
+
+| 项 | 状态 | 解除条件 |
+|---|---|---|
+| 真实代码签名 + RFC3161 时间戳 | `NOT_RUN` | 具备证书与时间戳服务 |
+| SBOM 与 `Cargo.lock` 一致性 | `NOT_RUN` | ST9 前补齐脚本执行 |
+| 安装 / 卸载 / 升级 smoke | `NOT_RUN` | 需要打包产物 |
+| 真实 SmartScreen 表现 | `NOT_RUN` | 首发机记录 |
+| 三主题 × 四档 DPI 像素矩阵 | `NOT_RUN` | 关闭 §1.4 缺口 1/2 |
+| 真机窗口截图（含 Mica 与字体回退） | `NOT_RUN` | 关闭 §1.4 缺口 4 |
+| Calmly 桌面版实测对照 | `NOT_RUN` | 未安装、未购买；只用发布产物静态证据 |
+
+## 2. 参照输入（ST1 → ST2）
+
+| 输入 | 位置 | 对 AC-1 的影响 |
+|---|---|---|
+| Calmly Script 枝（新增） | 参照树 §3.O | 证明「≤2 静止控件」是 **Writer 单家策略**，家族内部对"底栏是否隐藏"存在分歧；贡献两条纪律：只让导航让位、`Esc` 召回 |
+| Online 发布产物复验（R24） | 参照树「文首之二」 | 版本串与字节数未变，**排版数值全部成立**；更正 5 处口径（动效时长/缓动、圆角与阴影"令牌 vs 字面量"、版心档数、计数器隐藏机制） |
+| Veil 像素基线 v0 | 本文 §1.3 | 把"纸感差距"落成可比较的量：常驻 chrome 56 px、段落节距 42 px、压暗 4.48:1 |
+
+## 3. 下一条队列（ST2 登记，WIP ≤3）
+
+| # | 候选 | 来源 | 需裁决的问题 |
+|---|---|---|---|
+| 1 | 顶栏退场 + 静止态控件预算（R-07 / R-08） | Writer §3.E E1 + Script §3.O O1 | **底栏是否一起退场**：Script 常驻、Writer 可隐藏；两种都"家族内成立"，必须由用户裁决并以 S-6 走查放行 |
+| 2 | 焦点压暗档位 `{28,40,55}%`（R-09 未实现部分） | Writer/ Script 共有的 0.2 反例 | 档位入口放哪：复用既有设置行，还是仅内部常量 + 不做 UI |
+| 3 | 打印预览与 PDF / 屏幕共用同一 layout（Script O4） | Script §3.O O4 | 是否属于本周期：它是**架构纪律**而非表现层，若超出章程 C2 边界，应转独立周期 |
+
+**明确不进 AC-1**（ST2 直接判 `不实现` / `参照保留`）：Script 的 9 套主题与 VS Code 主题导入、字符计量版心、50–400% 字号、首启纯空白、13 型号打字音、底部常驻工具带。
+
+## 4. WIP 与停手
+
+- ST2 WIP ≤3（当前 3 条候选，其中 #3 可能被判出界，故实际 ≤2）。
+- ST5 WIP ≤5；出现"必须加功能才能解决"→ 回 ST0/ST2。
+- 任何缺口 1/2 未关闭 → ST6 不得放行，ST7 不启动。
+
+## 5. 证据索引
+
+| 类别 | 路径 |
+|---|---|
+| 像素基线 | [`docs/qa/evidence/ac1-st1/01-pixel-baseline.txt`](../qa/evidence/ac1-st1/01-pixel-baseline.txt) |
+| 测试基线 | [`02-test-baseline.txt`](../qa/evidence/ac1-st1/02-test-baseline.txt) |
+| 失败与语法矩阵 | [`03-failure-and-syntax.txt`](../qa/evidence/ac1-st1/03-failure-and-syntax.txt) |
+| 探针源码 | [`crates/veil-ui/tests/probe_pixel_baseline.rs`](../../crates/veil-ui/tests/probe_pixel_baseline.rs) |
+| 参照树 | [`docs/reference/calmly-parity-tree.md`](../reference/calmly-parity-tree.md) |

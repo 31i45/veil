@@ -1,0 +1,22 @@
+PROBE name=ac1_pixel metric=frame_w value=800 unit=px
+PROBE name=ac1_pixel metric=frame_h value=600 unit=px
+PROBE name=ac1_pixel metric=paper_rgb value=#FFFFFF unit=hex
+PROBE name=ac1_pixel metric=menu_band_h value=29 unit=px
+PROBE name=ac1_pixel metric=status_band_h value=25 unit=px
+PROBE name=ac1_affordance metric=menu_ink_col_groups value=4 unit=proxy
+PROBE name=ac1_affordance metric=status_ink_col_groups value=10 unit=proxy
+PROBE name=ac1_affordance metric=chrome_band_px_total value=56 unit=px
+PROBE name=ac1_focus metric=ink_runs value=6 unit=count
+PROBE name=ac1_focus metric=dim_ink_contrast value=4.48 unit=ratio
+PROBE name=ac1_pixel metric=paper_rows value=544 unit=px
+PROBE name=ac1_pixel metric=row_28_modal value=#F8F8F8 unit=hex
+PROBE name=ac1_pixel metric=row_29_modal value=#D0D5DD unit=hex
+PROBE name=ac1_pixel metric=row_30_modal value=#FFFFFF unit=hex
+PROBE name=ac1_pixel metric=row_574_modal value=#D0D5DD unit=hex
+PROBE name=ac1_pixel metric=row_575_modal value=#F8F8F8 unit=hex
+PROBE name=ac1_pixel metric=ink_runs value=29-29,52-67,94-109,136-151,178-193,574-574 unit=y-range
+PROBE name=ac1_pixel metric=caret_cols_excluded value=[74, 75] unit=x
+PROBE name=ac1_pixel metric=text_run_starts value=[52, 94, 136, 178] unit=px
+PROBE name=ac1_pixel metric=para_pitch value=42 unit=px
+PROBE name=ac1_pixel metric=body_ink_contrast value=16.86 unit=ratio
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s

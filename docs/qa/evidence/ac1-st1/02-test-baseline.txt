@@ -1,0 +1,51 @@
+  20: winit::platform_impl::windows::event_loop::EventLoop<veil_ui::app::Doc>::run_on_demand<veil_ui::app::Doc,winit::event_loop::impl$6::run_app::closure_env$0<veil_ui::app::Doc,veil_ui::shell::tests::real_event_loop::Harness> >
+             at C:\Users\31i45\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\winit-0.30.13\src\platform_impl\windows\event_loop.rs:270
+  21: winit::platform_impl::windows::event_loop::EventLoop<veil_ui::app::Doc>::run<veil_ui::app::Doc,winit::event_loop::impl$6::run_app::closure_env$0<veil_ui::app::Doc,veil_ui::shell::tests::real_event_loop::Harness> >
+             at C:\Users\31i45\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\winit-0.30.13\src\platform_impl\windows\event_loop.rs:233
+  22: winit::event_loop::EventLoop<veil_ui::app::Doc>::run_app<veil_ui::app::Doc,veil_ui::shell::tests::real_event_loop::Harness>
+             at C:\Users\31i45\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\winit-0.30.13\src\event_loop.rs:265
+  23: veil_ui::shell::tests::real_event_loop::second_window_failure_event_loop_child
+             at .\src\shell.rs:769
+  24: veil_ui::shell::tests::real_event_loop::second_window_failure_event_loop_child::closure$0
+             at .\src\shell.rs:731
+  25: core::ops::function::FnOnce::call_once<veil_ui::shell::tests::real_event_loop::second_window_failure_event_loop_child::closure_env$0,tuple$<> >
+             at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library\core\src\ops\function.rs:250
+  26: core::ops::function::FnOnce::call_once
+             at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library\core\src\ops\function.rs:250
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt
+
+test result: FAILED. 1557 passed; 1 failed; 15 ignored; 0 measured; 0 filtered out; finished in 31.45s
+
+[1m[91merror[0m: test failed, to rerun pass `-p veil-ui --lib`
+=== veil lib ===
+test tests::asset_store_writes_unique_pngs_next_to_doc ... ok
+test platform::snapshot_tests::text_roundtrip_preserves_bytes_and_meta ... ok
+test tests::migrate_relative_assets_copies_to_new_doc_directory ... ok
+test platform::snapshot_tests::dedupe_does_not_rewrite_same_content ... ok
+test platform::snapshot_tests::delete_and_clear_are_idempotent ... ok
+test platform::snapshot_tests::global_budget_evicts_oldest_lru ... ok
+test platform::snapshot_tests::migrate_moves_and_dedupes ... ok
+test platform::snapshot_tests::per_doc_prune_keeps_newest ... ok
+test platform::mermaid::tests::svg_to_bitmap_rejects_empty_input ... ok
+test platform::mermaid::tests::svg_to_bitmap_rejects_garbage_input ... ok
+test platform::mermaid::tests::svg_to_bitmap_produces_nonempty_rgba ... ok
+test platform::mermaid::tests::svg_to_bitmap_scale_changes_dimensions ... ok
+test platform::mermaid::tests::repeated_svg_rasterization_does_not_rescan_system_fonts ... ok
+test platform::mermaid_offline::tests::async_engine_result_is_cached_for_later_requests ... ok
+test platform::mermaid_offline::tests::offline_render_error_is_recoverable ... ok
+test platform::mermaid_offline::tests::offline_render_yields_bitmap_and_svg ... ok
+test platform::mermaid_offline::tests::offline_mermaid_preview_and_export_are_always_local ... ok
+test platform::mermaid_offline::tests::blocking_render_does_not_read_svg_cache ... ok
+test platform::mermaid_offline::tests::async_request_hits_svg_cache ... ok
+test platform::mermaid_offline::tests::new_is_lazy_and_first_render_initializes_engine ... ok
+test export::mermaid::tests::offline_mermaid_corpus_html_is_self_contained ... ok
+test platform::pdf_layout::tests::media::offline_mermaid_corpus_pdf_uses_local_images ... ok
+
+test result: ok. 307 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 31.33s
+

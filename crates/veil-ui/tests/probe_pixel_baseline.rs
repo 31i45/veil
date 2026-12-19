@@ -15,8 +15,17 @@
 //!   墨迹连通块数量是代理指标（proxy），只用于趋势，不作为门禁。
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
-use veil_ui::qa::QaApp;
+use veil_ui::qa::{QaApp, QaChromeState, QaHitKind, ThemeFlavor};
+
+/// 三主题 × 四档 DPI 矩阵（契约 §十 的 3 套色板与 §3.4 的四档缩放）。
+const THEMES: [(&str, ThemeFlavor); 3] = [
+    ("light", ThemeFlavor::Light),
+    ("dark", ThemeFlavor::Dark),
+    ("high-contrast", ThemeFlavor::HighContrast),
+];
+const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
 
 /// 4 段纯正文：用于测段落节距（应为 26 + 8 + 8 = 42 逻辑像素）。
 const PARAS: &str = "第一段用于测量段落节距。\n\n第二段用于测量段落节距。\n\n第三段用于测量段落节距。\n\n第四段用于测量段落节距。\n";
@@ -44,7 +53,6 @@ fn luminance(c: u32) -> f64 {
 
 /// WCAG 2.x 对比度（1.0–21.0）由 `Frame::extreme_ink_contrast` 内联计算，
 /// 因为需要按「最有利像素」取极值，而不是两枚固定色。
-
 struct Frame {
     w: u32,
     h: u32,
@@ -98,11 +106,6 @@ impl Frame {
         (0..self.h)
             .take_while(|&i| self.row_modal(self.h - 1 - i) == bottom)
             .count() as u32
-    }
-
-    /// `[y0, y1)` 内「存在非底色像素」的行号。
-    fn ink_rows(&self, bg: u32, y0: u32, y1: u32) -> Vec<u32> {
-        self.ink_rows_in(bg, y0, y1, 0, self.w)
     }
 
     /// 限定横向范围的行墨迹检测（用于剔除滚动条列）：`x0..x1` 半开区间。
@@ -235,13 +238,10 @@ fn probe_chrome_bands_and_paper_rhythm() {
     probe(
         "ac1_pixel",
         "ink_runs",
-        format!(
-            "{}",
-            runs.iter()
-                .map(|(a, b)| format!("{a}-{b}"))
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
+        runs.iter()
+            .map(|(a, b)| format!("{a}-{b}"))
+            .collect::<Vec<_>>()
+            .join(","),
         "y-range",
     );
     probe(
@@ -267,7 +267,6 @@ fn probe_chrome_bands_and_paper_rhythm() {
 #[ignore = "像素基线测量探针：只在手动取证时运行，不参与常规门禁"]
 fn probe_resting_affordances() {
     let f = capture(PARAS);
-    let bg = f.paper();
     let menu = f.top_band();
     let status = f.bottom_band();
     // 按列统计条带内墨迹段 = 可视字符组/控件的代理数（不是命中区枚举）。
@@ -312,4 +311,307 @@ fn probe_focus_dim_contrast() {
     let split = runs.get(runs.len() / 2).map(|r| r.0).unwrap_or(menu);
     let c = f.extreme_ink_contrast(bg, split, f.h - status);
     probe("ac1_focus", "dim_ink_contrast", format!("{c:.2}"), "ratio");
+}
+
+fn capture_with(text: &str, flavor: ThemeFlavor, scale: f32) -> Frame {
+    let mut app = QaApp::new(text);
+    app.set_flavor(flavor);
+    app.set_scale(scale);
+    let (w, h, px) = app.render_pixels();
+    Frame { w, h, px }
+}
+
+/// WP-4：三主题 × 四档 DPI 像素矩阵（打印口径，ST6 复跑取证）。
+#[test]
+#[ignore = "像素矩阵探针：只在手动取证时运行，不参与常规门禁"]
+fn probe_theme_dpi_matrix() {
+    for (theme_name, flavor) in THEMES {
+        for scale in SCALES {
+            let f = capture_with(PARAS, flavor, scale);
+            let bg = f.paper();
+            let menu = f.top_band();
+            let status = f.bottom_band();
+            let x1 = f.w.saturating_sub((12.0 * scale).ceil() as u32);
+            let caret_cols = f.tall_columns(bg, menu, f.h - status, (20.0 * scale) as u32);
+            let runs = Frame::runs(&f.ink_rows_skip(bg, menu, f.h - status, 0, x1, &caret_cols));
+            let text_runs: Vec<(u32, u32)> =
+                runs.iter().copied().filter(|(a, b)| b - a > 4).collect();
+            let starts: Vec<u32> = text_runs.iter().map(|r| r.0).collect();
+            let mut deltas: Vec<u32> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+            deltas.sort_unstable();
+            let pitch = deltas.get(deltas.len() / 2).copied().unwrap_or(0);
+            let c = f.extreme_ink_contrast(bg, menu, f.h - status);
+            let tag = format!("{theme_name}@{scale}");
+            probe("ac1_matrix", &format!("{tag}:menu_band_h"), menu, "px");
+            probe("ac1_matrix", &format!("{tag}:status_band_h"), status, "px");
+            probe("ac1_matrix", &format!("{tag}:para_pitch"), pitch, "px");
+            probe(
+                "ac1_matrix",
+                &format!("{tag}:body_ink_contrast"),
+                format!("{c:.2}"),
+                "ratio",
+            );
+        }
+    }
+}
+
+/// WP-4：把 ST1 的 `PROBE` 基线转成可红可绿的断言（Light / DPR 1.0 / 800×600）。
+///
+/// 只断言字体无关量与契约下限：条带高度、纸面行数、段落节距、对比度下限。
+/// 墨迹起点等字形相关量留给矩阵探针（打印），不进入门禁。
+#[test]
+fn pixel_baseline_assertions() {
+    let f = capture(PARAS);
+    assert_eq!((f.w, f.h), (800, 600), "headless 默认帧尺寸");
+    assert_eq!(f.paper(), 0x00FF_FFFF, "纸面底色必须是 Light 主题 bg");
+    // token 30 px = 29 px 纯色 + 1 px 分隔线；底栏 = 1 px 分隔线 + 25 px。
+    assert_eq!(f.top_band(), 29, "顶栏纯色行数");
+    assert_eq!(f.bottom_band(), 25, "底栏纯色行数");
+    let paper_rows = (0..f.h).filter(|&y| f.row_modal(y) == f.paper()).count();
+    assert_eq!(paper_rows, 544, "纸面行数 = 600 − 30 − 26");
+
+    // 段落节距 42 = 26 + 8 + 8（契约 §3.1）。
+    let bg = f.paper();
+    let x1 = f.w.saturating_sub(12);
+    let caret_cols = f.tall_columns(bg, 29, 574, 20);
+    let runs = Frame::runs(&f.ink_rows_skip(bg, 29, 574, 0, x1, &caret_cols));
+    let starts: Vec<u32> = runs
+        .iter()
+        .copied()
+        .filter(|(a, b)| b - a > 4)
+        .map(|r| r.0)
+        .collect();
+    let mut deltas: Vec<u32> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+    deltas.sort_unstable();
+    assert_eq!(
+        deltas.get(deltas.len() / 2).copied(),
+        Some(42),
+        "段落节距必须是 42 px（实测起点 {starts:?}）"
+    );
+
+    // 正文墨迹对纸面：契约 §7 目标 ≥4.5:1。
+    let body = f.extreme_ink_contrast(bg, 29, 574);
+    assert!(body >= 4.5, "正文墨迹对比度 {body:.2} 低于 4.5:1");
+}
+
+/// WP-4：三主题 × 四档 DPI 的条带与节距可断言（字体无关量的线性关系）。
+#[test]
+fn theme_dpi_matrix_is_measurable() {
+    for (theme_name, flavor) in THEMES {
+        for scale in SCALES {
+            let f = capture_with(PARAS, flavor, scale);
+            let bg = f.paper();
+            let menu = f.top_band();
+            let status = f.bottom_band();
+            // 条带高度由 MENU_H/STATUS_H × scale 派生：允许 1 px 的分隔线/取整差。
+            let want_menu = 30.0 * scale;
+            let want_status = 26.0 * scale;
+            assert!(
+                (menu as f32 - want_menu).abs() <= 2.0,
+                "{theme_name}@{scale}: 顶栏 {menu} 与 {want_menu} 偏差过大"
+            );
+            assert!(
+                (status as f32 - want_status).abs() <= 2.0,
+                "{theme_name}@{scale}: 底栏 {status} 与 {want_status} 偏差过大"
+            );
+            // 节距线性：42 × scale，允许 1 px 取整差。
+            let x1 = f.w.saturating_sub((12.0 * scale).ceil() as u32);
+            let caret_cols = f.tall_columns(bg, menu, f.h - status, (20.0 * scale) as u32);
+            let runs = Frame::runs(&f.ink_rows_skip(bg, menu, f.h - status, 0, x1, &caret_cols));
+            let starts: Vec<u32> = runs
+                .iter()
+                .copied()
+                .filter(|(a, b)| b - a > 4)
+                .map(|r| r.0)
+                .collect();
+            let mut deltas: Vec<u32> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+            deltas.sort_unstable();
+            let pitch = deltas.get(deltas.len() / 2).copied().unwrap_or(0) as f32;
+            assert!(
+                (pitch - 42.0 * scale).abs() <= 1.0,
+                "{theme_name}@{scale}: 段落节距 {pitch} 与 {:.1} 偏差过大（起点 {starts:?}）",
+                42.0 * scale
+            );
+            // 三主题正文可读性下限仍是 4.5:1（高对比度主题应更高）。
+            let c = f.extreme_ink_contrast(bg, menu, f.h - status);
+            assert!(
+                c >= 4.5,
+                "{theme_name}@{scale}: 正文墨迹对比度 {c:.2} 低于 4.5:1"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// EP-1 / EP-3：chrome 出场策略（状态机、静止态预算、命中与绘制同源、零位移）
+// ---------------------------------------------------------------------------
+
+/// 静止态预算：应用级命中区只计非展开的菜单项与状态栏动作。
+fn resting_affordances(app: &QaApp) -> usize {
+    app.hit_regions()
+        .iter()
+        .filter(|h| !h.expanded)
+        .filter(|h| matches!(h.kind, QaHitKind::MenuItem | QaHitKind::StatusAction))
+        .count()
+}
+
+/// 命中集合与绘制控件集合必须逐项一致（隐形按钮 = 缺陷）。
+fn assert_hit_matches_paint(app: &QaApp) {
+    let key = |h: &veil_ui::qa::QaHit| {
+        let kind = match h.kind {
+            QaHitKind::MenuItem => 0u8,
+            QaHitKind::StatusAction => 1,
+            QaHitKind::Scrollbar => 2,
+            QaHitKind::Document => 3,
+        };
+        (
+            kind,
+            h.x.to_bits(),
+            h.y.to_bits(),
+            h.w.to_bits(),
+            h.h.to_bits(),
+            h.expanded,
+        )
+    };
+    let mut hit: Vec<_> = app.hit_regions().iter().map(&key).collect();
+    let mut painted: Vec<_> = app.painted_controls().iter().map(&key).collect();
+    hit.sort_unstable();
+    painted.sort_unstable();
+    assert_eq!(hit, painted, "命中区与绘制控件必须一一对应");
+}
+
+#[test]
+fn retreat_after_delay_zeroes_resting_affordances() {
+    let mut app = QaApp::new(PARAS);
+    // 指针在顶带内：显示并刷新离场延迟起算点。
+    app.set_pointer(400.0, 5.0);
+    let t0 = Instant::now();
+    app.tick(t0);
+    app.render();
+    assert_eq!(app.chrome_state(), QaChromeState::Revealed);
+    assert_eq!(resting_affordances(&app), 4, "四条菜单标题都是命中区");
+    assert_hit_matches_paint(&app);
+
+    // 指针移出命中带：1 s 内不得离场（契约 §十一 第 3/4 条）。
+    app.set_pointer(400.0, 300.0);
+    app.tick(t0 + Duration::from_millis(999));
+    assert_eq!(app.chrome_state(), QaChromeState::Revealed);
+    // 到期帧只切换目标态（覆盖度仍为 0，像素与显示态一致）。
+    app.tick(t0 + Duration::from_millis(1000));
+    assert_eq!(app.chrome_state(), QaChromeState::Revealed);
+    app.tick(t0 + Duration::from_millis(1016));
+    assert_eq!(app.chrome_state(), QaChromeState::Hiding);
+    // 120 ms 淡化后完全退场。
+    app.tick(t0 + Duration::from_millis(1140));
+    assert_eq!(app.chrome_state(), QaChromeState::Hidden);
+    app.render();
+    assert_eq!(resting_affordances(&app), 0, "静息时应用级命中区必须为 0");
+    assert_hit_matches_paint(&app);
+
+    // 指针回到命中带：≤120 ms 恢复（入口帧仍为纸面，下一帧开始淡入）。
+    app.set_pointer(400.0, 5.0);
+    app.tick(t0 + Duration::from_millis(1150));
+    assert_eq!(app.chrome_state(), QaChromeState::Hidden);
+    app.tick(t0 + Duration::from_millis(1166));
+    assert_eq!(app.chrome_state(), QaChromeState::Showing);
+    app.tick(t0 + Duration::from_millis(1270));
+    assert_eq!(app.chrome_state(), QaChromeState::Revealed);
+    app.render();
+    assert_eq!(resting_affordances(&app), 4);
+    assert_hit_matches_paint(&app);
+}
+
+#[test]
+fn retreat_does_not_move_text_one_pixel() {
+    let mut app = QaApp::new(PARAS);
+    app.set_pointer(400.0, 5.0);
+    let t0 = Instant::now();
+    app.tick(t0);
+    let before = app.render_pixels();
+    let tops_before: Vec<u32> = app.blocks().iter().map(|b| b.top as u32).collect();
+
+    app.set_pointer(400.0, 300.0);
+    app.tick(t0 + Duration::from_millis(1200));
+    app.tick(t0 + Duration::from_millis(1320));
+    assert_eq!(app.chrome_state(), QaChromeState::Hidden);
+    let after = app.render_pixels();
+    let tops_after: Vec<u32> = app.blocks().iter().map(|b| b.top as u32).collect();
+    assert_eq!(tops_before, tops_after, "退场不得改变块几何（零重排）");
+
+    // 正文区首个墨迹行逐像素一致：退场只改两条带的绘制。
+    let f_before = Frame {
+        w: before.0,
+        h: before.1,
+        px: before.2,
+    };
+    let f_after = Frame {
+        w: after.0,
+        h: after.1,
+        px: after.2,
+    };
+    let bg = f_before.paper();
+    // 光标竖线随 600 ms 闪烁在前后两帧可能一显一隐：按列剔除，只比较文字墨迹。
+    let caret_cols = f_before.tall_columns(bg, 30, f_before.h - 26, 20);
+    let first_ink = |f: &Frame, skip: &[u32]| {
+        (30..f.h - 26)
+            .find(|&y| {
+                let modal = f.row_modal(y);
+                f.row(y)
+                    .iter()
+                    .enumerate()
+                    .any(|(x, &c)| c != modal && !skip.contains(&(x as u32)))
+            })
+            .unwrap_or(u32::MAX)
+    };
+    assert_eq!(
+        first_ink(&f_before, &caret_cols),
+        first_ink(&f_after, &caret_cols),
+        "退场/入场前后正文墨迹起点不得变化"
+    );
+}
+
+#[test]
+fn esc_esc_recalls_retreated_chrome() {
+    let mut app = QaApp::new(PARAS);
+    app.set_pointer(400.0, 5.0);
+    let t0 = Instant::now();
+    app.tick(t0);
+    app.set_pointer(400.0, 300.0);
+    app.tick(t0 + Duration::from_millis(1200));
+    app.tick(t0 + Duration::from_millis(1320));
+    assert_eq!(app.chrome_state(), QaChromeState::Hidden);
+
+    app.press_escape();
+    assert_eq!(
+        app.chrome_state(),
+        QaChromeState::Hidden,
+        "单次 Esc 不召回"
+    );
+    app.press_escape();
+    let now = Instant::now();
+    app.tick(now + Duration::from_millis(16));
+    assert_ne!(
+        app.chrome_state(),
+        QaChromeState::Hidden,
+        "退场态 Esc 连按两次必须召回"
+    );
+    app.tick(now + Duration::from_millis(140));
+    app.render();
+    assert_eq!(resting_affordances(&app), 4);
+}
+
+#[test]
+fn retreat_follows_short_document_and_empty_state() {
+    // 空文档：静息同样退场；召出后菜单仍可达（不出现「点不开」的控件）。
+    let mut app = QaApp::new("");
+    app.set_pointer(400.0, 5.0);
+    let t0 = Instant::now();
+    app.tick(t0);
+    app.render();
+    assert_eq!(resting_affordances(&app), 4, "空文档召出后菜单必须可达");
+    app.set_pointer(400.0, 300.0);
+    app.tick(t0 + Duration::from_millis(1200));
+    app.tick(t0 + Duration::from_millis(1320));
+    app.render();
+    assert_eq!(resting_affordances(&app), 0);
 }

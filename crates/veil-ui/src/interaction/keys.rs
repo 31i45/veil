@@ -20,6 +20,8 @@ impl App {
         // 任意按下都算活跃：Ctrl/Shift 等不产生 Action、也不移动 caret 的键
         // 同样要让隐藏半周期里的光标立刻回来。
         self.note_caret_activity();
+        // chrome 离场延迟也从键盘输入起算（契约 §十一 第 4 条）。
+        self.note_user_input();
         let started = Instant::now();
         let Some(key) = map_key(event, self.input_state.mods) else {
             return;
@@ -67,6 +69,19 @@ impl App {
                 None => self.request_redraw(),
             }
             return;
+        }
+        // 退场态 `Esc` 连按召回（契约 §十一 第 4 条）：无浮层占用时接管 Esc。
+        // 菜单/搜索/模态打开时 chrome 恒为显示态，这里的条件不成立，Esc 走原语义。
+        if key == Key::Escape
+            && !self.ui_state.chrome.chrome_visible()
+            && !self.chrome_suppressed()
+        {
+            let now = Instant::now();
+            if self.ui_state.chrome.recall_esc(now) {
+                self.ui_state.chrome.note_input(now);
+                self.request_redraw();
+                return;
+            }
         }
         let cmd = route(
             self.mode(),

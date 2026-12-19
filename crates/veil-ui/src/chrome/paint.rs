@@ -456,148 +456,188 @@ impl Chrome {
         let win_h = frame.height as f32;
         let menu_h = MENU_H * scale;
         let status_h = STATUS_H * scale;
+        self.painted.clear();
+        // 出场状态（契约 §十一）：只改绘制与命中，几何（vp）不变。
+        let covered = self.chrome_covered();
+        let visible = self.chrome_visible();
+        let menu_rects = menu_bar_rects(scale);
 
-        // 菜单栏
-        frame.fill_rect(
-            0,
-            0,
-            frame.width,
-            menu_h.ceil() as u32,
-            palette::surface_card(theme),
-        );
-        let menu_fade = self.menu_fade.view(self.hover_menu);
-        for (i, x, w) in menu_bar_rects(scale) {
-            // active（已展开）用按下色，hover 用悬停色：六态单源。
-            // hover 走过渡不透明度（S6），active 即时到位。
-            let bg = if self.open == Some(i) {
-                Some(state::pressed_bg(theme))
-            } else if let Some(a) = menu_fade.alpha_of(i) {
-                let h = state::hover_bg(theme);
-                Some([h[0], h[1], h[2], a])
-            } else {
-                None
-            };
-            if let Some(color) = bg {
-                frame.fill_rect(
-                    x.round() as i32,
-                    1,
-                    w.ceil() as u32,
-                    (menu_h - 1.0).max(1.0) as u32,
-                    color,
+        // 完全退场：两条带直接不画（帧底色即纸面）；滚动条仍在视口内单独绘制。
+        if covered < 1.0 {
+            // 菜单栏
+            frame.fill_rect(
+                0,
+                0,
+                frame.width,
+                menu_h.ceil() as u32,
+                palette::surface_card(theme),
+            );
+            let menu_fade = self.menu_fade.view(self.hover_menu);
+            for &(i, x, w) in &menu_rects {
+                // active（已展开）用按下色，hover 用悬停色：六态单源。
+                // hover 走过渡不透明度（S6），active 即时到位。
+                let bg = if self.open == Some(i) {
+                    Some(state::pressed_bg(theme))
+                } else if let Some(a) = menu_fade.alpha_of(i) {
+                    let h = state::hover_bg(theme);
+                    Some([h[0], h[1], h[2], a])
+                } else {
+                    None
+                };
+                if let Some(color) = bg {
+                    frame.fill_rect(
+                        x.round() as i32,
+                        1,
+                        w.ceil() as u32,
+                        (menu_h - 1.0).max(1.0) as u32,
+                        color,
+                    );
+                }
+                self.draw_left(
+                    frame,
+                    engine,
+                    t(MENUS[i].title),
+                    x + crate::tokens::paint::MENU_LABEL_INSET * scale,
+                    menu_h / 2.0,
+                    theme.text,
+                    scale,
                 );
             }
+            frame.fill_rect(
+                0,
+                menu_h as i32 - 1,
+                frame.width,
+                stroke::HAIRLINE as u32,
+                theme.chrome_border,
+            );
+
+            // 状态栏
+            let status_y = win_h - status_h;
+            frame.fill_rect(
+                0,
+                status_y as i32,
+                frame.width,
+                status_h.ceil() as u32,
+                palette::surface_card(theme),
+            );
+            frame.fill_rect(
+                0,
+                status_y as i32,
+                frame.width,
+                stroke::HAIRLINE as u32,
+                theme.chrome_border,
+            );
+            let mid = status_y + status_h / 2.0;
+            let notice_text = self.notice.clone();
+            let (fit, slot) = self.layout_status_notice(
+                engine,
+                path,
+                dirty,
+                external,
+                flags.source,
+                saved_hhmm,
+                words,
+                line,
+                col,
+                win_w,
+                scale,
+                if notice_text.is_empty() {
+                    None
+                } else {
+                    Some(&notice_text)
+                },
+            );
+            let StatusFit { left, right, .. } = fit;
+            let left_x = space::M * scale;
+            let right_edge = win_w - SCROLL_W * scale - space::M * scale;
+
             self.draw_left(
                 frame,
                 engine,
-                t(MENUS[i].title),
-                x + crate::tokens::paint::MENU_LABEL_INSET * scale,
-                menu_h / 2.0,
-                theme.text,
-                scale,
-            );
-        }
-        frame.fill_rect(
-            0,
-            menu_h as i32 - 1,
-            frame.width,
-            stroke::HAIRLINE as u32,
-            theme.chrome_border,
-        );
-
-        // 状态栏
-        let status_y = win_h - status_h;
-        frame.fill_rect(
-            0,
-            status_y as i32,
-            frame.width,
-            status_h.ceil() as u32,
-            palette::surface_card(theme),
-        );
-        frame.fill_rect(
-            0,
-            status_y as i32,
-            frame.width,
-            stroke::HAIRLINE as u32,
-            theme.chrome_border,
-        );
-        let mid = status_y + status_h / 2.0;
-        let notice_text = self.notice.clone();
-        let (fit, slot) = self.layout_status_notice(
-            engine,
-            path,
-            dirty,
-            external,
-            flags.source,
-            saved_hhmm,
-            words,
-            line,
-            col,
-            win_w,
-            scale,
-            if notice_text.is_empty() {
-                None
-            } else {
-                Some(&notice_text)
-            },
-        );
-        let StatusFit { left, right, .. } = fit;
-        let left_x = space::M * scale;
-        let right_edge = win_w - SCROLL_W * scale - space::M * scale;
-
-        self.draw_left(
-            frame,
-            engine,
-            &left,
-            left_x,
-            mid,
-            state::disabled_fg(theme),
-            scale,
-        );
-        if !matches!(slot, NoticeSlot::RightText { .. }) {
-            self.draw_right(
-                frame,
-                engine,
-                &right,
-                right_edge,
+                &left,
+                left_x,
                 mid,
                 state::disabled_fg(theme),
                 scale,
             );
-        }
-        match slot {
-            NoticeSlot::None => {}
-            NoticeSlot::Middle { x0, x1 } => {
-                let avail_notice = (x1 - x0).max(1.0);
-                if let Some(l) = self.labels.get_or_insert(
-                    engine,
-                    &notice_text,
-                    state::disabled_fg(theme),
-                    scale,
-                ) {
-                    let x = x0 + (avail_notice - l.w as f32) / 2.0;
-                    let y = mid - l.h as f32 / 2.0;
-                    frame.blit(&l.pixels, l.w, l.h, x.round() as i32, y.round() as i32);
-                }
-            }
-            NoticeSlot::RightText { x0, .. } => {
-                self.draw_left(
+            if !matches!(slot, NoticeSlot::RightText { .. }) {
+                self.draw_right(
                     frame,
                     engine,
-                    &notice_text,
-                    x0,
+                    &right,
+                    right_edge,
                     mid,
                     state::disabled_fg(theme),
                     scale,
                 );
             }
-            NoticeSlot::Overlay => {
-                self.draw_notice_overlay(frame, engine, &notice_text, win_w, win_h, scale, theme);
+            match slot {
+                NoticeSlot::None => {}
+                NoticeSlot::Middle { x0, x1 } => {
+                    let avail_notice = (x1 - x0).max(1.0);
+                    if let Some(l) = self.labels.get_or_insert(
+                        engine,
+                        &notice_text,
+                        state::disabled_fg(theme),
+                        scale,
+                    ) {
+                        let x = x0 + (avail_notice - l.w as f32) / 2.0;
+                        let y = mid - l.h as f32 / 2.0;
+                        frame.blit(&l.pixels, l.w, l.h, x.round() as i32, y.round() as i32);
+                    }
+                }
+                NoticeSlot::RightText { x0, .. } => {
+                    self.draw_left(
+                        frame,
+                        engine,
+                        &notice_text,
+                        x0,
+                        mid,
+                        state::disabled_fg(theme),
+                        scale,
+                    );
+                }
+                NoticeSlot::Overlay => {
+                    self.draw_notice_overlay(frame, engine, &notice_text, win_w, win_h, scale, theme);
+                }
+            }
+
+            // 离场/入场淡化：以纸面色按覆盖度盖住两条带（covered=0 时不画）。
+            if covered > 0.0 {
+                let bg = palette::surface_base(theme);
+                let a = (covered.clamp(0.0, 1.0)
+                    * f32::from(crate::tokens::alpha::OPAQUE))
+                .round() as u8;
+                let veil = [bg[0], bg[1], bg[2], a];
+                frame.fill_rect(0, 0, frame.width, menu_h.ceil() as u32, veil);
+                let status_y = (win_h - status_h).max(0.0);
+                frame.fill_rect(
+                    0,
+                    status_y as i32,
+                    frame.width,
+                    status_h.ceil() as u32,
+                    veil,
+                );
+            }
+
+            // 命中与绘制同源：只有完全显示时才登记控件矩形。
+            if visible {
+                for &(_, x, w) in &menu_rects {
+                    self.painted.push(super::HitRect {
+                        x,
+                        y: 0.0,
+                        w,
+                        h: menu_h,
+                        kind: super::HitKind::MenuItem,
+                        expanded: false,
+                    });
+                }
             }
         }
 
         // 滚动条：胶囊滑块。闲置 70% 档保持安静；悬停/拖动 border_strong 不透明，
         // 对轨道 ≥3:1。几何全程不变，避免尺寸抖动。最小高度由 scroll_thumb 的
-        // THUMB_MIN_H 保证。
+        // THUMB_MIN_H 保证。滚动条不随 chrome 退场（契约 §十一 第 5 条计数域排除）。
         if let Some((ty, th)) = scroll_thumb(vp, doc_h, scroll, scale) {
             let x = win_w - SCROLL_W * scale;
             frame.fill_rect(
@@ -632,7 +672,24 @@ impl Chrome {
                 tw / 2.0,
                 fill,
             );
+            self.painted.push(super::HitRect {
+                x,
+                y: vp.y,
+                w: SCROLL_W * scale,
+                h: vp.h,
+                kind: super::HitKind::Scrollbar,
+                expanded: false,
+            });
         }
+        // 文档内容区：不属于静止态预算，但保留在命中集合里与绘制同源对照。
+        self.painted.push(super::HitRect {
+            x: vp.x,
+            y: vp.y,
+            w: vp.w,
+            h: vp.h,
+            kind: super::HitKind::Document,
+            expanded: false,
+        });
 
         // 弹出菜单（最后画：压过菜单栏下缘与内容）
         if let Some(open) = self.open {
@@ -661,6 +718,14 @@ impl Chrome {
                 if *iy + *ih <= p.y || *iy >= p.y + p.h {
                     continue; // 滚出卡片
                 }
+                self.painted.push(super::HitRect {
+                    x: *ix,
+                    y: *iy,
+                    w: *iw,
+                    h: *ih,
+                    kind: super::HitKind::MenuItem,
+                    expanded: true,
+                });
                 let Some((label, shortcut, action)) = rows.get(*i) else {
                     continue;
                 };

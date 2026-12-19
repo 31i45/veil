@@ -28,6 +28,35 @@ pub const SCROLL_W: f32 = 12.0;
 /// 滚动条滑块最小高度（基准值）。
 pub const THUMB_MIN_H: f32 = 24.0;
 
+/// chrome 命中区/绘制控件的几何类别（视觉契约 §十一 第 5/6 条）。
+///
+/// 计数域只含 `MenuItem`（非展开）与 `StatusAction`；`Scrollbar` 与 `Document`
+/// 按契约显式排除，仍保留类别以便断言「命中与绘制同源」的完整集合。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HitKind {
+    /// 菜单栏标题，或已展开弹出菜单中的项。
+    MenuItem,
+    /// 状态栏上的可点击动作（当前恒 0；保留类别以便汇总断言）。
+    #[allow(dead_code)] // 预算类别必须可枚举：当前没有状态栏动作，故无构造点
+    StatusAction,
+    /// 滚动条（不计入静止态预算）。
+    Scrollbar,
+    /// 文档内容区（不计入静止态预算）。
+    Document,
+}
+
+/// 一个命中区/绘制控件矩形（物理像素，与绘制同源几何）。
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct HitRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub kind: HitKind,
+    /// 是否位于已展开浮层内：预算计数时排除（契约 §十一 第 5 条）。
+    pub expanded: bool,
+}
+
 /// 内容视口：菜单栏以下、状态栏以上。
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Viewport {
@@ -36,6 +65,176 @@ pub struct Viewport {
     pub w: f32,
     pub h: f32,
 }
+
+/// 退场延迟（视觉契约 §十一 第 3 条）：距最后一次输入满 1 s 才开始离场。
+pub const HIDE_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+/// 退场态 `Esc` 连按召回的两次按键最大间隔（契约 §十一 第 4 条）。
+pub const ESC_RECALL_WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// chrome 出场可见性（四态，只读投影）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Visibility {
+    /// 完全显示（无覆盖）。
+    Revealed,
+    /// 正在入场。
+    Showing,
+    /// 正在退场。
+    Hiding,
+    /// 完全退场（纸面）。
+    Hidden,
+}
+
+/// chrome 出场状态机（视觉契约 §十一）：只控制「画不画/能不能点」，不动几何。
+///
+/// 覆盖度 `covered`：0 = 完全显示，1 = 完全退场。绘制层按它覆盖纸面色，
+/// 命中与控件枚举只在 `covered == 0` 时成立，保证命中不早于绘制生效。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reveal {
+    /// 目标态：true = 显示。
+    target: bool,
+    /// 当前覆盖度 0..=1。
+    covered: f32,
+    /// 最近一次目标切换时刻与切换起点覆盖度（绝对时间推进，不依赖帧率）。
+    since: Instant,
+    from: f32,
+    /// 最近一次用户输入 / 指针进入命中带的时刻：离场延迟的起算点。
+    last_input: Instant,
+    /// 退场态下第一次 `Esc` 的时刻（连按判定）。
+    last_esc: Option<Instant>,
+    /// 系统动画开关；关闭时覆盖度立即到位（时长归 0）。
+    animations: bool,
+}
+
+impl Default for Reveal {
+    fn default() -> Self {
+        let now = Instant::now();
+        Self {
+            target: true,
+            covered: 0.0,
+            since: now,
+            from: 0.0,
+            last_input: now,
+            last_esc: None,
+            animations: true,
+        }
+    }
+}
+
+impl Reveal {
+    pub(crate) fn set_animations(&mut self, on: bool) {
+        self.animations = on;
+        if !on {
+            self.covered = if self.target { 0.0 } else { 1.0 };
+        }
+    }
+
+    /// 用户输入（键、指针、滚轮、IME）：刷新离场延迟的起算点。
+    pub(crate) fn note_input(&mut self, now: Instant) {
+        self.last_input = now;
+    }
+
+    /// 当前覆盖度（0 显示 .. 1 退场）。
+    pub(crate) fn covered(&self) -> f32 {
+        self.covered
+    }
+
+    /// 是否完全显示（命中区与控件枚举的唯一判据）。
+    pub(crate) fn is_shown(&self) -> bool {
+        self.covered <= f32::EPSILON
+    }
+
+    /// 四态投影。
+    pub(crate) fn visibility(&self) -> Visibility {
+        if self.is_shown() {
+            Visibility::Revealed
+        } else if self.covered >= 1.0 - f32::EPSILON {
+            Visibility::Hidden
+        } else if self.target {
+            Visibility::Showing
+        } else {
+            Visibility::Hiding
+        }
+    }
+
+    /// 推进状态机：指针进入命中带或浮层打开时立即显示并刷新输入时刻；
+    /// 否则只有在「距最后一次输入满 1 s」后才离场。
+    pub(crate) fn update(&mut self, now: Instant, pointer_in_band: bool, suppressed: bool) {
+        let desired = if suppressed || pointer_in_band {
+            self.last_input = now;
+            true
+        } else if !self.target {
+            false
+        } else {
+            now.saturating_duration_since(self.last_input) < HIDE_DELAY
+        };
+        if desired != self.target {
+            self.from = self.covered;
+            self.since = now;
+            self.target = desired;
+        }
+        self.covered = if !self.animations {
+            if self.target {
+                0.0
+            } else {
+                1.0
+            }
+        } else {
+            let elapsed = now.saturating_duration_since(self.since).as_secs_f32();
+            let t = (elapsed / crate::tokens::motion::FAST.as_secs_f32()).clamp(0.0, 1.0);
+            let eased = crate::tokens::motion::ease_out_cubic(t);
+            if self.target {
+                self.from * (1.0 - eased)
+            } else {
+                self.from + (1.0 - self.from) * eased
+            }
+        };
+    }
+
+    /// 退场态 `Esc`：两次按键间隔 ≤500 ms 时召回；返回是否触发召回。
+    pub(crate) fn note_esc(&mut self, now: Instant) -> bool {
+        if self.is_shown() {
+            self.last_esc = None;
+            return false;
+        }
+        match self.last_esc {
+            Some(first) if now.saturating_duration_since(first) <= ESC_RECALL_WINDOW => {
+                self.last_esc = None;
+                self.from = self.covered;
+                self.since = now;
+                self.target = true;
+                self.last_input = now;
+                self.covered = if self.animations { self.covered } else { 0.0 };
+                true
+            }
+            _ => {
+                self.last_esc = Some(now);
+                false
+            }
+        }
+    }
+
+    /// 状态机仍需推进（过渡中）。
+    pub(crate) fn running(&self) -> bool {
+        if self.animations {
+            (self.target && self.covered > 0.0) || (!self.target && self.covered < 1.0)
+        } else {
+            false
+        }
+    }
+
+    /// 下一次需要推进的时刻：过渡中按 60fps；已显示时给出离场延迟到期点；退场后无唤醒。
+    pub(crate) fn next_deadline(&self, now: Instant) -> Option<Instant> {
+        if self.running() {
+            return Some(now + crate::anim::FRAME);
+        }
+        if self.target {
+            Some(self.last_input + HIDE_DELAY)
+        } else {
+            None
+        }
+    }
+}
+
 
 pub fn viewport(win_w: u32, win_h: u32, scale: f32) -> Viewport {
     let menu_h = MENU_H * scale;
@@ -617,6 +816,74 @@ pub fn scrollbar_hit(vp: Viewport, doc_h: f32, x: f32, y: f32, scale: f32) -> bo
         && x < vp.x + vp.w
 }
 
+/// 命中区枚举（与绘制同源，视觉契约 §十一 第 6 条）。
+///
+/// `drawn` 为 chrome 是否在本轮完全绘制（退场中/退场后为 false）；只有完全绘制时
+/// 菜单标题才既是命中区又是控件。弹出菜单项仅在展开时计入；滚动条与文档内容区
+/// 恒在集合内（契约显式排除于静止态预算）。
+#[allow(clippy::too_many_arguments)] // 与绘制同源参数
+pub fn hit_rects(
+    win_w: f32,
+    win_h: f32,
+    scale: f32,
+    vp: Viewport,
+    doc_h: f32,
+    open: Option<usize>,
+    recent: &[String],
+    popup_scroll: f32,
+    drawn: bool,
+) -> Vec<HitRect> {
+    let mut out = Vec::new();
+    if drawn {
+        for (_, x, w) in menu_bar_rects(scale) {
+            out.push(HitRect {
+                x,
+                y: 0.0,
+                w,
+                h: MENU_H * scale,
+                kind: HitKind::MenuItem,
+                expanded: false,
+            });
+        }
+    }
+    if let Some(open) = open {
+        let p = popup_layout_bounded(open, scale, recent, win_w, win_h, popup_scroll);
+        for (_, ix, iy, iw, ih) in &p.items {
+            // 与绘制一致：滚出卡片的项不画也不命中。
+            if *iy + *ih <= p.y || *iy >= p.y + p.h {
+                continue;
+            }
+            out.push(HitRect {
+                x: *ix,
+                y: *iy,
+                w: *iw,
+                h: *ih,
+                kind: HitKind::MenuItem,
+                expanded: true,
+            });
+        }
+    }
+    if doc_h > vp.h + 0.5 {
+        out.push(HitRect {
+            x: vp.x + vp.w - SCROLL_W * scale,
+            y: vp.y,
+            w: SCROLL_W * scale,
+            h: vp.h,
+            kind: HitKind::Scrollbar,
+            expanded: false,
+        });
+    }
+    out.push(HitRect {
+        x: vp.x,
+        y: vp.y,
+        w: vp.w,
+        h: vp.h,
+        kind: HitKind::Document,
+        expanded: false,
+    });
+    out
+}
+
 /// 路径标签：`文件名 · 父目录`，无路径时返回「未命名草稿」。
 /// 用于窗口标题、状态栏、notice 等所有需要展示路径的位置——统一避免完整路径太吵。
 pub fn path_label(p: Option<&Path>) -> String {
@@ -801,6 +1068,10 @@ pub struct Chrome {
     pub(crate) menu_fade: Fade,
     /// 弹出菜单项悬停过渡（S6）。
     pub(crate) popup_fade: Fade,
+    /// chrome 出场状态机（契约 §十一）：只改绘制与命中，不动几何。
+    pub(crate) reveal: Reveal,
+    /// 上一帧实际绘制的控件矩形（与 `hit_rects` 同源，供 qa 门面对照）。
+    pub(crate) painted: Vec<HitRect>,
 }
 
 impl Chrome {
@@ -862,15 +1133,51 @@ impl Chrome {
         self.popup_fade.tick(now, self.hover_item.map(|(_, i)| i));
     }
 
-    /// 是否仍有过渡在跑。
-    pub(crate) fn anim_running(&self) -> bool {
-        self.menu_fade.running() || self.popup_fade.running()
+    /// 推进出场状态机（契约 §十一）：指针是否在命中带、是否有浮层占用。
+    pub(crate) fn reveal_tick(&mut self, now: Instant, pointer_in_band: bool, suppressed: bool) {
+        self.reveal.update(now, pointer_in_band, suppressed);
     }
 
-    /// 动效开关（系统「显示动画」）：关闭后悬停立即到位。
+    /// 用户输入：刷新离场延迟起算点。
+    pub(crate) fn note_input(&mut self, now: Instant) {
+        self.reveal.note_input(now);
+    }
+
+    /// 退场态 `Esc` 连按召回；返回是否触发召回（触发时调用方应重绘）。
+    pub(crate) fn recall_esc(&mut self, now: Instant) -> bool {
+        self.reveal.note_esc(now)
+    }
+
+    /// chrome 是否完整绘制（命中区与控件枚举的唯一判据）。
+    pub(crate) fn chrome_visible(&self) -> bool {
+        self.reveal.is_shown()
+    }
+
+    /// 当前覆盖度（绘制侧淡化用）。
+    pub(crate) fn chrome_covered(&self) -> f32 {
+        self.reveal.covered()
+    }
+
+    /// 出场四态（只读，供 qa 门面断言时序）。
+    pub(crate) fn chrome_state(&self) -> Visibility {
+        self.reveal.visibility()
+    }
+
+    /// 下一处出场状态机需要推进的时刻（过渡帧或离场延迟到期点）。
+    pub(crate) fn reveal_deadline(&self, now: Instant) -> Option<Instant> {
+        self.reveal.next_deadline(now)
+    }
+
+    /// 是否仍有过渡在跑。
+    pub(crate) fn anim_running(&self) -> bool {
+        self.menu_fade.running() || self.popup_fade.running() || self.reveal.running()
+    }
+
+    /// 动效开关（系统「显示动画」）：关闭后悬停立即到位、出场时长归 0。
     pub(crate) fn set_animations(&mut self, on: bool) {
         self.menu_fade.set_enabled(on);
         self.popup_fade.set_enabled(on);
+        self.reveal.set_animations(on);
     }
 }
 

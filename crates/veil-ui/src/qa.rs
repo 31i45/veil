@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use crate::app::{
     App, Clipboard, Clock, Doc, Exporter, FileDialog, FileEvent, FileStore, FileWatcher, Ports,
@@ -19,6 +20,59 @@ use crate::mermaid_renderer::{MermaidImage, MermaidRenderer};
 use crate::print::{NoPrint, PrintSession};
 use crate::theme::{ConfigStore, ExportStyle, NativeWindow, SystemTheme, ThemeEnv, WindowEffects};
 use veil_core::{BlockKind, Range};
+
+/// 主题入口闭集透传：qa 门面已隐藏，外部取证只需要这四项。
+pub use crate::theme::ThemeFlavor;
+
+/// 命中区类别（与 `chrome::HitKind` 一一对应；qa 门面对外暴露的稳定名称）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum QaHitKind {
+    MenuItem,
+    StatusAction,
+    Scrollbar,
+    Document,
+}
+
+/// 一个命中区/控件矩形（物理像素）。
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct QaHit {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub kind: QaHitKind,
+    /// 位于已展开弹出菜单内：静止态预算计数时排除。
+    pub expanded: bool,
+}
+
+/// chrome 出场四态（只读投影，供时序断言）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum QaChromeState {
+    Revealed,
+    Showing,
+    Hiding,
+    Hidden,
+}
+
+fn qa_hit_kind(kind: chrome::HitKind) -> QaHitKind {
+    match kind {
+        chrome::HitKind::MenuItem => QaHitKind::MenuItem,
+        chrome::HitKind::StatusAction => QaHitKind::StatusAction,
+        chrome::HitKind::Scrollbar => QaHitKind::Scrollbar,
+        chrome::HitKind::Document => QaHitKind::Document,
+    }
+}
+
+fn qa_hit(r: chrome::HitRect) -> QaHit {
+    QaHit {
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+        kind: qa_hit_kind(r.kind),
+        expanded: r.expanded,
+    }
+}
 
 /// 单块几何（逻辑像素，文档坐标）：用途仅为 harness 的不重叠/越界断言。
 pub struct QaBlock {
@@ -76,6 +130,83 @@ impl QaApp {
     /// 触发一次真实渲染（视口驱动惰性排版 + 几何重算）。
     pub fn render(&mut self) {
         let _ = self.app.render();
+    }
+
+    /// 时间输入：与产品事件循环同一入口（离场延迟、淡化与自动保存都只读该时刻）。
+    pub fn tick(&mut self, now: Instant) {
+        self.app.tick(now);
+    }
+
+    /// 指针位置（物理像素）：与 `CursorMoved` 写入的字段同源，不绕过状态机。
+    pub fn set_pointer(&mut self, x: f64, y: f64) {
+        self.app.input_state.mouse = winit::dpi::PhysicalPosition::new(x, y);
+    }
+
+    /// 主题入口（四值闭集）：与产品 `ThemeFlavor::resolve` 同一条路径。
+    pub fn set_flavor(&mut self, flavor: ThemeFlavor) {
+        self.app.input_state.theme = flavor.resolve(self.app.input_state.system_dark);
+        self.app.input_state.high_contrast = matches!(flavor, ThemeFlavor::HighContrast);
+        self.app.refresh_theme_visuals();
+    }
+
+    /// 缩放（`{1.0, 1.25, 1.5, 2.0}`）：与 `ScaleFactorChanged` 同一条路径。
+    pub fn set_scale(&mut self, scale: f32) {
+        self.app.input_state.set_dpi(scale);
+        self.app.ui_state.chrome.clear_label_cache();
+        self.app.refresh_index();
+        self.app.ensure_layouts_visible();
+        self.app.ensure_math_visible();
+        self.app.ensure_tables_visible();
+        self.app.recompute_geometry();
+    }
+
+    /// 命中区枚举（与绘制同源几何；退场后不含菜单标题）。
+    pub fn hit_regions(&self) -> Vec<QaHit> {
+        let (w, h) = self.app.win_size();
+        let vp = self.app.viewport();
+        let scale = self.app.input_state.scale;
+        let recent = self.app.recent_labels();
+        chrome::hit_rects(
+            w as f32,
+            h as f32,
+            scale,
+            vp,
+            self.app.doc_height(),
+            self.app.ui_state.chrome.open,
+            &recent,
+            self.app.ui_state.chrome.popup_scroll,
+            self.app.ui_state.chrome.chrome_visible(),
+        )
+        .into_iter()
+        .map(qa_hit)
+        .collect()
+    }
+
+    /// 上一帧实际绘制的控件矩形（供与 `hit_regions` 做一一对应断言）。
+    pub fn painted_controls(&self) -> Vec<QaHit> {
+        self.app
+            .ui_state
+            .chrome
+            .painted
+            .iter()
+            .copied()
+            .map(qa_hit)
+            .collect()
+    }
+
+    /// chrome 出场四态（只读）。
+    pub fn chrome_state(&self) -> QaChromeState {
+        match self.app.ui_state.chrome.chrome_state() {
+            chrome::Visibility::Revealed => QaChromeState::Revealed,
+            chrome::Visibility::Showing => QaChromeState::Showing,
+            chrome::Visibility::Hiding => QaChromeState::Hiding,
+            chrome::Visibility::Hidden => QaChromeState::Hidden,
+        }
+    }
+
+    /// 退场态 `Esc` 连按召回：与产品键盘路由同一入口。
+    pub fn press_escape(&mut self) {
+        self.app.route_key_with_focus(crate::input::Key::Escape);
     }
 
     pub fn blocks(&self) -> Vec<QaBlock> {

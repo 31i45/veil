@@ -2029,3 +2029,117 @@ fn disabled_menu_item_paints_reason_text() {
         "禁用行的右侧必须画出原因文本，而不是与快捷键列相同的空白/文案"
     );
 }
+
+// ---------------------------------------------------------------------------
+// AC-1 EP-1 / EP-3：chrome 出场状态机（契约 §十一）
+// ---------------------------------------------------------------------------
+
+#[test]
+fn reveal_hides_only_after_delay_and_fades_over_fast() {
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut r = Reveal::default();
+    r.update(t0, true, false); // 指针在带内：显示并刷新起算点
+    assert_eq!(r.visibility(), Visibility::Revealed);
+    r.update(t0 + HIDE_DELAY - Duration::from_millis(1), false, false);
+    assert_eq!(r.visibility(), Visibility::Revealed, "未满 1 s 不得离场");
+    r.update(t0 + HIDE_DELAY, false, false);
+    assert_eq!(r.visibility(), Visibility::Revealed, "到期帧只切目标态");
+    r.update(
+        t0 + HIDE_DELAY + crate::tokens::motion::FAST,
+        false,
+        false,
+    );
+    assert_eq!(r.visibility(), Visibility::Hidden, "120 ms 淡化后完全退场");
+}
+
+#[test]
+fn reveal_suppressed_or_pointer_in_band_stays_shown() {
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut r = Reveal::default();
+    r.update(t0, false, true); // 浮层占用
+    r.update(t0 + Duration::from_secs(10), false, true);
+    assert_eq!(r.visibility(), Visibility::Revealed);
+    r.update(t0 + Duration::from_secs(10), true, false);
+    assert_eq!(r.visibility(), Visibility::Revealed);
+}
+
+#[test]
+fn reveal_esc_recall_window_is_500ms() {
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut r = Reveal::default();
+    r.update(t0, true, false);
+    r.update(t0 + HIDE_DELAY, false, false);
+    r.update(
+        t0 + HIDE_DELAY + crate::tokens::motion::FAST,
+        false,
+        false,
+    );
+    assert_eq!(r.visibility(), Visibility::Hidden);
+    let h = t0 + Duration::from_secs(5);
+    assert!(!r.note_esc(h), "第一次 Esc 只记录时刻");
+    assert!(
+        !r.note_esc(h + ESC_RECALL_WINDOW + Duration::from_millis(1)),
+        "间隔 >500 ms 不召回"
+    );
+    assert!(
+        !r.note_esc(h + Duration::from_millis(1002)),
+        "重新起算"
+    );
+    assert!(
+        r.note_esc(h + Duration::from_millis(1202)),
+        "窗口内召回"
+    );
+    r.update(
+        h + Duration::from_millis(1202) + crate::tokens::motion::FAST,
+        false,
+        false,
+    );
+    assert_eq!(r.visibility(), Visibility::Revealed);
+}
+
+#[test]
+fn reveal_animations_off_snaps_to_target() {
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut r = Reveal::default();
+    r.set_animations(false);
+    r.update(t0, true, false);
+    r.update(t0 + HIDE_DELAY, false, false);
+    assert_eq!(r.visibility(), Visibility::Hidden, "关闭动画时时长归 0");
+    r.update(t0 + HIDE_DELAY + Duration::from_millis(1), true, false);
+    assert_eq!(r.visibility(), Visibility::Revealed);
+}
+
+#[test]
+fn hit_rects_follow_visibility_and_exclude_scrollbar_from_budget() {
+    let vp = viewport(900, 700, 1.0);
+    let shown = hit_rects(900.0, 700.0, 1.0, vp, 2000.0, None, &[], 0.0, true);
+    assert_eq!(
+        shown
+            .iter()
+            .filter(|h| h.kind == HitKind::MenuItem)
+            .count(),
+        MENUS.len(),
+        "显示态菜单标题逐条计入命中区"
+    );
+    assert!(
+        shown.iter().any(|h| h.kind == HitKind::Scrollbar),
+        "文档溢出时滚动条在命中集合内"
+    );
+    assert!(
+        shown.iter().any(|h| h.kind == HitKind::Document),
+        "文档内容区在命中集合内"
+    );
+    let hidden = hit_rects(900.0, 700.0, 1.0, vp, 2000.0, None, &[], 0.0, false);
+    assert_eq!(
+        hidden
+            .iter()
+            .filter(|h| h.kind == HitKind::MenuItem)
+            .count(),
+        0,
+        "退场态不得保留菜单命中区"
+    );
+}

@@ -219,6 +219,8 @@ impl App {
         self.poll_system_theme(now);
         self.trigger_mermaid_auto();
         self.poll_remote_images();
+        // chrome 出场状态机（契约 §十一）：离场延迟与淡化都在这里推进。
+        self.reveal_tick(now);
         // 只读浏览版本历史期间冻结所有持久化副作用：浏览不得改变文档字节，
         // 也不得在预览暂存实时编辑器时触发自动保存/恢复写盘。
         if self.ui_state.history.open {
@@ -334,6 +336,8 @@ impl App {
     /// 推进全部悬停过渡（S6）：绘制前调用，paint 只读缓存后的 alpha。
     /// 目标项全部来自现有交互态，事件侧无需额外接线。
     pub(crate) fn animate(&mut self, now: Instant) {
+        // 出场状态机与绘制同帧推进：paint 读到的覆盖度就是此刻的覆盖度。
+        self.reveal_tick(now);
         let ui = &mut self.ui_state;
         let outline = ui.outline.hover;
         ui.outline.fade.tick(now, outline);
@@ -473,8 +477,14 @@ impl App {
                     self.request_redraw();
                 }
             }
-            WindowEvent::Ime(Ime::Preedit(text, cursor)) => self.ime_preedit(text, cursor),
-            WindowEvent::Ime(Ime::Commit(text)) => self.ime_commit(text),
+            WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
+                self.note_user_input();
+                self.ime_preedit(text, cursor)
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                self.note_user_input();
+                self.ime_commit(text)
+            }
             WindowEvent::Ime(Ime::Disabled) => self.ime_disabled(),
             // 拖放（阶段 1）：图片插入光标处；其余文件按文档打开
             WindowEvent::DroppedFile(path) => self.drop_file(path),
@@ -493,6 +503,7 @@ impl App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.input_state.mouse = position;
+                self.note_user_input();
                 // 复制成功反馈只在该按钮上保留：移开即复原（提示超时也会清）。
                 if self.window_state.code_copied.is_some()
                     && self.code_copy_hit() != self.window_state.code_copied
@@ -546,6 +557,7 @@ impl App {
                 button: MouseButton::Left,
                 ..
             } => {
+                self.note_user_input();
                 // 「退出」已不再是点击的副作用：模态结论会写 exit_requested
                 self.on_left_click();
                 // 鼠标改光标后刷新快照，否则 Esc 归还的是上一次键盘位置。
@@ -558,6 +570,7 @@ impl App {
                 button: MouseButton::Right,
                 ..
             } => {
+                self.note_user_input();
                 self.on_right_click();
             }
             WindowEvent::MouseInput {
@@ -576,6 +589,7 @@ impl App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                self.note_user_input();
                 // 图片放大预览：滚轮只服务预览（普通=平移，Ctrl=缩放），不滚动背景文档。
                 if self.ui_state.image_preview.is_some() {
                     self.image_preview_wheel(delta);
@@ -663,6 +677,47 @@ impl App {
             || self.ui_state.quick.open
             || self.ui_state.search.open
             || self.ui_state.history.open
+    }
+
+    /// 指针是否落在顶/底 chrome 命中带内（契约 §十一 第 4 条）。
+    /// 打印态没有 chrome，恒为 false。
+    pub(crate) fn chrome_pointer_in_band(&self) -> bool {
+        if self.window_state.print.is_some() {
+            return false;
+        }
+        let (_, win_h) = self.win_size();
+        let y = self.input_state.mouse.y as f32;
+        let scale = self.input_state.scale;
+        y < chrome::MENU_H * scale || y >= win_h as f32 - chrome::STATUS_H * scale
+    }
+
+    /// 浮层占用期间 chrome 不得离场（契约 §十一 第 4 条）。
+    pub(crate) fn chrome_suppressed(&self) -> bool {
+        self.window_state.print.is_some()
+            || self.ui_state.modal.is_some()
+            || self.ui_state.settings.is_some()
+            || self.ui_state.image_preview.is_some()
+            || self.ui_state.quick.open
+            || self.ui_state.search.open
+            || self.ui_state.history.open
+            || self.ui_state.ctx.open
+            || self.ui_state.chrome.is_open()
+    }
+
+    /// 推进 chrome 出场状态机；状态有变化时补一帧（退场定时唤醒的唯一落点）。
+    pub(crate) fn reveal_tick(&mut self, now: Instant) {
+        let before = self.ui_state.chrome.chrome_state();
+        let in_band = self.chrome_pointer_in_band();
+        let suppressed = self.chrome_suppressed();
+        self.ui_state.chrome.reveal_tick(now, in_band, suppressed);
+        if self.ui_state.chrome.chrome_state() != before || self.ui_state.chrome.anim_running() {
+            self.request_redraw();
+        }
+    }
+
+    /// 用户输入：刷新 chrome 离场延迟的起算点（契约 §十一 第 4 条）。
+    pub(crate) fn note_user_input(&mut self) {
+        self.ui_state.chrome.note_input(Instant::now());
     }
 
     /// 当前是否有独占键盘的浮层（含未进入 `Mode` 的模态/设置/图片预览）。
@@ -831,6 +886,13 @@ impl App {
                 next = Some(next.map_or(frame_at, |t| t.min(frame_at)));
             } else {
                 next = Some(next.map_or(due, |t| t.min(due)));
+            }
+        }
+        // chrome 出场（契约 §十一）：过渡帧由 anim_running 覆盖；只剩「离场延迟到期」
+        // 需要单独登记唤醒（指针不在带内、无浮层占用时才可能离场）。
+        if !self.chrome_pointer_in_band() && !self.chrome_suppressed() {
+            if let Some(at) = self.ui_state.chrome.reveal_deadline(now) {
+                next = Some(next.map_or(at, |t| t.min(at)));
             }
         }
         // 首帧隐藏阶段的保护时限：tick 已在此刻之前尝试过兜底显示，仍挂起则登记唤醒。

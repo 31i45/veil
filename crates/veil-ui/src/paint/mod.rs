@@ -754,7 +754,7 @@ impl App {
         }
         // 专注模式（阶段 1）：非光标块整体压暗（背景色半透明覆盖，内容与装饰一并变淡）。
         // 只读视觉，不动真值与派生缓存；当前块保持原样，光标随后绘制仍清晰。打印不压暗。
-        if self.window_state.print.is_none() && self.ui_state.writing.focus {
+        if self.focus_dim_layer_active() {
             let focused = self.caret_block_index().map(|i| self.index.blocks[i].id);
             let dim = {
                 let bg = crate::tokens::palette::surface_base(&theme);

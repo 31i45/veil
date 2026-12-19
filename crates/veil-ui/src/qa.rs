@@ -209,6 +209,26 @@ impl QaApp {
         self.app.route_key_with_focus(crate::input::Key::Escape);
     }
 
+    /// 打开「关于」模态（契约 §十二 第 3 条单层遮罩验证用）。
+    pub fn open_about_modal(&mut self) {
+        self.app.show_about_modal();
+    }
+
+    /// 设置焦点压暗档位（写产品配置字段，绘制层同一读取路径）。
+    pub fn set_focus_dim(&mut self, percent: u8) {
+        self.app.config.focus_dim_percent = percent;
+    }
+
+    /// 当前焦点压暗档位（切换主题/DPI 后必须保持不变）。
+    pub fn focus_dim_percent(&self) -> u8 {
+        self.app.config.focus_dim_percent
+    }
+
+    /// 清空状态栏提示：像素断言前剔除「专注模式已开启/关闭」等提示文字差异。
+    pub fn clear_notice(&mut self) {
+        self.app.ui_state.chrome.notice.clear();
+    }
+
     pub fn blocks(&self) -> Vec<QaBlock> {
         self.app
             .index

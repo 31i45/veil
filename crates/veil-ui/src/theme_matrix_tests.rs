@@ -297,10 +297,28 @@ fn dim_overlay_keeps_text_above_secondary_contrast() {
     use crate::tokens::alpha::AlphaStep;
 
     let ladder: Vec<u8> = AlphaStep::ALL.iter().map(|s| s.byte()).collect();
-    let mut dims: Vec<(String, u8)> = crate::tokens::alpha::FOCUS_DIM_TIERS
+    let mut dims: Vec<(String, u8)> = [28u8, 40, 48]
         .iter()
-        .map(|s| (format!("focus-{}%", s.percent()), s.byte()))
+        .map(|&p| {
+            (
+                format!("focus-{p}%"),
+                crate::tokens::alpha::focus_dim_alpha(p),
+            )
+        })
         .collect();
+    // 绘制层实际取值函数必须与档位闭集逐项一致（防止「只改函数」逃过门禁）。
+    assert_eq!(
+        crate::tokens::alpha::FOCUS_DIM_TIERS
+            .iter()
+            .map(|s| s.byte())
+            .collect::<Vec<_>>(),
+        vec![
+            crate::tokens::alpha::focus_dim_alpha(28),
+            crate::tokens::alpha::focus_dim_alpha(40),
+            crate::tokens::alpha::focus_dim_alpha(48),
+        ],
+        "focus_dim_alpha 必须与档位闭集逐一对应"
+    );
     dims.push(("drop".to_string(), DROP_DIM_ALPHA));
     for (dim_name, alpha) in &dims {
         assert!(

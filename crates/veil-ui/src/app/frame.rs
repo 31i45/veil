@@ -679,6 +679,16 @@ impl App {
             || self.ui_state.history.open
     }
 
+    /// 焦点压暗是否生效：与浮层遮罩互斥，同屏只允许一层压暗（契约 §十二 第 3 条）。
+    /// 模态/设置/图片预览打开时抑制压暗，避免暗色主题下 P40(102) 与 scrim(102) 叠加。
+    pub(crate) fn focus_dim_layer_active(&self) -> bool {
+        self.window_state.print.is_none()
+            && self.ui_state.writing.focus
+            && self.ui_state.modal.is_none()
+            && self.ui_state.settings.is_none()
+            && self.ui_state.image_preview.is_none()
+    }
+
     /// 指针是否落在顶/底 chrome 命中带内（契约 §十一 第 4 条）。
     /// 打印态没有 chrome，恒为 false。
     pub(crate) fn chrome_pointer_in_band(&self) -> bool {

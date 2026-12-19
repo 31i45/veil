@@ -615,3 +615,72 @@ fn retreat_follows_short_document_and_empty_state() {
     app.render();
     assert_eq!(resting_affordances(&app), 0);
 }
+
+// ---------------------------------------------------------------------------
+// EP-2：压暗档位的运行期绑定、残留与单层遮罩（契约 §十二 2/3/5）
+// ---------------------------------------------------------------------------
+
+fn dim_ink_contrast(app: &mut QaApp) -> f32 {
+    let (w, h, px) = app.render_pixels();
+    let f = Frame { w, h, px };
+    let bg = f.paper();
+    // 光标在首块：取最后一个块的文字行测被压暗正文的最有利对比度。
+    let last_top = app.blocks().last().map(|b| b.top as u32).unwrap_or(40);
+    let y0 = last_top.min(f.h.saturating_sub(28));
+    let y1 = (y0 + 26).min(f.h - 26);
+    f.extreme_ink_contrast(bg, y0, y1) as f32
+}
+
+#[test]
+fn focus_dim_tiers_are_runtime_bound_and_persist() {
+    let mut app = QaApp::new(PARAS);
+    app.set_focus_dim(28);
+    assert_eq!(app.focus_dim_percent(), 28);
+    app.toggle_focus();
+    let c28 = dim_ink_contrast(&mut app);
+    app.set_focus_dim(48);
+    let c48 = dim_ink_contrast(&mut app);
+    assert!(
+        c48 < c28,
+        "档位必须由绘制层实时读取：48% 应比 28% 更暗（{c48:.2} vs {c28:.2}）"
+    );
+    // 档位是语义值：切主题、切 DPI 都必须保持。
+    app.set_flavor(ThemeFlavor::Dark);
+    assert_eq!(app.focus_dim_percent(), 48, "切主题后档位必须保持");
+    app.set_scale(1.5);
+    assert_eq!(app.focus_dim_percent(), 48, "切 DPI 后档位必须保持");
+    assert!(dim_ink_contrast(&mut app) >= 3.0, "深色 48% 压暗后正文仍需 ≥3:1");
+}
+
+#[test]
+fn focus_mode_off_leaves_no_alpha_residue() {
+    let mut app = QaApp::new(PARAS);
+    app.render(); // 预热首帧（滚动/缓存初始化），避免把初始化差异当成残留
+    app.clear_notice();
+    let before = app.render_pixels().2;
+    app.toggle_focus();
+    app.clear_notice();
+    let dimmed = app.render_pixels().2;
+    app.toggle_focus();
+    app.clear_notice();
+    let after = app.render_pixels().2;
+    assert_ne!(before, dimmed, "焦点模式必须真的压暗非当前块");
+    assert_eq!(before, after, "退出焦点后不得残留任何压暗 alpha");
+}
+
+#[test]
+fn focus_dim_is_single_layer_under_scrim() {
+    // 空文档：底层内容不随焦点切换变化，逐像素比较才只反映「遮罩层数」。
+    let mut app = QaApp::new("");
+    app.open_about_modal();
+    app.render(); // 预热模态首帧
+    app.clear_notice();
+    let without_focus = app.render_pixels().2;
+    app.toggle_focus();
+    app.clear_notice();
+    let with_focus = app.render_pixels().2;
+    assert_eq!(
+        without_focus, with_focus,
+        "模态遮罩打开时焦点压暗必须被抑制（同屏只允许一层压暗）"
+    );
+}

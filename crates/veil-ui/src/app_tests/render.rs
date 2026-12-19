@@ -1442,6 +1442,9 @@ fn startup_gate_registers_deadline_in_next_wake() {
     a.window_state.visible = false;
     let t0 = Instant::now();
     a.window_state.startup = Some(StartupGate::new(t0));
+    // chrome 离场延迟的起算点与守卫同源：否则构造时刻早于 t0 会让离场期限
+    // 抢在 1 s 守卫之前，本用例的精确相等断言失去意义（F-01 修复后 chrome 启动即排期离场）。
+    a.ui_state.chrome.reveal.note_input(t0);
     let next = a
         .next_wake()
         .expect("首帧隐藏阶段必须登记兜底唤醒，否则窗口可能永久不可见");

@@ -140,6 +140,7 @@ impl QaApp {
     /// 指针位置（物理像素）：与 `CursorMoved` 写入的字段同源，不绕过状态机。
     pub fn set_pointer(&mut self, x: f64, y: f64) {
         self.app.input_state.mouse = winit::dpi::PhysicalPosition::new(x, y);
+        self.app.input_state.pointer_known = true;
     }
 
     /// 主题入口（四值闭集）：与产品 `ThemeFlavor::resolve` 同一条路径。

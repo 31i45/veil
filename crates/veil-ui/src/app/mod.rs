@@ -390,6 +390,7 @@ impl App {
             input_state: InputState {
                 revs: Revs::default(),
                 mouse: PhysicalPosition::new(0.0, 0.0),
+                pointer_known: false,
                 mods: Mods::default(),
                 scale: 1.0,
                 dpi_scale: 1.0,

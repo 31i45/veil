@@ -758,7 +758,7 @@ impl App {
             let focused = self.caret_block_index().map(|i| self.index.blocks[i].id);
             let dim = {
                 let bg = crate::tokens::palette::surface_base(&theme);
-                // 档位取自配置闭集 {28,40,55}%，默认 40%（契约 §十二）。
+                // 档位取自配置闭集 {28,40,48}%，默认 40%（契约 §十二）。
                 let alpha = crate::tokens::alpha::focus_dim_alpha(self.config.focus_dim_percent);
                 [bg[0], bg[1], bg[2], alpha]
             };

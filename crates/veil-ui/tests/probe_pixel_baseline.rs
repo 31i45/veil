@@ -481,6 +481,38 @@ fn assert_hit_matches_paint(app: &QaApp) {
 }
 
 #[test]
+fn startup_without_pointer_input_retreats_chrome() {
+    // 启动态：从未收到 CursorMoved，`mouse` 的 (0,0) 只是占位，不得当作"指针在顶带内"。
+    let mut app = QaApp::new(PARAS);
+    let t0 = Instant::now();
+    app.tick(t0);
+    app.tick(t0 + Duration::from_millis(1000));
+    app.tick(t0 + Duration::from_millis(1140));
+    app.render();
+    assert_eq!(
+        app.chrome_state(),
+        QaChromeState::Hidden,
+        "零指针输入时 chrome 必须在 1 s 延迟后离场，不得常驻"
+    );
+    assert_eq!(
+        resting_affordances(&app),
+        0,
+        "启动态静止 1 s 后应用级命中区必须为 0"
+    );
+    assert_hit_matches_paint(&app);
+
+    // 首次真实指针事件落在命中带内：按入场时序恢复。
+    app.set_pointer(400.0, 5.0);
+    app.tick(t0 + Duration::from_millis(1150));
+    app.tick(t0 + Duration::from_millis(1166));
+    app.tick(t0 + Duration::from_millis(1270));
+    app.render();
+    assert_eq!(app.chrome_state(), QaChromeState::Revealed);
+    assert_eq!(resting_affordances(&app), 4);
+    assert_hit_matches_paint(&app);
+}
+
+#[test]
 fn retreat_after_delay_zeroes_resting_affordances() {
     let mut app = QaApp::new(PARAS);
     // 指针在顶带内：显示并刷新离场延迟起算点。

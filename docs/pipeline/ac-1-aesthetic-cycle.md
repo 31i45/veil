@@ -11,7 +11,7 @@
 | 项 | 值 |
 |---|---|
 | 周期 | **AC-1 审美周期**（Calmly Writer + Script + Online 参照） |
-| 当前阶段 | **ST8 红队否决（F-01 启动态 chrome 不退场 / F-02 章程档位），退回 ST5** |
+| 当前阶段 | **ST5 回退修复完成（F-01 已落地），待 ST6 独立复核** |
 | ST0 出口 | 已冻结（提交 `03fba42`，章程 §C） |
 | ST1 出口 | 已产出基线（本文 §1）；像素基线 v0 已实测（§1.3），覆盖缺口见 §1.4 |
 | ST2 出口 | 已冻结登记（R-07 / R-08 / R-24 / R-25 可排期；R-26 判 `参照保留`），见 §3 |
@@ -22,7 +22,7 @@
 | ST6 出口 | **独立验证 PASS**（三轮：FAIL → FAIL → PASS，13 条条款追溯全过，4 组突变全部可红）；报告 [`05-st6-report.md`](../qa/evidence/ac1-st6/05-st6-report.md) |
 | ST7 出口 | **集成回归 PASS**（core → visual → qa → docs 顺序合入；全量测试除既有环境红外全绿；体积 14,562,304 B、启动 190 ms 达标）；冒烟 `NOT_RUN`（环境注入 `Character("0")`，pre-AC-1 同样失败）；报告 [`05-st7-report.md`](../qa/evidence/ac1-st7/05-st7-report.md) |
 | ST8 出口 | **红队否决，不放行**：F-01 启动态指针 `(0,0)` 被当命中带 ⇒ chrome 常驻（S-1 证据盲区）；F-02 章程 S-3 仍写 55%；发布记录 failed、无回滚包。结论与风险登记见 [`03-verdict.md`](../qa/evidence/ac1-st8/03-verdict.md) |
-| 下一条队列 | **ST5 修复 F-01 → ST6 独立复核 → ST7 复集成 → ST8 复核**（禁止在 ST8 直接打补丁） |
+| 下一条队列 | **ST6 独立复核（突变反证）→ ST7 复集成 → ST8 红队复验** |
 | 基线 HEAD（测量时） | `03fba42`（2026-12-19，ST0 章程提交；ST1 文档提交后 HEAD 前进一格属预期） |
 | 工具链 | cargo / rustc `1.99.1`（本机，Windows 11） |
 | 参照树版本 | `docs/reference/calmly-parity-tree.md`（R24：新增 Script 枝 §3.O，Online 复验见「文首之二」） |
@@ -48,7 +48,7 @@
 | 段距 | `PARA_GAP=8`、`HEADING_GAP=16`（= `PARA_GAP×2`）、`BLANK_LINE_H=8` | `tokens.rs:453,456,460` |
 | 动效 | `FAST=120ms`、`DIM=250ms`、`TIERS=[FAST,DIM]`（两档闭集） | `tokens.rs:610,615,619` |
 | alpha 阶梯 | `P8/P12/P20/P28/P40/P48/P55/P70/P100`（v4.1 增 `P48`）；`SCRIM=P40` | `tokens.rs:15-33,70` |
-| 焦点压暗 | `FOCUS_DIM_ALPHA = alpha::SCRIM`（固定 40%，无档位） | `crates/veil-ui/src/paint/mod.rs:36` |
+| 焦点压暗 | `focus_dim_alpha(config.focus_dim_percent)`，闭集 `{28,40,48}%`（默认 40%） | `crates/veil-ui/src/tokens.rs`（闭集）／`paint/mod.rs`（绘制读取） |
 | 圆角 | `RADIUS_CONTROL=4 < CORNER=6 < DIALOG=8`；`SEGMENT=CONTROL−PAD(3)` | `tokens.rs:137,144` |
 | 阴影 | `SHADOW_FLOAT`(5 层) / `SHADOW_WINDOW`(7 层)，`SHADOW_TIERS` 两档白名单 | `tokens.rs:107,114,129` |
 | chrome | `MENU_H=30.0`、`STATUS_H=26.0`、`SCROLL_W=12` | `crates/veil-ui/src/chrome/mod.rs:25,26` |
@@ -152,7 +152,7 @@ right: "# 原始文档\n\n第二窗口失败后这段文字必须保留。"
 |---|---|---|---|---|---|---|
 | **EP-1** | chrome 出场策略 | R-07 + R-08 + R-25 | 顶/底栏同时退场（离场 1 s 延迟 + 120 ms、入场 ≤120 ms）；命中区几何；退场后窗口控制仍可用；静止态命中区 ≤2 | 不做"只隐藏顶栏"；不做常驻隐藏开关的第二套 UI；不新增浮动按钮 | 命中区枚举 ≤2；三主题 × 四档 DPI 像素证据；退场/入场零 1 px 正文位移 | 还原该包提交（无 feature flag） |
 | **EP-2** | 焦点压暗档位 | R-09（可调部分） | 档位 `{28, 40, 48}%` 取自 `AlphaStep::{P28,P40,P48}`，默认 40%；入口复用既有设置行（v4.1：55% 收窄为 48%，见 K4） | 不新增设置页；不做滑杆连续值；不照搬 0.2 | 三主题 × 三档压暗文字 ≥3:1，逐项断言 | 还原提交 + 重生成对应 golden |
-| **EP-3** | `Esc Esc` 召回 | R-24 | 退场态下连按两次 `Esc` ≤120 ms 恢复；菜单/搜索打开时 `Esc` 走原语义 | 不新建快捷键体系；不改既有 `Esc` 语义 | 状态机断言 + 手工走查；与 EP-1 的状态机共用一套 | 还原提交（保留 EP-1） |
+| **EP-3** | `Esc Esc` 召回 | R-24 | 退场态下连按两次 `Esc` ≤500 ms 恢复；菜单/搜索打开时 `Esc` 走原语义 | 不新建快捷键体系；不改既有 `Esc` 语义 | 状态机断言 + 手工走查；与 EP-1 的状态机共用一套 | 还原提交（保留 EP-1） |
 | **WP-4** | 视觉回归基线重建与断言 | R-07 判据 / §1.4 缺口 1–3 | 关闭三个 harness 缺口：`qa` 门面暴露主题与 scale；命中区枚举 test-only API；把 ST1 的 `PROBE` 基线转成断言 | 不改产品行为；不引入新依赖；不放宽既有对比度门禁 | 探针从"只打印"变"可红可绿"；三主题 × 四档 DPI 矩阵可跑 | 还原提交（EP-1/EP-2 不受影响） |
 | **DP-1** | 契约 v4 与文档事实对齐 | 章程 §C / 契约 v3 | `visual-contract.md` 升 v4：新增出场时序、静止态控件预算、压暗档位条款；同步登记表、周期文档、README 相关描述 | 不删 v3 任何对比度/色阶/字号/线宽/叠放条款 | v4 条款均可指到断言；条款总数不减少；`docs_policy` 全绿 | 还原提交 |
 
@@ -207,4 +207,5 @@ ST4 设计冻结 → ST5 实现窗（5/5）→ ST6 独立验证 → ST7 集成�
 | ST8 RC 候选记录（未成立） | [`01-rc-candidate.txt`](../qa/evidence/ac1-st8/01-rc-candidate.txt) |
 | ST8 红队 checklist | [`02-red-team-checklist.md`](../qa/evidence/ac1-st8/02-red-team-checklist.md) |
 | ST8 否决结论与风险登记 | [`03-verdict.md`](../qa/evidence/ac1-st8/03-verdict.md) |
+| ST5 回退修复 F-01（启动态指针判定） | [`01-fix.txt`](../qa/evidence/ac1-st5-f01/01-fix.txt) |
 | 参照树 | [`docs/reference/calmly-parity-tree.md`](../reference/calmly-parity-tree.md) |

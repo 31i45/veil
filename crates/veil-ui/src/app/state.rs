@@ -244,6 +244,10 @@ pub(crate) struct WritingState {
 pub(crate) struct InputState {
     pub(crate) revs: Revs,
     pub(crate) mouse: PhysicalPosition<f64>,
+    /// 是否已收到过真实指针事件（`CursorMoved`）。
+    /// 初值 `(0,0)` 是 `PhysicalPosition` 的占位，不能当作"指针在左上角"参与命中带判定；
+    /// 未收到指针事件前，chrome 一律视为不在带内（契约 §十一 第 4 条）。
+    pub(crate) pointer_known: bool,
     pub(crate) mods: Mods,
     /// 有效缩放 = dpi_scale × user_zoom（一切排版/命中/光栅的唯一基准）。
     /// 打印期间被页帧 DPI 整体覆写（PrintState 保存/恢复）。

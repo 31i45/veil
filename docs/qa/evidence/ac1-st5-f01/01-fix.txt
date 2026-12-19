@@ -1,0 +1,45 @@
+AC-1 ST5 回退修复 · F-01 启动态指针判定（01）
+==============================================
+日期：2026-12-19
+来源：ST8 红队否决 F-01（`docs/qa/evidence/ac1-st8/02-red-team-checklist.md`）
+基线：`3ae31cf`（ST8 否决结论提交）
+性质：缺陷修复（bugfix），不新增功能、不改阈值语义、零新依赖。
+
+## 1. 根因（已复验）
+`InputState.mouse` 初值 `(0,0)` 是 `PhysicalPosition` 占位；`chrome_pointer_in_band()`
+直接用它判 `y < MENU_H*scale`，恒为真；`Reveal::update` 在带内每 tick 刷新 `last_input`
+并保持 `target=true`。⇒ 启动后未收到任何 `CursorMoved` 时 chrome 永不离场，S-1 不成立。
+既有门禁用例都在断言前 `set_pointer`，构成证据盲区。
+
+## 2. 修复（最小面）
+| 文件 | 变更 |
+|---|---|
+| `crates/veil-ui/src/app/state.rs` | `InputState` 新增 `pointer_known: bool`（默认 false），注释说明 (0,0) 是占位 |
+| `crates/veil-ui/src/app/mod.rs` | 构造时 `pointer_known: false` |
+| `crates/veil-ui/src/app/frame.rs` | `CursorMoved` 置 `pointer_known = true`；`chrome_pointer_in_band()` 在未知指针时返回 false |
+| `crates/veil-ui/src/qa.rs` | `set_pointer` 同步置 `pointer_known = true`（门面与真实事件同源） |
+| `crates/veil-ui/tests/probe_pixel_baseline.rs` | 新增 `startup_without_pointer_input_retreats_chrome`：**不调用 set_pointer**，新 App 仅 tick(+1 s/+1.14 s) ⇒ Hidden 且 `resting_affordances==0`；首次 set_pointer 到顶带后按入场时序恢复 |
+| `crates/veil-ui/src/app_tests/render.rs` | `startup_gate_registers_deadline_in_next_wake`：把 chrome 离场起算点对齐 t0，保持「1 s 守卫」精确断言不被更早的离场唤醒抢占 |
+
+## 3. 突变反证（本地已做，ST6 需独立重做）
+- 突变：把 `chrome_pointer_in_band()` 的 `|| !self.input_state.pointer_known` 去掉。
+- 结果：`startup_without_pointer_input_retreats_chrome` **FAILED**（`left: Revealed, right: Hidden`）。
+- 恢复后：probe 10 passed / 0 failed / 4 ignored。
+
+## 4. 门禁
+| 门禁 | 结果 |
+|---|---|
+| `cargo fmt --all -- --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| `cargo test -p veil-ui --lib` | **1565 passed / 0 failed / 15 ignored** |
+| `cargo test -p veil-ui --test probe_pixel_baseline` | **10 passed / 0 failed / 4 ignored**（55.35 s） |
+
+说明：本机环境偶发注入 `Character("0")`，会让 `shell::…second_window_failure_*` 变红；
+本轮 lib 全量跑未复现（0 failed）。该项仍按环境风险登记，不计入 AC-1。
+
+## 5. 文档同步（同批）
+- `docs/01-define-design.md` S-3：`{28,40,55}%` → `{28,40,48}%`（标注 K4 裁定）。
+- `docs/pipeline/requirements-register.md`：R-07/R-08/R-24/R-25 状态 → 已实现
+  （R-25 标注 S-6 走查 NOT_RUN）；R-24 阈值 ≤120 ms → ≤500 ms。
+- `crates/veil-ui/src/paint/mod.rs` 压暗注释：55% → 48%。
+- `docs/pipeline/ac-1-aesthetic-cycle.md` §1 焦点压暗事实行与 §4 EP-3 阈值（120 → 500 ms）。

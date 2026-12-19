@@ -503,6 +503,7 @@ impl App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.input_state.mouse = position;
+                self.input_state.pointer_known = true;
                 self.note_user_input();
                 // 复制成功反馈只在该按钮上保留：移开即复原（提示超时也会清）。
                 if self.window_state.code_copied.is_some()
@@ -692,7 +693,7 @@ impl App {
     /// 指针是否落在顶/底 chrome 命中带内（契约 §十一 第 4 条）。
     /// 打印态没有 chrome，恒为 false。
     pub(crate) fn chrome_pointer_in_band(&self) -> bool {
-        if self.window_state.print.is_some() {
+        if self.window_state.print.is_some() || !self.input_state.pointer_known {
             return false;
         }
         let (_, win_h) = self.win_size();

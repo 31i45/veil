@@ -1,9 +1,9 @@
-# Veil 人工测试协议（v3.0.0 · Windows 11 x64）
+# Veil 人工测试协议（v3.1.5 · Windows 11 x64）
 
-产物：`release-bundle\veil-v3.0.0\veil.exe` 或 `target\release\veil.exe`，**14,012,928 B（13.36 MiB）**，SHA-256 `ff23c4d9…dd25d0`。先核对：
+产物：`release-bundle\veil-v3.1.5\veil.exe` 或 `target\release\veil.exe`，**14,280,192 B（13.62 MiB）**，SHA-256 `d4e3a370…d611826a`。先核对：
 
 ```powershell
-$exe = 'release-bundle\veil-v3.0.0\veil.exe'
+$exe = 'release-bundle\veil-v3.1.5\veil.exe'
 (Get-Item $exe).Length; Get-FileHash $exe -Algorithm SHA256
 ```
 
@@ -11,12 +11,12 @@ $exe = 'release-bundle\veil-v3.0.0\veil.exe'
 
 ```powershell
 $env:VEIL_HOME = "$env:TEMP\veil-manual"; New-Item -ItemType Directory $env:VEIL_HOME -Force | Out-Null
-Start-Process .\release-bundle\veil-v3.0.0\veil.exe   # 结束后 Remove-Item Env:VEIL_HOME
+Start-Process .\release-bundle\veil-v3.1.5\veil.exe   # 结束后 Remove-Item Env:VEIL_HOME
 ```
 
 **状态**：`自动`＝脚本可判 PASS/FAIL；`部分自动`＝脚本操作/采集，仍需人眼或改系统设置；`必须人工`＝不得以脚本代替。
 
-**诚实边界**：已自动覆盖启动出窗、英文键入与撤销、保存、HTML 导出、20k 击键 p95、150% 首帧。中文 IME 候选窗、四档 DPI、实体打印、抓包、无 CJK 字体与只读目标等未验证项的统一定义与状态以 README「已知限制」为准，本文不重复维护；本记录中未做的项写 `NOT RUN`，不写 PASS。
+**诚实边界**：已自动覆盖启动出窗、英文键入与撤销、保存、HTML 导出、20k 击键 p95、150% 首帧。中文 IME 候选窗、四档 DPI、实体打印、抓包、无 CJK 字体与只读目标等未验证项的统一定义与状态以 README「已知限制」为准，本文不重复维护；本记录中未做的项写 `NOT_RUN`，不写 PASS。
 
 **失败记录**：整窗截图（含时间）、`walkthrough.log`、产物 SHA、DPI/主题/输入法/路径、复现步骤。
 
@@ -139,7 +139,7 @@ dumpcap -i 5 -f "not host 127.0.0.1 and not port 53 and not port 5353 and not po
 
 ## 30 分钟核心冒烟清单
 
-- [ ] 大小 14,012,928 B，SHA-256 以 `ff23c4d9` 开头、`dd25d0` 结尾
+- [ ] 大小 14,280,192 B，SHA-256 以 `d4e3a370` 开头、`d611826a` 结尾
 - [ ] 示例页 + `Ctrl+N` 空文档；10 秒内可键入
 - [ ] 英文键入→保存→撤销→保存（或 `-EvidenceMode input`）
 - [ ] 中文 IME 候选窗、组合态、上屏、UTF-8 保存
@@ -158,7 +158,7 @@ dumpcap -i 5 -f "not host 127.0.0.1 and not port 53 and not port 5353 and not po
 缺陷编号：VEIL-MT-YYYYMMDD-NN
 标题：
 严重度：P0 崩溃/数据丢失 | P1 功能错误 | P2 体验问题
-产物：veil.exe 14,012,928 B / SHA-256 ff23c4d9…dd25d0
+产物：veil.exe 14,280,192 B / SHA-256 d4e3a370…d611826a
 环境：Windows 11 版本 / DPI / 主题 / 输入法 / 显示器
 前置条件：
 复现步骤：1. 2. 3.
@@ -184,7 +184,7 @@ cargo build --release --bin veil
 $exe = 'target\release\veil.exe'
 ```
 
-- 本节产物与页首 `release-bundle` 的 14,012,928 B / SHA-256 不同，**不核对页首哈希**；只记录 `(Get-Item $exe).Length` 与构建时间。
+- 本节产物与页首 `release-bundle` 的 14,280,192 B / SHA-256 不同，**不核对页首哈希**；只记录 `(Get-Item $exe).Length` 与构建时间。
 - Windows 11 x64，缩放 150%（与 §A/§E 一致），亮色、暗色各一轮；同一轮内 Veil 与参照物窗口像素尺寸一致，以 `ac9_capture.log` 记录的窗口几何为准（建议 1200×800），关闭透明效果与夜间模式。
 - 滚动条项须让文档溢出视口（粘贴 200 行以上），否则 thumb 不出现。
 - `-Region scrollbar` 是右侧约 20 逻辑像素的固定裁剪；菜单/模态手动截图时按元素外接矩形外扩 24px 裁切。参照工具用同一窗口尺寸、同一 150%、同一裁切尺寸。
@@ -214,7 +214,7 @@ pwsh -NoProfile -File tools/verify/ac9_capture.ps1 -Exe $exe -Theme dark  -Regio
 ```
 
 - 每次合成输入都会在日志/header 中记录（`send_keys` / `click_menu`），便于复跑与审计。
-- 未使用合成输入时，`-Region menu` 只裁菜单栏、`-Region modal` 只截整窗基线并 WARN，不能当 `-menu.png` / `-modal.png` 证据。脚本失败时记 `NOT RUN`，不得用旧图、手工拼图或系统截图冒充本节证据。
+- 未使用合成输入时，`-Region menu` 只裁菜单栏、`-Region modal` 只截整窗基线并 WARN，不能当 `-menu.png` / `-modal.png` 证据。脚本失败时记 `NOT_RUN`，不得用旧图、手工拼图或系统截图冒充本节证据。
 
 **三项签名元素与判定**
 

@@ -1,5 +1,7 @@
 # 3e 真机走查结果记录
 
+> 历史快照：本文记录 2026-11-04 构建的真机走查。文内「非目标/不做」表述代表当时口径，不是当前承诺；当前能力与平台边界见 README 与 [`docs/facts/status.md`](../facts/status.md)。
+>
 > 对照清单：[3e 真机走查清单与预期效果](3e-manual-walkthrough.md)
 > 产物：`target\release\veil.exe`（2026-11-04 构建，5,840,896 B ≈ 5.57 MiB，含 commit `4deeca9`）
 > 测试期间不改代码；所有问题记录后统一修复。

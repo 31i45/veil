@@ -218,10 +218,28 @@ pub(super) fn localize_images(html: &str, base_dir: Option<&Path>) -> (String, b
 /// `..` 仍放行：产品支持 `../assets/a.png` 这类相对资产（见 `docs/qa/syntax-matrix.md`）。
 fn relative_asset_path(value: &str) -> Option<String> {
     let rel = percent_decode_path(strip_query_fragment(value));
-    if Path::new(&rel).has_root() {
+    if Path::new(&rel).has_root() || is_windows_absolute(&rel) {
         return None;
     }
     Some(rel)
+}
+
+/// Windows 语义的「绝对 / UNC / 盘符」判定：**与宿主 OS 无关**。
+///
+/// `Path::has_root()` 在 Unix 上对 `\\server\share\a.png`、`C:\Windows\a.png`
+/// 判假，导出时会把跨平台文档里的 Windows 绝对路径当成相对路径放行（V-2/V-3）；
+/// UNC 还会让打开端在 `metadata` 阶段发起 SMB 请求，违反「导出件不得隐式联网」。
+///
+/// 判定口径（导出安全边界，宁可拒绝）：
+/// - 以 `\` 或 `/` 开头：反斜杠 UNC、反斜杠根相对、POSIX 根相对；
+/// - 盘符 `X:` 前缀：`C:\a.png`、`C:/a.png`，以及驱动器相对形式 `C:a.png`
+///   （Windows 下会相对「当前驱动器目录」解析，`base_dir.join` 无法约束）。
+fn is_windows_absolute(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if matches!(bytes.first(), Some(b'\\' | b'/')) {
+        return true;
+    }
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
 /// 判定单个图片 src 的处置方式（`budget` 为剩余可内嵌字节数）。

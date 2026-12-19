@@ -557,11 +557,11 @@ fn stroke_rounded(
     }
 }
 
-/// 焦点环颜色：accent 在该底上不足 3:1（非文本对比门禁）时退回正文前景色。
-/// 深色主题 accent/popup 实测约 2.1:1，直接画会被底色吞没。
+/// 焦点环颜色：取 `accent_fg`（三主题在各类 surface 上 ≥4.5:1，远高于非文本 3:1）。
+/// 保底：若极端自定义底色仍不足 3:1，回退正文前景色。
 pub(crate) fn focus_ring_color(theme: &Theme, bg: [u8; 3]) -> [u8; 3] {
-    if contrast_ratio(theme.accent, bg) >= 3.0 {
-        theme.accent
+    if contrast_ratio(theme.accent_fg, bg) >= 3.0 {
+        theme.accent_fg
     } else {
         theme.text
     }
@@ -1170,7 +1170,7 @@ mod tests {
     }
 
     /// 焦点环必须在浅/深主题、弹窗底与悬停底上都达到非文本对比 3:1；
-    /// 深色主题的 accent 直接压在 popup 上不足 3:1，必须回退到正文前景色。
+    /// 统一取 `accent_fg`（深色不再依赖回退正文前景色）。
     #[test]
     fn focus_ring_meets_non_text_contrast_in_both_themes() {
         for theme in [Theme::light(), Theme::dark()] {
@@ -1188,13 +1188,13 @@ mod tests {
                     theme.dark
                 );
             }
-            // 深色主题若仍用 accent 会被底色吞没，显式锁死回退行为。
+            // 深色主题同样取 accent_fg，不再回退正文前景色。
             if theme.dark {
                 let popup = [popup[0], popup[1], popup[2]];
                 assert_eq!(
                     focus_ring_color(&theme, popup),
-                    theme.text,
-                    "深色主题焦点环必须回退到正文前景色"
+                    theme.accent_fg,
+                    "深色主题焦点环必须取 accent_fg"
                 );
             }
         }

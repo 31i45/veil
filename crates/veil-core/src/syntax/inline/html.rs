@@ -165,6 +165,21 @@ pub(super) fn parse_open_tag(src: &str) -> Option<(String, bool, HtmlAttrs)> {
                     }
                 }
             }
+            // `<font color="…">`：旧式 HTML 着色属性，等价于 `style="color:…"`。
+            // 归一化成 `#rrggbb` 后并入 style 通道，屏幕/导出/PDF 共用同一解析结果；
+            // 若同一标签还带 `style`，把属性声明放在前面，保证 CSS 优先级（style 胜出）。
+            "color" if tag_name == "font" => {
+                if let Some(hex) = val
+                    .as_deref()
+                    .and_then(crate::syntax::model::normalize_css_color)
+                {
+                    let decl = format!("color:{hex}");
+                    attrs.style = Some(match attrs.style.take() {
+                        Some(s) if !s.is_empty() => format!("{decl}; {s}"),
+                        _ => decl,
+                    });
+                }
+            }
             "alt" => attrs.alt = val,
             // `<details open>` 是布尔属性：只保留属性存在性，导出时写回 `open`
             // （值本身无安全语义，任何写法都等价于 true）。

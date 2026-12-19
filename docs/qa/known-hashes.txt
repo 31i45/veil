@@ -1,0 +1,30 @@
+# 文档中允许出现的 40 位哈希（冻结清单）
+#
+# 由 crates/veil/tests/docs_policy.rs 的第 13 条断言强制：
+#   * docs/ 下任何**恰好 40 位**的连续十六进制串都必须在本清单出现，否则测试失败；
+#   * 该门禁只识别「最长十六进制连续串长度 == 40」的写法。以下边界**不会被识别**，
+#     必须人工复核：两段 40 位拼接（80 位连续串）、用换行/空格/连字符断字的 40 位、
+#     64 位 sha256 里的任意片段；负向用例见 docs_policy.rs 的 hex40 解析测试；
+#   * 若该对象在本仓库存在，`git cat-file -t` 复核类型必须为 tree/commit/blob/tag；
+#   * shallow CI 里对象不存在时**不判负**（避免误红），但仍要求登记。
+#
+# 格式：<40 位哈希>  <含义>（含义必写，便于复核）
+# 新增哈希时必须同时写清「它是什么」，禁止只贴一串数字。
+
+7ca5f824dc7f62829a9e8332b724ba79eb3f0a91  v3.1.5 基线提交（main 上的发布点，所有 diffstat 的 base）
+9a5e8d4fb40bdfa9c3346b72f51d073c31293648  docs/parity/typora-parity-tree.md 的 blob（TPT 参照版本）
+b1dcd3663857039acce7a631d3e49bdc51974985  R4 集成树（P1 五包合入，414 files / +20511 / −4434）
+34159bd20e551dfbaf17cff82dbf86a59cbabaf0  R10 集成树（+ LW-01 代码/文档，416 / +20751 / −4438）
+fcc754c84b721c863d7e9595070d1b4c4d8785c0  R11 集成树（+ V-1 断言修正，416 / +20803 / −4440）
+d4836202c4437b4c0f0472968086b161d606c554  R13 集成树（+ LW-03/02 代码与文档，426 / +21625 / −4440）
+db5f89fecc9362e731cb6c5ce9fedfaba5936a52  R14 集成树（+ R8 硬化 N30–N38；427 files / +21786 / −4440）
+53217c2dc0b5a9b8316fce569187559b6aac4af1  R18 集成树（N34 实验包与交付包数字分离；432 files / +22444 / −4465）
+18f9bdefb9aa24b0c2e4819e048a986f271c0702  R19 集成树（`veil-p1-integrated-r19.patch` 应用后的 write-tree；432 files / +22450 / −4465；视觉 wave1 与 FEATURE-PARITY-WAVE1 的比对基线。R22 去重：原先两行同哈希、措辞不同，合并保留本行）
+8f2dc054ee58266795cd9b462bd4a5599e83fe90  R16 集成树（+ R9 修正：docs_policy 第 13 条哈希冻结、known-hashes.txt、final_state.sh；432 文件）
+20d321480e88995151bf23125c6f07dc5759e047  veil-ui 早期提交（ST1 现场盘点时的工作区 HEAD，仅作历史引用）
+97d3a60654117338bfdb9368a088bbd83c303418  docs/review/evaluation 记录的评审提交（历史，非当前树）
+e9b2256818c4d4024bc5e8b87543593b9035a189  evaluation-release-cleanup 记录的被评审提交（历史）
+fe3bdd5f09172c7264a040ec7528654dbd38d40a  phase-0 证据记录的提交（历史）
+9b7eb35ef559cd4d6729ab615becdaf10b50a772  共享盘目录 ID（`/trae/shared/agv2_*/veil-p1` 补丁来源路径；**非 git 对象**，cat-file 不存在时跳过复核）
+86c8793a44ef01ee1633bcf769244894326b4526  自签名开发证书 SHA-1 指纹（`docs/review/external-matters.md`；**非 git 对象**，仅登记含义）
+b35418715b83cc1f83b66014a1d12c52886966fb  MarkText 参照提交（`github.com/marktext/marktext`，`docs/reference/marktext-parity-tree.md` 的对照输入；**外部对象**，不在本仓库）

@@ -152,7 +152,7 @@ pub(super) fn notice_overlay_layout(
     let mut rows = Vec::with_capacity(n);
     for i in 0..n {
         let ry = y + vpad + i as f32 * line_h;
-        if ry < 0.0 || ry + line_h > win_h + 0.5 {
+        if ry < 0.0 || ry + line_h > win_h + crate::tokens::paint::SUB_PIXEL_EPS {
             break; // 防御：任何情况下行矩形都不得越出客户区
         }
         rows.push(ry);
@@ -490,7 +490,7 @@ impl Chrome {
                 frame,
                 engine,
                 t(MENUS[i].title),
-                x + 14.0 * scale,
+                x + crate::tokens::paint::MENU_LABEL_INSET * scale,
                 menu_h / 2.0,
                 theme.text,
                 scale,
@@ -745,20 +745,21 @@ impl Chrome {
                 }
             }
             // 内容高于卡片：右侧画细滚动条，提示还有项可滚。
-            if p.max_scroll > 0.5 && p.h > 2.0 * space::S * scale {
-                let track_h = p.h - 8.0 * scale;
+            if p.max_scroll > crate::tokens::paint::SUB_PIXEL_EPS && p.h > 2.0 * space::S * scale {
+                let track_h = p.h - crate::tokens::paint::SCROLL_TRACK_INSET_Y * scale;
                 let thumb_h = (track_h * (p.h / p.content_h.max(1.0)))
-                    .max(16.0 * scale)
+                    .max(crate::tokens::paint::SCROLL_MIN_THUMB * scale)
                     .min(track_h);
                 let thumb_y = p.y
-                    + 4.0 * scale
+                    + crate::tokens::paint::SCROLL_TRACK_RIGHT_INSET * scale
                     + (track_h - thumb_h) * (p.scroll / p.max_scroll).clamp(0.0, 1.0);
                 frame.fill_rounded_rect(
-                    (p.x + p.w - 4.0 * scale).round() as i32,
+                    (p.x + p.w - crate::tokens::paint::SCROLL_TRACK_RIGHT_INSET * scale).round()
+                        as i32,
                     thumb_y.round() as i32,
-                    (3.0 * scale).ceil() as u32,
+                    (crate::tokens::paint::SCROLL_TRACK_W * scale).ceil() as u32,
                     thumb_h.max(1.0) as u32,
-                    1.5 * scale,
+                    crate::tokens::paint::SCROLL_TRACK_RADIUS * scale,
                     [
                         theme.thumb[0],
                         theme.thumb[1],

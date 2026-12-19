@@ -2,6 +2,46 @@
 
 Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的 commit log。
 
+> 历史条目中的依赖版本、advisory 数量、测试数与体积属于当时版本，不代表当前状态。当前事实以
+> [`docs/facts/status.md`](docs/facts/status.md) 与 [`docs/facts/dependencies.md`](docs/facts/dependencies.md) 为准。
+
+## Unreleased — 文档真相纠偏（p1/docs-truth）
+
+> 仅文档与 docs_policy 测试；不改业务代码，不改视觉契约。
+
+### Docs
+
+- 建立单一事实源：新增 `docs/facts/README.md`（状态词表 `PASS` / `ATTESTED` / `NOT_RUN` 与更新规则）、
+  `docs/facts/status.md`（版本、测试口径、DPI/IME/D6 证据状态）、`docs/facts/dependencies.md`
+  （产品层 10 个直接外部依赖与 1 条 advisory 豁免）
+- `SECURITY.md`：产品层外部依赖 11 → **10**（`pulldown-cmark` 是 `veil-core` dev-dependency）；
+  advisory 豁免 3 → **1**（仅 `RUSTSEC-2026-0192`；bincode/rustix 两条已在 v3.1.4 移除）；
+  `rquickjs 0.9.0` → **`rquickjs 0.14.0`**；修正 `inline.rs` / `export.rs` / `paint.rs` /
+  `interaction.rs` 等拆分后的失效路径与函数名
+- `README.md` / `README.zh-CN.md`：英文版历史门禁的「当前 v3.1.4」改为 **v3.1.5**；
+  DPI / IME / D6-02 状态统一为 `PASS` / `ATTESTED` / `NOT_RUN`，并链接 `docs/facts/status.md`
+- `docs/design/terminology.md`、`docs/design/exception-states.md`：`i18n.rs`、`view/settings.rs`、
+  `paint.rs`、`view/layout.rs`、`app.rs`、`doc_state.rs` 等拆分前路径改为当前模块文件
+- `docs/qa/audit-checklist.md`、`docs/qa/quality-baseline-2026-12-07.md`、
+  `docs/qa/stage1-evaluation-2026-12-07.md`、`docs/review/deferred-and-manual-register-2026-11-27.md`：
+  D6-02 统一为 `PASS`（`dpi.jsonl` 四行 PASS + 四张截图），D6-03 微软拼音统一为 `ATTESTED`
+  （`ime-result.md` + 截图），微软五笔统一为 `NOT_RUN`
+- 历史策略/营销文档：删除「碾压」「最快」「永久放弃 Linux」「安装器永远不做」等过期或不可审计表述；
+  `docs/analysis-architecture-and-competitor-gap.md`、`docs/04-strategy-execution-plan.md`、
+  `docs/perfect-writing-surface-strategy.md` 明确标注历史快照，平台与分发边界改为「Windows 优先；
+  Linux/移动端 P2 后再评估；可选 per-user 安装器已落地」
+- `docs/manual-test-veil.md`：核验基准从 v3.0.0 / 14,012,928 B / `ff23c4d9…dd25d0` 更新为
+  v3.1.5 / 14,280,192 B / `d4e3a370…d611826a`，并把 `NOT RUN` 统一为 `NOT_RUN`
+- `docs/design/visual-contract.md` 纳入 `LIVING_DOCS`：路径由 `visual-tokens` 同批修复，
+  单独应用 docs patch 会在路径检查失败；验收面是 docs-truth + visual-tokens 合并树
+- `docs_policy` 新增 **6 项**最小机械一致性检查：事实源（版本/依赖数/advisory）、README 版本、
+  现行文档代码路径、D6-02/D6-03 证据状态词表、过期营销短语、发布签名文档与 `release.yml` 实际行为一致
+- 签名口径：README（双语）、SECURITY、SUPPORT、`docs/facts/status.md` 与
+  `docs/review/external-matters.md` 声明 fail-closed 门禁由 `release-signing` **同批**提供：
+  合并后 `release.yml` 无证书构建前 `exit 1`、发布前校验 Authenticode；单独应用本 docs patch 时
+  `release.yml` 仍是旧行为（`UNSIGNED` + `exit 0`、发布前不验签），不得把 fail-closed 写成已生效；
+  `ALLOW_UNSIGNED_BETA` 只构建测试工件、不发布、最终仍 `exit 1`
+
 ## v3.1.5 — 2026-12-14
 
 > 补丁版：`v3.1.4` 之后 2 个提交。无产品功能新增；修复 Issue #14（源码模式长行横向溢出窗口），并把跨平台哨兵降为手动触发。

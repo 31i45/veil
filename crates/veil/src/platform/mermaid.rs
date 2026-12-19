@@ -44,7 +44,45 @@ fn system_fontdb() -> &'static Arc<resvg::usvg::fontdb::Database> {
         FONTDB_INITS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut db = resvg::usvg::fontdb::Database::new();
         db.load_system_fonts();
+        #[cfg(not(windows))]
+        pin_generic_families(&mut db);
         Arc::new(db)
+    })
+}
+
+/// 非 Windows：把 generic family 钉到系统真实存在的族（LW-05）。
+///
+/// `fontdb::Database::new()` 的默认 generic 是 Arial / Courier New / Times New Roman，
+/// Linux 上通常不存在，usvg 只能退到「第一个可用字面」；而 mermaid 的布局度量走
+/// cosmic-text（族选择与本表一致），两边族不同会让标签宽度算错、文字溢出节点。
+#[cfg(not(windows))]
+fn pin_generic_families(db: &mut resvg::usvg::fontdb::Database) {
+    if let Some(name) = first_installed(db, &["Noto Sans CJK SC", "Noto Sans", "DejaVu Sans"]) {
+        db.set_sans_serif_family(name);
+    }
+    if let Some(name) = first_installed(
+        db,
+        &["DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono"],
+    ) {
+        db.set_monospace_family(name);
+    }
+    if let Some(name) = first_installed(
+        db,
+        &["Noto Serif CJK SC", "DejaVu Serif", "Liberation Serif"],
+    ) {
+        db.set_serif_family(name);
+    }
+}
+
+/// 按序返回第一个在字体库里真实存在的族名。
+#[cfg(not(windows))]
+fn first_installed<'a>(
+    db: &resvg::usvg::fontdb::Database,
+    candidates: &'a [&'a str],
+) -> Option<&'a str> {
+    candidates.iter().copied().find(|name| {
+        db.faces()
+            .any(|f| f.families.iter().any(|(fam, _)| fam == name))
     })
 }
 

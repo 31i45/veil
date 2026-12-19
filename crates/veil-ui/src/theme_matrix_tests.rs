@@ -332,10 +332,10 @@ fn content_state_composition_is_deterministic() {
         (
             Theme::light,
             [252, 246, 180],
-            [176, 201, 236],
+            [181, 205, 239],
             [195, 215, 242],
         ),
-        (Theme::dark, [98, 79, 12], [61, 91, 136], [46, 70, 106]),
+        (Theme::dark, [98, 79, 12], [56, 85, 129], [46, 70, 106]),
         (
             Theme::high_contrast,
             [93, 90, 56],
@@ -520,6 +520,41 @@ fn body_secondary_and_link_meet_contrast_in_all_modes() {
             "{name}: 链接/底色 {:.2} 低于 4.5:1",
             contrast(t.link, bg)
         );
+    }
+}
+
+/// `accent_fg` 是强调色的**文字/描边**专用槽：三主题在 page/card/popup/hover
+/// 与合成后的选区上都必须 ≥4.5:1。`accent` 仍只用于填充（其上放 `accent_text`）。
+#[test]
+fn accent_fg_meets_text_contrast_on_all_surfaces() {
+    for (name, make) in MODES {
+        let t = make();
+        let bg = rgb(t.bg);
+        let surfaces = [
+            ("bg", bg),
+            ("chrome_bg", rgb(t.chrome_bg)),
+            ("popup_bg", rgb(t.popup_bg)),
+            ("hover", rgb(t.hover)),
+            ("sel", over(t.sel, bg)),
+        ];
+        for (surface, color) in surfaces {
+            let c = contrast(t.accent_fg, color);
+            assert!(
+                c >= 4.5,
+                "{name}: accent_fg/{surface} 对比度 {c:.2} 低于 4.5:1"
+            );
+        }
+    }
+}
+
+/// 次要文字压在最轻交互态（hover）上仍按 4.5:1 验收：浅色与深色历史缺陷
+/// 分别为 4.28 / 3.95，本测试锁死修复后的 hover 取值。
+#[test]
+fn secondary_text_on_hover_meets_contrast() {
+    for (name, make) in MODES {
+        let t = make();
+        let c = contrast(t.muted, rgb(t.hover));
+        assert!(c >= 4.5, "{name}: muted/hover 对比度 {c:.2} 低于 4.5:1");
     }
 }
 

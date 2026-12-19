@@ -715,6 +715,18 @@ fn main() {
         "Print failed: could not start the print job",
     ),
     (
+        Key::PrintErrCupsUnavailable,
+        "Print failed: CUPS `lp` not found (install cups-client)",
+    ),
+    (
+        Key::PrintErrCupsSpawn,
+        "Print failed: could not start the CUPS `lp` command ({})",
+    ),
+    (
+        Key::PrintErrCupsRejected,
+        "Print failed: CUPS rejected the job (lp exit code {})",
+    ),
+    (
         Key::PrintErrInterruptedPartial,
         "Print interrupted: some pages were not output",
     ),

@@ -9,11 +9,17 @@ use std::time::{Duration, Instant};
 
 use crate::engine::Session;
 #[test]
-#[ignore]
+#[ignore = "子进程探针：由 pathological_single_eval_has_a_real_deadline 与 probe-gate 以 VEIL_PATHOLOGICAL_EVAL 拉起"]
 fn pathological_eval_child() {
-    let Ok(mode) = std::env::var("VEIL_PATHOLOGICAL_EVAL") else {
-        return;
-    };
+    // 缺环境变量**必须失败**：旧实现直接 return，`cargo test --ignored` 会把它记成
+    // PASS，等于"没跑也算过"。探针清单 tools/verify/probe-manifest.json 会声明该 env，
+    // 门禁按清单逐条注入；漏配即在此处炸掉，而不是静默空跑。
+    let mode = std::env::var("VEIL_PATHOLOGICAL_EVAL").unwrap_or_else(|_| {
+        panic!(
+            "pathological_eval_child 需要 VEIL_PATHOLOGICAL_EVAL=loop|microtask；\
+             缺该变量说明探针清单与调用方不一致（空跑不得记 PASS）"
+        )
+    });
     let session = Session::new().expect("initialize Mermaid");
     session
         .deadline
@@ -79,10 +85,14 @@ fn pathological_single_eval_has_a_real_deadline() {
 /// 放在子进程：OOM 是进程级压力，若实现有缺陷导致 abort/panic，父测试能
 /// 以非零退出码报错，而不会污染整个测试二进制。
 #[test]
-#[ignore]
+#[ignore = "子进程探针：由 pathological_oom_does_not_poison_runtime 与 probe-gate 以 VEIL_PATHOLOGICAL_OOM 拉起"]
 fn pathological_oom_child() {
+    // 与 pathological_eval_child 同理：缺 env 一律失败，不允许空跑记 PASS。
     if std::env::var("VEIL_PATHOLOGICAL_OOM").is_err() {
-        return;
+        panic!(
+            "pathological_oom_child 需要 VEIL_PATHOLOGICAL_OOM=1；\
+             缺该变量说明探针清单与调用方不一致（空跑不得记 PASS）"
+        );
     }
     let mut session = Session::new().expect("initialize Mermaid");
     // 8 MiB 堆：完整 mermaid.js 已加载，剩余空间不足以完成一次真实渲染，

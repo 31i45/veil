@@ -1396,13 +1396,13 @@ fn ime_preedit_draws_accent_underline() {
     a.handle_window_event(WindowEvent::Ime(Ime::Preedit("zh".into(), Some((0, 2)))));
     a.ensure_layouts_all();
     let (cx, cy, ch) = a.caret_screen();
-    let accent = a.input_state.theme.accent;
+    let accent = a.input_state.theme.accent_fg;
     let frame = a.render();
     let px = frame.get((cx + 1.0) as u32, (cy + ch - 2.0) as u32);
     assert_eq!(
         [px[0], px[1], px[2]],
         accent,
-        "组合串下划线必须使用主题强调色"
+        "组合串下划线必须使用主题强调前景色"
     );
 }
 
@@ -2218,11 +2218,11 @@ fn search_match_ticks_mark_scrollbar_positions() {
     let total = a.editor.session().text_len().max(1);
     let m = a.ui_state.search.matches[0];
     let y = (vp.y + (m.start as f32 / total as f32) * vp.h - tick_h as f32 / 2.0).round() as u32;
-    let accent = a.input_state.theme.accent;
+    let accent = a.input_state.theme.accent_fg;
     assert_eq!(
         f.get(x + 1, y),
         [accent[0], accent[1], accent[2], 255],
-        "当前命中在滚动条上打 accent 刻度"
+        "当前命中在滚动条上打 accent_fg 刻度"
     );
     // 关闭后不再打刻度
     a.close_search();
@@ -2573,6 +2573,10 @@ fn perf_after_edit_breakdown() {
     );
     assert!(p95(&refresh) > 0.0, "refresh_index 阶段应真实计时");
     assert!(total.iter().all(|x| x.is_finite()), "所有帧耗时应为有限值");
+    // 探针清单要求可机器验证的完成证据：缺 PROBE 行即判 FAIL（防提前 return 被记 PASS）。
+    println!(
+        "PROBE name=perf_after_edit_breakdown metric=peak_total_ms value={peak_total:.3} unit=ms"
+    );
 }
 
 // ---- 阶段 1：中文口径字数 + 专注模式 ----

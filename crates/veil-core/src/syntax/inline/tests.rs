@@ -1270,6 +1270,7 @@ fn html_semantic_tags_whitelisted() {
         ("<samp>x</samp>", HtmlTag::Samp),
         ("<small>x</small>", HtmlTag::Small),
         ("<span>x</span>", HtmlTag::Span),
+        ("<font color=\"#0013a1\">x</font>", HtmlTag::Font),
     ] {
         let ns = parse(src);
         assert_eq!(ns.len(), 1, "{src} 应解析为单个节点");
@@ -1278,6 +1279,42 @@ fn html_semantic_tags_whitelisted() {
             "{src} 应解析为 {want:?}"
         );
     }
+}
+
+/// `<font color>` 属性（旧式 HTML 着色）并入 style 通道；`background` 简写
+/// 等价于 `background-color`。两者都是真实语料里唯一的上色写法，
+/// 缺失时屏幕上会出现字面标签（font）或白底白字（kbd background）。
+#[test]
+fn font_color_attr_and_background_shorthand_are_normalized() {
+    let ns = parse(r##"<font color="#0013a1">Hostname</font>"##);
+    match &ns[0].kind {
+        InlineKind::Html { tag, attrs } => {
+            assert_eq!(*tag, HtmlTag::Font);
+            assert_eq!(attrs.style.as_deref(), Some("color:#0013a1"));
+        }
+        _ => panic!("expected Html Font"),
+    }
+    // 命名色同样归一化成 #rrggbb（下游只认 hex，避免大小写/别名差异）
+    let ns = parse(r#"<font color="RED">x</font>"#);
+    match &ns[0].kind {
+        InlineKind::Html { attrs, .. } => assert_eq!(attrs.style.as_deref(), Some("color:#ff0000")),
+        _ => panic!("expected Html Font"),
+    }
+    // 非法颜色丢弃属性，但标签本身仍按白名单渲染（不回落成字面标签）
+    let ns = parse(r#"<font color="expression(alert(1))">x</font>"#);
+    match &ns[0].kind {
+        InlineKind::Html { tag, attrs } => {
+            assert_eq!(*tag, HtmlTag::Font);
+            assert_eq!(attrs.style, None);
+        }
+        _ => panic!("expected Html Font"),
+    }
+    // `background` 简写：颜色值等价 background-color；非颜色值整条丢弃
+    let st = veil_core_style_of(r##"<kbd style="background: #ec675e; color: #ffffff">x</kbd>"##);
+    assert_eq!(st.background_color, Some([0xec, 0x67, 0x5e]));
+    assert_eq!(st.color, Some([0xff, 0xff, 0xff]));
+    let st = veil_core_style_of(r#"<kbd style="background: url(x)">x</kbd>"#);
+    assert_eq!(st.background_color, None, "url() 必须整条丢弃");
 }
 
 #[test]
@@ -1378,6 +1415,14 @@ fn html_semantic_tags_nest() {
 
 fn veil_core_style(attrs: &HtmlAttrs) -> super::super::model::HtmlStyle {
     super::super::model::HtmlStyle::parse(attrs.style.as_deref().unwrap_or(""))
+}
+
+/// 便捷：解析单个行内节点并取其 style 声明。
+fn veil_core_style_of(src: &str) -> super::super::model::HtmlStyle {
+    match &parse(src)[0].kind {
+        InlineKind::Html { attrs, .. } => veil_core_style(attrs),
+        other => panic!("expected Html node, got {other:?}"),
+    }
 }
 
 #[test]

@@ -196,6 +196,13 @@ impl App {
         {
             return false;
         }
+        // 链接引用表是全文派生输入：定义块增删改会改变所有引用块的行内解析，
+        // 也会影响 `toc_lists`（`#锚点` 链接列表判定）等索引期派生量。
+        // 定义编辑一律走全量索引刷新，保证派生索引与引用表同源。
+        if matches!(&old.kind, BlockKind::LinkRefDef) || matches!(&new_kind, BlockKind::LinkRefDef)
+        {
+            return false;
+        }
         // 光标必须仍在该块内：否则旧光标块的 reveal 高度也可能变化。
         if self.caret_block_index() != Some(pos) {
             return false;
@@ -612,7 +619,6 @@ impl App {
                         g.range,
                         g.container,
                         blank,
-                        line_h,
                     ) * scale;
                 }
                 g.top = y;
@@ -642,7 +648,8 @@ impl App {
                     ),
                 );
                 let pad = gap_after(&last.kind)
-                    + (tail_blank as f32 + doc::BLANK_LINE_LINES + doc::BOTTOM_PAD_LINES) * line_h;
+                    + tail_blank as f32 * doc::BLANK_LINE_H
+                    + (doc::BLANK_LINE_LINES + doc::BOTTOM_PAD_LINES) * line_h;
                 y + pad * scale
             }
             None => 2.0 * margin,
@@ -712,7 +719,6 @@ impl App {
                         g.range,
                         g.container,
                         blank,
-                        line_h,
                     ) * scale;
                 }
                 g.top = y;
@@ -739,7 +745,8 @@ impl App {
                     ),
                 );
                 let pad = gap_after(&last.kind)
-                    + (tail_blank as f32 + doc::BLANK_LINE_LINES + doc::BOTTOM_PAD_LINES) * line_h;
+                    + tail_blank as f32 * doc::BLANK_LINE_H
+                    + (doc::BLANK_LINE_LINES + doc::BOTTOM_PAD_LINES) * line_h;
                 y + pad * scale
             }
             None => 2.0 * margin,
@@ -806,7 +813,6 @@ impl App {
                     self.index.blocks[i].range,
                     self.index.blocks[i].container,
                     blank,
-                    line_h,
                 ) * scale;
                 y += gap;
             }
@@ -827,7 +833,6 @@ impl App {
                 self.index.blocks[end].range,
                 self.index.blocks[end].container,
                 blank,
-                line_h,
             ) * scale;
             let delta = y - self.index.blocks[end].top;
             if delta != 0.0 {
@@ -840,7 +845,8 @@ impl App {
         if let Some(last) = self.index.blocks.last() {
             let tail_blank = self.blank_lines_in_gap(last.range, Range::new(text_len, text_len));
             let pad = gap_after(&last.kind)
-                + (tail_blank as f32 + doc::BLANK_LINE_LINES + doc::BOTTOM_PAD_LINES) * line_h;
+                + tail_blank as f32 * doc::BLANK_LINE_H
+                + (doc::BLANK_LINE_LINES + doc::BOTTOM_PAD_LINES) * line_h;
             self.index.total_h = last.top + last.height + pad * scale;
         }
         self.index.incremental_pos = None;
@@ -889,9 +895,9 @@ impl App {
 
 /// 相邻块间距：容器切段（引用内表格、details 子表格）之间不留段落间距，
 /// 其余沿用 `gap_after`（按当前块种类）。判据为字节区间相邻（无空行）。
-/// `blank_lines`：块间空行数（B5）——每个空行额外占 1 个正文行高，保证
-/// 「Enter 产生的空段落」不被压扁；`line_h` 为未乘 scale 的正文行高。
-#[allow(clippy::too_many_arguments)] // 几何规则参数天然多（前后块属性 + 空行/行高标尺）
+/// `blank_lines`：块间空行数（B5）——每个空行占 `BLANK_LINE_H`（8px），
+/// 与段距 8px 合为 16px，段间基线距 = 26 + 16 = 42px。
+#[allow(clippy::too_many_arguments)] // 几何规则参数天然多（前后块属性 + 空行数）
 pub(crate) fn gap_between(
     prev_kind: &BlockKind,
     prev_range: Range,
@@ -900,7 +906,6 @@ pub(crate) fn gap_between(
     cur_range: Range,
     cur_container: BlockContainer,
     blank_lines: u32,
-    line_h: f32,
 ) -> f32 {
     gap_between_parts(
         gap_after(prev_kind),
@@ -912,7 +917,6 @@ pub(crate) fn gap_between(
         cur_range,
         cur_container,
         blank_lines,
-        line_h,
     )
 }
 
@@ -929,7 +933,6 @@ fn gap_between_parts(
     cur_range: Range,
     cur_container: BlockContainer,
     blank_lines: u32,
-    line_h: f32,
 ) -> f32 {
     let base = if prev_range.end == cur_range.start {
         let quote_left = prev_is_quote || prev_container.quote_depth > 0;
@@ -955,7 +958,7 @@ fn gap_between_parts(
     // B5：标题前间距与后间距统一为 HEADING_GAP，避免「上 10 / 下 16」的不对称。
     let base = base.max(gap_before(cur_kind));
     base + if blank_lines > 0 {
-        blank_lines as f32 * doc::BLANK_LINE_LINES * line_h
+        blank_lines as f32 * doc::BLANK_LINE_H
     } else {
         0.0
     }

@@ -241,6 +241,17 @@ mod shared_palette {
     }
 }
 
+/// WCAG 对比度（供视觉门禁共用，避免各写一套公式）。
+#[cfg(test)]
+pub(crate) fn contrast_ratio(a: [u8; 3], b: [u8; 3]) -> f32 {
+    shared_palette::contrast(a, b)
+}
+
+/// 把 `fg` 向白色逐档提亮到在 `bg` 上 ≥ `min_ratio` 的最小命中色（确定性、无浮点累积）。
+pub(crate) fn lift_to_contrast(fg: [u8; 3], bg: [u8; 3], min_ratio: f32) -> [u8; 3] {
+    shared_palette::lift_on(fg, bg, min_ratio)
+}
+
 /// 调色板：正文/ chrome / 交互态全套颜色。浅色值与原硬编码常量逐字节一致（视觉不回退）。
 ///
 /// **约束**：本结构体所有字段必须为颜色值（[u8; 3] / [u8; 4]）。几何令牌归 `tokens::surface`；
@@ -281,9 +292,13 @@ pub struct Theme {
     pub link: [u8; 3],
     /// 危险操作前景/描边色（删除确认等模态按钮）：在各自 bg 上满足 ≥4.5:1。
     pub danger: [u8; 3],
-    /// 主操作强调色（主按钮填充、焦点环）：与 `link` 分开，因为链接色要浅到能读，
-    /// 而填充底色要深到能承载反色文字——两者不可复用同一值。
+    /// 主操作强调色（主按钮填充、滑块填充）：与 `link` 分开，因为链接色要浅到能读，
+    /// 而填充底色要深到能承载反色文字——两者不可复用同一值。前景/描边请用 `accent_fg`。
     pub accent: [u8; 3],
+    /// 强调色作为**前景文字/描边**时的专用色：三主题均保证在
+    /// `bg` / `chrome_bg` / `popup_bg` / `hover` / 合成后的 `sel` 上 ≥4.5:1。
+    /// 不得用 `accent` 直接写字（深色对 bg 仅 2.607:1、对 popup 2.153:1）。
+    pub accent_fg: [u8; 3],
     /// 强调色上的文字色（主按钮文字）。
     pub accent_text: [u8; 3],
     pub syntax: SyntaxColors,
@@ -351,7 +366,8 @@ impl Theme {
             chrome_bg: sp::opaque(sp::GRAY_248),
             chrome_border: [208, 213, 221, 255],
             border_strong: sp::opaque(sp::BORDER_STRONG_LIGHT),
-            hover: [228, 236, 246, 255],
+            // hover 提亮到 muted 在其上 ≥4.5:1（原 [228,236,246] 仅 4.28）。
+            hover: [236, 242, 250, 255],
             popup_bg: sp::opaque(sp::GRAY_255),
             // modal_bg 必须与 popup_bg 有可感知色差（OKLab ΔE_OK ≈ 0.015，≈ CIELAB ΔE 1.5）：
             // 冷调灰 [249,250,252] 提供明度差 + 蓝调偏移，靠色彩差异增强弹起层级，
@@ -367,6 +383,9 @@ impl Theme {
             link: sp::LINK,
             danger: sp::DANGER,
             accent: sp::ACCENT,
+            // 用户指定 [36,95,155]；实测在合成 sel 上 4.497（<4.5），
+            // 按门禁微调 G/B 各 −2/−3，色相不变，sel 上 4.63。
+            accent_fg: [36, 93, 152],
             accent_text: sp::GRAY_255,
             syntax: light_syntax(),
         }
@@ -385,9 +404,13 @@ impl Theme {
             table_head_bg: sp::opaque(sp::GRAY_42),
             grid: [112, 116, 122, 255],
             chrome_bg: sp::opaque(sp::GRAY_38),
-            chrome_border: [60, 64, 70, 255],
+            // 深色浮层底比页面底亮（popup 45 / modal 49），装饰边会被「吃掉」：
+            // 原 [60,64,70] 在 popup 上仅 1.32:1（< §7 的 1.4 门禁）。提到 [70,74,80]
+            // 后 bg 1.87 / chrome_bg 1.70 / popup 1.54 / modal 1.46，冷调 B−R=10 不变。
+            chrome_border: [70, 74, 80, 255],
             border_strong: sp::opaque(sp::BORDER_STRONG_DARK),
-            hover: [55, 65, 80, 255],
+            // hover 压暗到 muted 在其上 ≥4.5:1（原 [55,65,80] 仅 3.95）。
+            hover: [46, 55, 68, 255],
             popup_bg: sp::opaque(sp::GRAY_45),
             // 深主题靠明度差：modal 比 popup 再亮 3 级，与 popup 有 ΔL ≈ 3.5。
             modal_bg: sp::opaque(sp::GRAY_49),
@@ -402,6 +425,7 @@ impl Theme {
             link: [127, 180, 245],
             danger: [255, 130, 130],
             accent: [14, 99, 156],
+            accent_fg: [135, 186, 248],
             accent_text: sp::GRAY_255,
             syntax: dark_syntax(),
         }
@@ -443,6 +467,7 @@ impl Theme {
             link: sp::lift_on(sp::LINK, sp::GRAY_0, 7.0),
             danger: sp::lift_on(sp::DANGER, sp::GRAY_0, 7.0),
             accent: sp::lift_on(sp::ACCENT, sp::GRAY_0, 7.0),
+            accent_fg: [190, 215, 240],
             accent_text: sp::GRAY_0,
             syntax: high_contrast_syntax(),
         }
@@ -506,6 +531,16 @@ pub struct ExportStyle {
     pub link: [u8; 3],
     pub code_bg: [u8; 3],
     pub border: [u8; 3],
+    /// 表头底色：`theme.table_head_bg` 的不透明呈现色。屏幕表头填充与导出一致
+    /// （旧导出只有 1px 网格、没有表头底，表头与正文分不开）。
+    pub table_head: [u8; 3],
+    /// 表格/代码网格线：`theme.grid`。屏幕网格用 grid（对 bg/表头底 ≥3:1），
+    /// 旧导出复用 `chrome_border` 会与屏幕色不一致。
+    pub grid: [u8; 3],
+    /// Callout 五色闭集（Note / Tip / Important / Warning / Caution 固定顺序）。
+    /// 与屏幕 `CalloutPalette::for_theme` 同源：深色/HC 按对比度门禁提亮，
+    /// 导出件不得再用浅色锚点原值（深底上 2.9:1）。
+    pub callouts: [[u8; 3]; 5],
     /// `<mark>` 底色：`theme.mark_bg`（带 alpha）src-over 到 `theme.bg` 后的
     /// 不透明呈现色。导出 CSS 不保留 alpha，必须在快照里先合成。
     pub mark_bg: [u8; 3],
@@ -531,6 +566,11 @@ fn src_over(top: [u8; 4], bottom: [u8; 4]) -> [u8; 3] {
     ]
 }
 
+/// 主题色 4 字节（含 alpha）→ 导出 CSS 需要的 RGB。
+fn rgb_of(c: [u8; 4]) -> [u8; 3] {
+    [c[0], c[1], c[2]]
+}
+
 impl Default for ExportStyle {
     /// 浅色默认：固定色与改造前硬编码的导出样式逐色一致；`mark_bg` / `danger`
     /// 从浅色主题派生（颜色不再在导出侧另起一套）。
@@ -543,6 +583,9 @@ impl Default for ExportStyle {
             link: [0x2b, 0x6c, 0xb0],
             code_bg: [0xf5, 0xf5, 0xf5],
             border: [0xdd, 0xdd, 0xdd],
+            table_head: rgb_of(Theme::light().table_head_bg),
+            grid: rgb_of(Theme::light().grid),
+            callouts: super::callouts::CALLOUT_ANCHORS,
             mark_bg: src_over(Theme::light().mark_bg, Theme::light().bg),
             danger: Theme::light().danger,
             font_family: None,
@@ -554,25 +597,26 @@ impl ExportStyle {
     /// 主题 → 导出样式。字段映射：
     /// - `bg`/`text`/`muted`/`link` 直接取同名主题字段（`text` 取 `fg`，正文前景）；
     /// - `code_bg` 复用主题 `code_bg`（编辑器代码块底色，导出与屏幕一致）；
-    /// - `border` 复用 `chrome_border`（主题里唯一通用的分界色，表格/引用/分隔线共用）；
+    /// - `border` 复用 `chrome_border`（主题里唯一通用的分界色，引用/分隔线共用）；
+    /// - `grid` / `table_head` 复用主题的表格网格与表头底色（屏幕表格同源）；
+    /// - `callouts` 取 `CalloutPalette::for_theme` 的五色（与屏幕 callout 同源）；
     /// - `mark_bg` 把主题 `mark_bg`（带 alpha）src-over 到 `bg`，得到不透明呈现色；
     /// - `danger` 复用主题 `danger`（公式渲染失败等失败态前景）。
     ///
     /// 为什么 `pub(crate)`：产品层只消费导出的快照，不需要自己从 `Theme` 推颜色；
     /// 保持 `Theme` 不进入公共 API（ADR-009 S5 按实际使用收窄导出面）。
     pub(crate) fn from_theme(t: &Theme) -> Self {
-        /// 主题色为 4 字节（含 alpha），导出 CSS 只需 RGB。
-        const fn rgb(c: [u8; 4]) -> [u8; 3] {
-            [c[0], c[1], c[2]]
-        }
         ExportStyle {
             dark: t.dark,
-            bg: rgb(t.bg),
+            bg: rgb_of(t.bg),
             text: t.fg,
             muted: t.muted,
             link: t.link,
-            code_bg: rgb(t.code_bg),
-            border: rgb(t.chrome_border),
+            code_bg: rgb_of(t.code_bg),
+            border: rgb_of(t.chrome_border),
+            table_head: rgb_of(t.table_head_bg),
+            grid: rgb_of(t.grid),
+            callouts: super::callouts::CalloutPalette::for_theme(t).colors(),
             mark_bg: src_over(t.mark_bg, t.bg),
             danger: t.danger,
             font_family: None,
@@ -594,7 +638,7 @@ mod tests {
         assert_eq!(t.chrome_bg, [248, 248, 248, 255]);
         assert_eq!(t.chrome_border, [208, 213, 221, 255]);
         assert_eq!(t.border_strong, [125, 133, 143, 255]);
-        assert_eq!(t.hover, [228, 236, 246, 255]);
+        assert_eq!(t.hover, [236, 242, 250, 255]);
         assert_eq!(t.popup_bg, [255, 255, 255, 255]);
         assert_eq!(t.modal_bg, [249, 250, 252, 255]);
         assert_eq!(t.thumb, [176, 184, 195, 255]);
@@ -957,12 +1001,24 @@ mod tests {
         // mark 底与 danger 从主题派生：mark 先与页面底合成（导出 CSS 不留 alpha）
         assert_eq!(light.mark_bg, [255, 249, 183]);
         assert_eq!(light.danger, [178, 34, 34]);
+        // 表格网格/表头与 callout 五色也必须来自主题（屏幕同源）
+        assert_eq!(light.table_head, [246, 248, 250]);
+        assert_eq!(light.grid, [136, 141, 148]);
+        assert_eq!(light.callouts, crate::theme::callouts::CALLOUT_ANCHORS);
         let dark = ExportStyle::from_theme(&Theme::dark());
         assert!(dark.dark);
         assert_eq!(dark.bg, [30, 30, 30]);
         assert_eq!(dark.text, [220, 220, 220]); // 取 fg（正文前景），非菜单文字色
         assert_eq!(dark.code_bg, [40, 40, 40]);
-        assert_eq!(dark.border, [60, 64, 70]);
+        assert_eq!(dark.border, [70, 74, 80]);
+        assert_eq!(dark.table_head, [42, 42, 42]);
+        assert_eq!(dark.grid, [112, 116, 122]);
+        // 深色 callout 必须按对比度门禁提亮，不能沿用浅色锚点
+        assert_ne!(
+            dark.callouts,
+            crate::theme::callouts::CALLOUT_ANCHORS,
+            "深色导出的 callout 色必须提亮（浅色锚点在深底上不足 3:1）"
+        );
         // 深色 mark 的 alpha 由 210 收敛到 70% 档（179），合成呈现色随之变暗一档。
         assert_eq!(dark.mark_bg, [95, 76, 9]);
         assert_eq!(dark.danger, [255, 130, 130]);

@@ -46,6 +46,20 @@ pub(super) fn escape_attr(s: &str) -> String {
 /// 的 `&` 保持原样，避免 `A &amp; B` 被二次转义成 `A &amp;amp; B`。
 /// 仅产品档的行内 HTML 重序列化使用；Markdown 链接/图片仍走 [`escape_attr`]。
 pub(super) fn escape_attr_entities(s: &str) -> String {
+    escape_keeping_entities(s, true)
+}
+
+/// 正文文本转义：保留已是完整字符引用的 `&…;`，其余 `&` 与 `<` `>` 照常转义。
+///
+/// 用在「作者写的是 HTML」的两处：块级 HTML 净化的文本节点、`HtmlLiteral`
+/// 产品档降级。两者旧实现都用 [`escape_text_plain`]，把 `&nbsp;` 写成
+/// `&amp;nbsp;`，浏览器便显示字面实体；同时裸 `&` 仍必须转义，故不能直接原样输出。
+pub(super) fn escape_text_entities(s: &str) -> String {
+    escape_keeping_entities(s, false)
+}
+
+/// 共用实现：字符引用原样保留，其余四类特殊字符按 `escape_quotes` 决定 `"`。
+fn escape_keeping_entities(s: &str, escape_quotes: bool) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(pos) = rest.find(['&', '"', '<', '>']) {
@@ -61,7 +75,8 @@ pub(super) fn escape_attr_entities(s: &str) -> String {
                 }
                 out.push_str("&amp;");
             }
-            '"' => out.push_str("&quot;"),
+            '"' if escape_quotes => out.push_str("&quot;"),
+            '"' => out.push('"'),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             _ => {}
@@ -307,13 +322,13 @@ fn render_text_segment(s: &str, raw_html: bool, escape_quotes: bool, sanitize_ra
                             i += 1;
                             continue;
                         }
-                        // 未知标签：仅保留无属性的裸标签（安全默认），带属性/事件
-                        // 属性的未知标签转义为可见文本。
-                        if !is_plain_inline_tag(raw) {
-                            out.push_str("&lt;");
-                            i += 1;
-                            continue;
-                        }
+                        // 白名单外标签：属性走与块级完全相同的净化规则
+                        // （`on*`/`srcdoc`/`srcset`/`ping` 丢弃、`style` 过安检、
+                        // URL 过 scheme 白名单），标签本身保留——旧实现只保留
+                        // 无属性裸标签，`<div class="x">` 这类会退化成可见源码。
+                        out.push_str(&super::sanitize::sanitize_tag_text(raw, &name));
+                        i += len;
+                        continue;
                     }
                     out.push_str(raw);
                     i += len;
@@ -404,19 +419,6 @@ fn inline_raw_tag_name(raw: &str) -> Option<String> {
     let rest = rest.strip_prefix('/').unwrap_or(rest);
     let len = tag_head_len(rest)?;
     Some(rest[..len].to_ascii_lowercase())
-}
-
-/// 未知标签是否可安全原样保留：只有裸标签（无属性），允许 `</x>` 与 `<x/>`。
-fn is_plain_inline_tag(raw: &str) -> bool {
-    let Some(rest) = raw.strip_prefix('<') else {
-        return false;
-    };
-    let rest = rest.strip_prefix('/').unwrap_or(rest);
-    let Some(len) = tag_head_len(rest) else {
-        return false;
-    };
-    let tail = rest[len..].trim();
-    tail.is_empty() || tail == ">" || tail == "/>"
 }
 
 fn is_ascii_punct(c: u8) -> bool {

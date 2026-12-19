@@ -1,0 +1,23 @@
+# Linux 侧可执行验证（宿主不是 Windows）
+
+## 命令（宿主无 cc，使用 zig 0.16 作为 C 编译器/链接器）
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/tmp/zigcc CC=/tmp/zigcc AR=/tmp/zigar \
+  cargo test -p veil --lib portable
+
+## 结果
+     Running unittests src/lib.rs (target/debug/deps/veil-41debce0ca6135cd)
+
+running 2 tests
+test tests::portable_home_requires_marker_and_respects_explicit_home ... ok
+test tests::sample_is_editable_undoable_and_exportable ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 262 filtered out; finished in 0.02s
+
+
+## 格式
+cargo fmt -p veil -- --check: PASS（exit 0）
+
+## 边界
+- 只运行了 veil crate 的 lib 测试过滤集 portable；Windows 专属模块（assoc/ipc/ime/print/theme/wic）在 Linux 被 cfg 排除，
+  它们的单元测试未在本次运行（历史文档记录为 Windows 侧执行）。
+- 未运行 clippy/全量测试；本机不是发布门禁环境。

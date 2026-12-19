@@ -1,0 +1,22 @@
+# 平台 seam 静态审计（代码事实，未在 Windows 运行）
+
+> 口径：B = 源码/测试可直接复核但未在 Windows 编译运行；D = 需真机，NOT_RUN。
+> 所有行号对应 R19 树（应用本 patch 后）。
+
+| 能力 | 代码事实 | 静态结论 | 真机 |
+|---|---|---|---|
+| 文件关联（HKCU） | crates/veil/src/platform/assoc.rs:40 PROG_ID；:113 只用 HKEY_CURRENT_USER；:394-479 register 只填空位；:481-552 unregister 逐值核对所有权；:387 SHChangeNotify；测试 :608/:619 | B：不写 UserChoice、不抢默认应用、可精确撤销 | D |
+| 文件关联（机器级） | installer/veil.iss:112-119 仅管理员模式写 HKLM；:116 只登记 .md\OpenWithProgids；无 .md 默认值、无 UserChoice | B：默认应用仍由用户选择；卸载按 uninsdelete* 删除 | D：需 ISCC + Win11 |
+| 单实例 | crates/veil/src/platform/ipc.rs:221-227 mutex/pipe 名含 session id；:229-249 CreateMutexW；:251-310 命名管道监听；:321-341 客户端连接重试；:397-474 帧编解码/回环/超时测试 | B：同一登录会话内单实例；跨会话各自一个实例；PIPE_REJECT_REMOTE_CLIENTS | D |
+| DPI 感知 | winit 0.30.13 src/platform_impl/windows/dpi.rs:24-31 设 PerMonitorV2（失败退 PerMonitor）；veil-ui/src/app/mod.rs:664 初始 scale_factor；app/frame.rs:455-465 ScaleFactorChanged 重排；app/state.rs:271-274 有效缩放 = dpi × zoom；测试 app_tests/render.rs:749 四档 1.0/1.25/1.5/2.0 | B：进程 PMv2 由 winit 设置；布局/命中/绘制按窗口 DPI 重算 | D：四档 + 多屏 |
+| IME | crates/veil/src/platform/ime.rs:48-51 Imm32；:56-57 correct 同时纠正组合窗与候选窗锚点；veil-ui 接收 winit IME 事件并自绘 preedit | B：只纠正锚点，不改提交逻辑；失败静默 | D：微软拼音六步 |
+| GDI 打印 | crates/veil/src/platform/print.rs:724-845 PrintDlgW(PD_RETURNDC) → StartDocW/StartPage/EndPage/EndDoc；:798 GetDeviceCaps(LOGPIXELSX/HORZRES/VERTRES)；与 PDF 共用 pdf_layout 分页 | B：A4 版面与 PDF 同源；失败可见/降级 | D：Microsoft Print to PDF + 实体机 |
+| 原生 PDF | crates/veil/src/platform/print.rs:846-875 导出入口；:877+ try_native_pdf（Type0/CIDFontType2 + ToUnicode + 书签）；原子替换 | B：矢量文本、可搜索、失败不改既有目标 | D：CJK 字体/分页/书签 |
+| Mica/DWM | crates/veil/src/platform/theme.rs:68 DWMWA_SYSTEMBACKDROP_TYPE；:170-184 深色标题栏 + Mica；:232-234 明暗统一 DWMSBT_MAINWINDOW；测试 :242-245 | B：Win11 22H2+ 生效，失败静默退纯色 | D：Win11 真机 |
+| 版本资源/图标 | crates/veil/build.rs:14-15 嵌入 veil.ico/veil-doc.ico；:77-113 VERSIONINFO（公司/描述/版本/原名）；:28-33 缺 rc.exe 直接失败 | B：不做无资源静默降级 | D：PE 属性/图标 |
+| 便携模式 | crates/veil/src/lib.rs:284-301 apply_portable_home/portable_home；:45 在任何配置读取前调用；测试 :1282 | A（Linux 单测）：标记文件存在且无显式 VEIL_HOME 时启用 | D：Windows 文件属性 |
+| 安装/卸载/升级 | installer/veil.iss:35 AppId 稳定；:51 {autopf}；:54-55 双模式；:58-59 x64；:71-74 关闭运行中实例 + 关联刷新；:121-123 /register；:126-129 /unregister | B：未编译（本机无 ISCC） | D |
+
+## 明确未实现/未验证
+- 触控：crates/veil-ui 未处理 winit `WindowEvent::Touch`（全库仅测试里出现 TouchPhase）；真机触控预期只可能依赖系统兼容鼠标事件，必须实测，不得写 PASS。
+- 高对比度、多屏混合 DPI、真实打印机驱动未在 Windows 运行。

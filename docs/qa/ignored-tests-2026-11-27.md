@@ -2,8 +2,10 @@
 
 > 范围：`cargo test --workspace` 里全部 `#[ignore]` 测试。本清单以**源码为准**逐条核对，
 > 与任务书提供的 17 条清单存在行号/名称差异，已在文末「与任务书清单的差异」注明。
-> 门禁：`pwsh -NoProfile -File tools/verify/probe-gate.ps1`（release 构建后一次性跑完全部 `--ignored` 探针；
-> 判定在探针内部完成，脚本只负责运行与归档）。
+> 门禁：`pwsh -NoProfile -File tools/verify/probe-gate.ps1 -Tier pr|interactive|all`
+> （清单驱动；PR 只跑 `tier=pr`，交互桌面+固定规格机器跑 `interactive`；`all` 等价于旧版"全跑"）。
+> 判定在探针内部完成，脚本负责选取、注入 env、核对通过数并归档，见 `tools/verify/probe_gate.py`。
+> 探针清单：`tests/qa/probe-manifest.json`（每条含 id / test / package / kind / category / tier / env / timeout）。
 > 不是 README 的「已知限制」清单：这里只登记测试探针，不代表产品功能缺失。
 
 ## 汇总
@@ -20,21 +22,35 @@
 2026-12-08 v3.1.4 发布轮复核新增：`list_commonmark_b_residuals`、`long_roundtrip_matrix`、`perf_mermaid_cold_warm`、`perf_mixed_media_scroll`。
 `pathological_eval_child` / `pathological_oom_child` 在门禁中由测试自身以环境变量拉起子进程；门禁整体按 cargo 退出码判定，不再逐条统计判定行。
 
-## 判定方式：测试内断言 + 上限值
+## 判定方式：清单驱动 + 测试内断言 + 上限值
 
-门禁已简化为薄运行器：`cargo test --workspace --release --no-run` →
-`cargo test --workspace --release -- --ignored --nocapture`（串行）→ 归档输出。
-**没有**外部基线 JSON、指标正则解析、p50/p95 阈值策略或噪声地板。
+门禁入口：`tools/verify/probe-gate.ps1`（薄封装）→ `tools/verify/probe_gate.py`（判定）。
+分层：`-Tier pr` 只跑清单里 `tier=pr` 的确定性探针；`-Tier interactive` 跑全部；
+`-Tier all` 等同旧版全跑。未选中项逐条打印 `PROBE SKIP reason=tier-not-selected`，
+并核对"选中数 == 清单声明数"。
 
-- 每条性能探针在测试内断言自己的**回归上限（regression ceiling，不是目标值）**：
-  上限取分布实测最大值上方 **≥20% 余量**（逐条上限与实测依据见
-  `docs/qa/perf-distribution-2026-11-27.md` §3）。
-- 单次观测（打开 / 关闭 / 冷启动 / 首帧）在测试内采 **3 次取 p50** 后再断言。
-- 归因 / 诊断探针（`perf_keystroke_attribution`、`perf_index_subsegments`、`perf_peak_breakdown`、
-  `perf_after_edit_breakdown`）不设时间上限，但断言结构不变量（各分项和 > 0、关键阶段非零、字段齐全），
-  不允许「永远只打印」。
-- 病态输入与 CJK 证据探针保持既有断言；缺字体按既有 SKIP 语义处理，绝不记 PASS。
-- 门禁脚本只透传 cargo 退出码；任一探针失败即整体非零退出。
+**四条硬判定（任一不满足即 FAIL，不允许折算 PASS）：**
+
+1. cargo 退出码非 0；
+2. `test result` 出现 `0 passed`（过滤器没匹配到测试：改名/删除/清单过期）；
+3. 清单声明了 `probe_pattern` 但输出里没有对应 `PROBE` 行（测试提前 return 或没跑到结尾）；
+4. 输出含 `SKIP` 但清单未把该探针标为 `allow_skip=true`。
+
+`pathological_eval_child` / `pathological_oom_child` 缺 `VEIL_PATHOLOGICAL_EVAL` /
+`VEIL_PATHOLOGICAL_OOM` 时现在**直接 panic**（旧实现是静默 `return`，`--ignored` 下会被记成 PASS）。
+清单校验阶段也强制 child 探针必须声明 env。
+
+**清单与 cargo 双向对账**：源码侧 ignored 集合**只由** `cargo test --locked -p <pkg> -- --ignored --list`
+产生（编译器枚举），不再使用文本正则——正则漏掉 `#[ignore]` 后接 `///`、`#[ignore = r"…"]`、
+`#[cfg_attr(windows, ignore)]`、`include!` 外部文件、`macro_rules!` 生成测试这五类写法。
+与清单逐条比对后，cargo 多出未登记、清单登记但 cargo 没有、package 归属不符、
+改 tier 未同步 `expected_by_tier`/`expected_pr_ids`，全部判失败。`probe_pattern` 不允许为 null，
+`allow_skip` 已删除（SKIP 一律不得折算通过）。无 cargo 时结论是 **NOT_RUN**，不是 PASS。
+
+**每条探针仍自证上限**：性能探针在测试内断言回归上限（regression ceiling，不是目标值）；
+上限取分布实测最大值上方 ≥20% 余量（逐条依据见 `docs/qa/perf-distribution-2026-11-27.md` §3）。
+单次观测在测试内采 3 次取 p50 后再断言。归因/诊断探针不设时间上限，但断言结构不变量
+（各分项和 > 0、关键阶段非零、字段齐全），不允许"永远只打印"。
 
 ## 逐条清单
 

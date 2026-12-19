@@ -2,8 +2,8 @@
 
 - 版本：v1（2026-11-27）
 - 状态：生效，所有用户可见文案（菜单、右键菜单、浮层、弹窗、状态栏、提示与错误）的唯一用词依据
-- 依据文件：`crates/veil-ui/src/i18n.rs`（`ZH_CN` 默认表 / `EN_US` 全量表）、`crates/veil-ui/src/tokens.rs`、`crates/veil-ui/src/view/settings.rs`、`crates/veil-ui/src/view/modal.rs`
-- 对应关系：下表每行的 zh-CN / en-US 写法都必须能在 `i18n.rs` 中逐字找到（「现行词条」列给出 key）。新增概念先补本表，再改词条；不得出现本表有、代码无的写法。
+- 依据文件：`crates/veil-ui/src/i18n/mod.rs`（`ZH_CN` 默认表 / `EN_US` 全量表）、`crates/veil-ui/src/tokens.rs`、`crates/veil-ui/src/view/settings/mod.rs`、`crates/veil-ui/src/view/modal.rs`
+- 对应关系：下表每行的 zh-CN / en-US 写法都必须能在 `i18n/mod.rs` 中逐字找到（「现行词条」列给出 key）。新增概念先补本表，再改词条；不得出现本表有、代码无的写法。
 
 ## 一、术语表
 
@@ -67,13 +67,13 @@
 **基准**：UI 字号 `typography::UI_SIZE = 13`（`crates/veil-ui/src/tokens.rs`）；预算按 1.0× 逻辑像素定义，缩放时字号与列宽同比放大，字符预算不变。
 
 **字宽估算系数**：英文按 **0.62 em/字符**（13px 下 ≈ 8.06px/字符）。
-换算依据：`view/settings.rs` 实测最长英文标签「Include Table of Contents in PDF Export」（39 字符）约占 312px，折合 8.0px/字符 ≈ 0.615em；向上取 0.62em 作保守上界，高分屏回退到更宽字体时仍不越界。
+换算依据：`view/settings/layout.rs` 实测最长英文标签「Include Table of Contents in PDF Export」（39 字符）约占 312px，折合 8.0px/字符 ≈ 0.615em；向上取 0.62em 作保守上界，高分屏回退到更宽字体时仍不越界。
 
 **弹窗可用宽度**（`surface::DIALOG_MAX_WIDTH = 760`）：
 
 ```
 内宽        = 760 − 2 × DIALOG_PADDING(20) = 720px
-标签列上限  = min(内宽 × 50%, 320px) = 320px      // view/settings.rs::layout 的 label_col_w_max
+标签列上限  = min(内宽 × 50%, 320px) = 320px      // view/settings/layout.rs::layout 的 label_col_w_max
 控件列      = 380px，列间距 = 10px                // 320 + 10 + 380 = 710 ≤ 720
 ```
 
@@ -89,11 +89,11 @@
 
 1. 新增或修改英文标签时，先按上表估算宽度；超限就改短，不靠缩字号或压列宽解决。
 2. 标签列上限 320px、控件列 380px、`UI_SIZE = 13` 三者任一变化，必须同步更新本节数值与门禁测试。
-3. 门禁：`crates/veil-ui/src/i18n.rs::tests::longest_english_strings_fit_dialog_budget`（系数与预算写在测试内，失败信息给出越界词条、字符数与 key）。
+3. 门禁：`crates/veil-ui/src/i18n/mod.rs::tests::longest_english_strings_fit_dialog_budget`（系数与预算写在测试内，失败信息给出越界词条、字符数与 key）。
 
 ## 六、维护与门禁
 
-1. 新增文案：先查本表；表内没有的新概念先补一行（含禁用写法），再在 `i18n.rs` 的 `keys!` 宏加 zh-CN，并在 `EN_US` 表补齐英文。
+1. 新增文案：先查本表；表内没有的新概念先补一行（含禁用写法），再在 `i18n/mod.rs` 的 `keys!` 宏加 zh-CN，并在 `EN_US` 表补齐英文。
 2. 两张语言表必须全量且 key 集合一致，占位符数量一致——由 `every_key_has_zh_cn_entry`、`every_key_has_en_us_entry_with_placeholder_parity`、`en_us_entries_keep_placeholder_parity` 锁定。
-3. 本表与 `i18n.rs` 的对应关系由人工核对：修改本表任何「推荐写法」时，必须在同一次提交内改掉所有引用该文案的词条与测试断言。
+3. 本表与 `i18n/mod.rs` 的对应关系由人工核对：修改本表任何「推荐写法」时，必须在同一次提交内改掉所有引用该文案的词条与测试断言。
 4. 验收命令：`cargo test -p veil-ui i18n::` 与 `cargo test --workspace`。

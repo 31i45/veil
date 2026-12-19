@@ -471,7 +471,7 @@ impl App {
             frame.fill_rect(x, tick_y(m.start), w, h, theme.thumb);
         }
         if let Some(m) = search.matches.get(search.current) {
-            let a = theme.accent;
+            let a = theme.accent_fg;
             frame.fill_rect(x, tick_y(m.start), w, h, [a[0], a[1], a[2], 255]);
         }
     }

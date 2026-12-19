@@ -386,6 +386,19 @@ mod tests {
     }
 
     #[test]
+    fn font_color_attribute_maps_to_foreground() {
+        // `<font color>`（旧式 HTML 着色）：内容段取到作者色，标签本身不泄漏。
+        let sp = spans(r##"<font color="#0013a1">Hostname</font>"##);
+        assert_eq!(find(&sp, 24).color, Some([0x00, 0x13, 0xa1]));
+        // `background:` 简写与 `background-color:` 同效（kbd 白字事故的根因）。
+        let sp = spans(r##"<kbd style="background:#a8a8a8;color:#000">OK</kbd>"##);
+        let st = find(&sp, 46);
+        assert_eq!(st.bg, Some([0xa8, 0xa8, 0xa8]));
+        assert_eq!(st.color, Some([0, 0, 0]));
+        assert!(st.kbd_frame);
+    }
+
+    #[test]
     fn strikethrough_nests_with_strong() {
         // 「~~**x**~~」：内层同时 bold + strikethrough
         let sp = spans("~~**x**~~");

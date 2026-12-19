@@ -2,6 +2,8 @@
 
 > 版本：v3.1.4｜批次：Phase 0 + Phase 1｜性质：实测基线，不是评级报告
 > 规则：所有数字必须来自本次命令输出；无法测量的项标 `NOT RUN` 并写原因；历史数字不作为本次结论。
+>
+> 2026-12-18 文档纠偏：本报告是 **2026-12-07 历史快照**。仅将 D6-02 / D6-03 / D6-07 的状态词与计数回填为 [`docs/facts/status.md`](../facts/status.md) 的统一口径；其余数字、结论与当日记录不改写。
 
 ---
 
@@ -73,7 +75,7 @@ pwsh -NoProfile -File tools/verify/perf_gate.ps1 -OutFile .trae/documents/perf-g
 | 混合媒体长文档滚动 | p50 1.618 / p95 2.441 / max 3.934 ms（400 步） | `perf_mixed_media_scroll`（release，ignored）：1320 块（表格/代码/图片/公式/Mermaid 各 120）；打开 p50 34.915 ms、50% 跳转 4.771 ms、中段键入 p95 0.981 ms；RSS 9 → 27 MB（增量 18 MB）；60Hz 预算 16.7 ms |
 | Mermaid 首次/热态/重复渲染 | 961.5 / 80.1 / 8.4 ms（中位） | `perf_mermaid_cold_warm`（22 图 corpus，异步预览路径，release，ignored）：首次含 QuickJS/mermaid.js 初始化；同源同主题重复请求 80.1 → 8.4 ms（SVG 缓存，−89.5%），22/22 命中；同步导出路径不读缓存（保持 SVG 调用序号稳定） |
 | PDF 字体子集 | 19,704,352 B → 21,920 B（3 字符，约 0.11%） | `font_subset_is_far_smaller_than_source_and_keeps_cjk_mapping`；CID→字符可逆 |
-| 审计清单状态 | 51 PASS / 35 PARTIAL / 2 NOT RUN / 0 FAIL（88 项） | 2026-12-08 D5-02 按产品口径转 PASS（首帧 89.0 ms；全量改后台/导出护栏）；剩余 NOT RUN 仅 D6-03（真实 IME）与 D6-07（副屏/实体打印机） |
+| 审计清单状态 | 52 PASS / 34 旧分级 PARTIAL / 1 ATTESTED / 1 NOT_RUN / 0 FAIL（88 项） | 2026-12-08 D5-02 按产品口径转 PASS（首帧 89.0 ms；全量改后台/导出护栏）。D6-02 已按 `dpi.jsonl` 四行 PASS 转 **PASS**；D6-03 为 **ATTESTED**（`ime-result.md`，微软拼音六步；五笔 `NOT_RUN`）；剩余 `NOT_RUN` 仅 D6-07（副屏/实体打印机）。`PARTIAL` 为旧分级，尚未逐项回填为统一状态词表 |
 
 > 已知波动：首轮并行全量测试中 `platform::mermaid::tests::repeated_svg_rasterization_does_not_rescan_system_fonts` 以 2175.2 ms 超过 2000 ms 上限；隔离重跑 276.3 ms 通过。该用例是既有时间敏感回归锁，本批次未修改其阈值；最终全量改以 `--test-threads=1` 重跑，结果见上表。
 >

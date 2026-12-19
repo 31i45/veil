@@ -1,0 +1,31 @@
+# Windows 构建 / 安装器编译尝试（NOT_RUN）
+
+## 1. 命令
+cargo xwin check --target x86_64-pc-windows-msvc -p veil --lib
+
+## 2. 结果（exit=101）
+warning: rquickjs-sys@0.14.0: Compiler family detection failed due to error: ToolNotFound: failed to find tool "clang-cl": No such file or directory (os error 2)
+warning: rquickjs-sys@0.14.0: Compiler family detection failed due to error: ToolNotFound: failed to find tool "clang-cl": No such file or directory (os error 2)
+error: failed to run custom build command for `rquickjs-sys v0.14.0`
+  CC_x86_64_pc_windows_msvc = Some(clang-cl)
+  cargo:warning=Compiler family detection failed due to error: ToolNotFound: failed to find tool "clang-cl": No such file or directory (os error 2)
+  cargo:warning=Compiler family detection failed due to error: ToolNotFound: failed to find tool "clang-cl": No such file or directory (os error 2)
+  error occurred in cc-rs: failed to find tool "clang-cl": No such file or directory (os error 2)
+warning: build failed, waiting for other jobs to finish...
+
+## 3. cargo xwin 要求的工具（cargo xwin env 摘录）
+export AR_x86_64_pc_windows_msvc=llvm-ar;
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link;
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS='-C linker-flavor=lld-link -C link-arg=-nodefaultlib:ucrt -C link-arg=-defaultlib:libucrt -Lnative=/home/trae/.cache/cargo-xwin/xwin/crt/lib/x86_64 -Lnative=/home/trae/.cache/cargo-xwin/xwin/sdk/lib/um/x86_64 -Lnative=/home/trae/.cache/cargo-xwin/xwin/sdk/lib/ucrt/x86_64';
+export CC_x86_64_pc_windows_msvc=clang-cl;
+export CFLAGS_x86_64_pc_windows_msvc='--target=x86_64-pc-windows-msvc -Wno-unused-command-line-argument -fuse-ld=lld-link /imsvc /home/trae/.cache/cargo-xwin/xwin/crt/include /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/ucrt /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/um /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/shared /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/winrt ';
+export CL_FLAGS='--target=x86_64-pc-windows-msvc -Wno-unused-command-line-argument -fuse-ld=lld-link /imsvc /home/trae/.cache/cargo-xwin/xwin/crt/include /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/ucrt /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/um /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/shared /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/winrt';
+export CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc=/home/trae/.cache/cargo-xwin/cmake/clang-cl/x86_64-pc-windows-msvc-toolchain.cmake;
+export CXXFLAGS_x86_64_pc_windows_msvc='--target=x86_64-pc-windows-msvc -Wno-unused-command-line-argument -fuse-ld=lld-link /imsvc /home/trae/.cache/cargo-xwin/xwin/crt/include /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/ucrt /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/um /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/shared /imsvc /home/trae/.cache/cargo-xwin/xwin/sdk/include/winrt /EHsc ';
+
+## 4. 安装器编译
+ISCC: MISSING
+wine: MISSING
+结论: 本沙箱是 Linux，缺 clang-cl/lld-link/llvm-ar/rc.exe 与 Inno Setup；
+      cargo-xwin 只完成 CRT/SDK 下载，无法产出 PE 或 veil-setup-*.exe。
+      未运行构件的任何 Windows 行为，全部真机项保持 NOT_RUN。

@@ -338,7 +338,7 @@ fn details_active_summary_recollapse_restores_geometry_and_tail_anchor() {
     // 源码为 </details>\n\n## 后续标题：折叠后仅保留闭标签后的一个真空行，
     // 隐藏正文的行数不得再以 blank_lines 形式进入后续标题的 top。
     let expected_gap = (gap_after(&header.kind).max(gap_before(&next.kind))
-        + crate::tokens::doc::BLANK_LINE_LINES * logical_line_h)
+        + crate::tokens::doc::BLANK_LINE_H)
         * scale;
     assert!(
         (collapsed.2 - (collapsed.0 + collapsed.1 + expected_gap)).abs() < 0.01,

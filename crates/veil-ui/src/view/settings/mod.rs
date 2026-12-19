@@ -972,12 +972,12 @@ mod tests {
         form.fields[idx].value = FieldValue::Number(10.0);
         assert_eq!(form.apply(&config).doc_line_height, 24.0);
 
-        // 未改动时保留配置原值（默认 22）。
+        // 未改动时保留配置原值（默认 26）。
         assert_eq!(
             SettingsForm::from_config(&Config::default())
                 .apply(&config)
                 .doc_line_height,
-            22.0
+            26.0
         );
     }
 

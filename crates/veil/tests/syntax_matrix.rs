@@ -8,6 +8,8 @@
 //!
 //! 约定：cwd = `crates/veil`，因此路径统一用 `../../docs/...`。存在 FAIL 时测试失败，
 //! 但 `QA_ALLOW_FAIL=1` 允许生成完整报告后不 panic（用于首次取证/金样生成）。
+//! 取证开关受 `qa_write_approval()` 约束：CI 中出现即 panic；本地必须同时给
+//! `VEIL_QA_APPROVAL=<工单号>`。金样/摘要缺失不再自动落盘，缺失即判 FAIL。
 
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -891,16 +893,65 @@ fn golden_path(id: &str) -> PathBuf {
     Path::new(GOLDEN_DIR).join(format!("{id}.html"))
 }
 
+/// 取证写盘审批守卫（对应 P0 审计 F-03 / F-04）。
+///
+/// - **CI 中出现 `UPDATE_GOLDEN` / `QA_ALLOW_FAIL` 一律 panic**：门禁不得改写自己的判据，
+///   也不得抑制断言失败。
+/// - 本地必须同时给 `VEIL_QA_APPROVAL=<工单号或说明>`（≥6 字符），否则 panic；
+///   审批串会打印进日志。
+/// - 返回值 Some(审批串) 表示"本地且已审批"，调用方还需各自判断该用哪个开关。
+fn qa_write_approval() -> Option<String> {
+    let ci = std::env::var_os("GITHUB_ACTIONS").is_some() || std::env::var_os("CI").is_some();
+    let approval = std::env::var("VEIL_QA_APPROVAL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| value.len() >= 6);
+    let update_golden = std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1");
+    let allow_fail = std::env::var("QA_ALLOW_FAIL").as_deref() == Ok("1");
+
+    if ci {
+        assert!(
+            !update_golden,
+            "CI 禁止 UPDATE_GOLDEN：金样与摘要只能在本地经审批后单独提交"
+        );
+        assert!(
+            !allow_fail,
+            "CI 禁止 QA_ALLOW_FAIL：断言失败不得被环境变量抑制"
+        );
+        return None;
+    }
+    if !(update_golden || allow_fail) {
+        return None;
+    }
+    assert!(
+        approval.is_some(),
+        "本地改写金样/摘要或抑制失败必须设置 VEIL_QA_APPROVAL=<工单号或说明>（≥6 字符）"
+    );
+    let approval = approval.unwrap();
+    eprintln!("syntax_matrix: 取证模式已审批，VEIL_QA_APPROVAL={approval}");
+    Some(approval)
+}
+
 fn compare_golden(case: &Case, html: &str, problems: &mut Vec<String>) {
     let path = golden_path(&case.id);
-    let update = std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1");
-    if update || !path.exists() {
+    let approved = qa_write_approval();
+    let update = approved.is_some() && std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1");
+    if update {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         if let Err(e) = std::fs::write(&path, html) {
             problems.push(format!("金样写入失败：{e}"));
         }
+        return;
+    }
+    // 金样缺失不是"新用例"：缺失必须判 FAIL，不得自动落盘把门禁变成自我生成。
+    if !path.exists() {
+        problems.push(format!(
+            "金样缺失（{}）：缺失不得自动落盘。取证命令：$env:VEIL_QA_APPROVAL='<工单号>'; \
+             $env:UPDATE_GOLDEN='1'; cargo test -p veil --test syntax_matrix",
+            path.display()
+        ));
         return;
     }
     match std::fs::read_to_string(&path) {
@@ -920,41 +971,67 @@ fn compare_golden(case: &Case, html: &str, problems: &mut Vec<String>) {
 
 // ---- ADJB：全量逐用例 HTML SHA-256 摘要 ----
 
+/// 摘要表只允许在"本地 + 已审批 + UPDATE_GOLDEN=1"时重写。
+/// 文件缺失**不再**触发引导模式（旧行为会让缺失的摘要静默变成"只写不比"）。
 fn digest_bootstrap() -> bool {
-    std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1") || !Path::new(DIGEST).exists()
+    qa_write_approval().is_some() && std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1")
 }
 
-/// 读取已提交的摘要表；引导模式（无文件或 UPDATE_GOLDEN=1）返回 None（只写不比对）。
-fn digest_expected() -> Option<&'static BTreeMap<String, String>> {
-    static MAP: OnceLock<Option<BTreeMap<String, String>>> = OnceLock::new();
+/// 读取已提交的摘要表。缺失 / 空 / 结构不合法 **一律 panic**：
+/// 绝不允许"文件不在就跳过比对"，也不允许在门禁运行中自动重建。
+///
+/// 唯一例外：**已审批的取证模式**（`VEIL_QA_APPROVAL` + `UPDATE_GOLDEN=1`，
+/// 由 `tools/verify/rebuild-digest.ps1` 设置）。该模式下返回空表并打印横幅，
+/// 由 `write_digest` 重写全表——否则 panic 文案里的重建命令会永远不可达
+/// （红队 ST6 第 8 项）。
+fn digest_expected() -> &'static BTreeMap<String, String> {
+    static MAP: OnceLock<BTreeMap<String, String>> = OnceLock::new();
     MAP.get_or_init(|| {
         if digest_bootstrap() {
-            return None;
+            eprintln!(
+                "DIGEST BOOTSTRAP：已审批取证模式，将重写 {DIGEST} 全表（本次结果不得作为门禁证据）"
+            );
+            return BTreeMap::new();
         }
-        let text = std::fs::read_to_string(DIGEST).ok()?;
+        let text = std::fs::read_to_string(DIGEST).unwrap_or_else(|e| {
+            panic!(
+                "摘要文件缺失或不可读（{DIGEST}）：{e}。缺失不得跳过比对。\
+                 重建必须走独立工具：pwsh -NoProfile -File tools/verify/rebuild-digest.ps1 -Approval <工单号>"
+            )
+        });
+        if text.trim().is_empty() {
+            panic!("摘要文件为空（{DIGEST}）：空文件等于没有比对基准，判 FAIL");
+        }
         let mut out = BTreeMap::new();
         for line in text.lines() {
             let mut parts = line.split_whitespace();
-            if let (Some(id), Some(hash)) = (parts.next(), parts.next()) {
-                out.insert(id.to_string(), hash.to_string());
+            match (parts.next(), parts.next()) {
+                (None, _) => {}
+                (Some(id), Some(hash)) => {
+                    out.insert(id.to_string(), hash.to_string());
+                }
+                (Some(id), None) => {
+                    panic!("摘要文件行格式不合法（{DIGEST}）：`{id}` 缺少 SHA-256")
+                }
             }
         }
-        Some(out)
+        if out.is_empty() {
+            panic!("摘要文件解析后为空（{DIGEST}）：判 FAIL");
+        }
+        out
     })
-    .as_ref()
 }
 
-fn read_digest_file() -> BTreeMap<String, String> {
+fn read_digest_file() -> std::io::Result<BTreeMap<String, String>> {
+    let text = std::fs::read_to_string(DIGEST)?;
     let mut out = BTreeMap::new();
-    if let Ok(text) = std::fs::read_to_string(DIGEST) {
-        for line in text.lines() {
-            let mut parts = line.split_whitespace();
-            if let (Some(id), Some(hash)) = (parts.next(), parts.next()) {
-                out.insert(id.to_string(), hash.to_string());
-            }
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        if let (Some(id), Some(hash)) = (parts.next(), parts.next()) {
+            out.insert(id.to_string(), hash.to_string());
         }
     }
-    out
+    Ok(out)
 }
 
 fn write_digest(entries: &mut [(String, String)]) {
@@ -962,23 +1039,29 @@ fn write_digest(entries: &mut [(String, String)]) {
         return;
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
-    // 引导模式（无文件或 UPDATE_GOLDEN=1）重写全表；否则只补写缺失记录
-    // （ADJI 首轮），已存在记录绝不覆盖——摘要不一致由断言报 FAIL，不允许被写入掩盖。
-    let bootstrap = digest_bootstrap();
-    let mut merged = if bootstrap {
-        BTreeMap::new()
-    } else {
-        read_digest_file()
-    };
-    let mut changed = bootstrap;
-    for (id, hash) in entries.iter() {
-        if !merged.contains_key(id) {
-            merged.insert(id.clone(), hash.clone());
-            changed = true;
-        }
-    }
-    if !changed {
+    if !digest_bootstrap() {
+        // 非取证模式只比对、绝不写盘：缺记录即 FAIL，不做"新增组自动补写"。
+        let existing = read_digest_file()
+            .unwrap_or_else(|e| panic!("摘要文件不可读（{DIGEST}）：{e}；缺失不得跳过比对"));
+        let missing: Vec<&str> = entries
+            .iter()
+            .filter(|(id, _)| !existing.contains_key(id))
+            .map(|(id, _)| id.as_str())
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "摘要缺失 {} 条（例如 `{}`）：缺失不得自动补写。取证命令：\
+             $env:VEIL_QA_APPROVAL='<工单号>'; $env:UPDATE_GOLDEN='1'; \
+             cargo test -p veil --test syntax_matrix",
+            missing.len(),
+            missing.first().copied().unwrap_or("")
+        );
         return;
+    }
+    // 已审批的取证模式：重写全表（门禁运行中绝不自动生成）。
+    let mut merged = BTreeMap::new();
+    for (id, hash) in entries.iter() {
+        merged.insert(id.clone(), hash.clone());
     }
     let mut out = String::new();
     for (id, hash) in merged.iter() {
@@ -1410,7 +1493,7 @@ const UNITS: [UnitSpec; ADJ_UNITS] = [
     UnitSpec {
         name: "HtmlBlock",
         kinds: &["HtmlBlock"],
-        markers: &["&lt;div"],
+        markers: &["<div"],
         label_html: LabelHtml::Present,
         pdf_label: true,
     },
@@ -2099,12 +2182,9 @@ impl AdjcSpec {
                 AdjcContainer::Details => vec!["class=\"callout callout-fixme\""],
                 _ => Vec::new(),
             },
-            // HtmlBlock：Details 内是独立块（导出转义为 &lt;div）；其余容器内
-            // 由 pulldown 原样透传 `<div>`。
-            15 => match self.container {
-                AdjcContainer::Details => vec!["&lt;div"],
-                _ => vec!["<div"],
-            },
+            // HtmlBlock：视觉 wave 1 起 `<div>` 属块级白名单（HTML_BLOCK_TAGS），
+            // 顶层与 Details 内都原样输出（此前顶层/Details 会被转义成可见文本）。
+            15 => vec!["<div"],
             // Details：全部 5 类容器内均提升为独立块（Task 7 起 Callout /
             // Admonition 与普通引用同规则，不再按容器类型开特判）。
             16 => vec!["<details"],
@@ -3819,8 +3899,19 @@ fn syntax_matrix_surfaces() {
         &adjn_na,
     );
     let fails = rows.iter().filter(|r| r.status == Status::Fail).count();
-    if fails > 0 && std::env::var("QA_ALLOW_FAIL").as_deref() != Ok("1") {
-        panic!("{fails} 条断言失败；完整报告见 {REPORT}");
+    if fails > 0 {
+        // 只有"本地 + 显式审批 + QA_ALLOW_FAIL=1"才允许落完报告不 panic；
+        // CI 中 qa_write_approval() 已在该变量存在时 panic。
+        let approved = qa_write_approval();
+        let allowed_to_fail =
+            approved.is_some() && std::env::var("QA_ALLOW_FAIL").as_deref() == Ok("1");
+        if !allowed_to_fail {
+            panic!("{fails} 条断言失败；完整报告见 {REPORT}");
+        }
+        eprintln!(
+            "syntax_matrix: {fails} 条断言失败，已由 VEIL_QA_APPROVAL={} 放行（仅取证，不得作为门禁结果）",
+            approved.unwrap()
+        );
     }
 }
 
@@ -4242,21 +4333,20 @@ fn run_case(case: &Case, rows: &mut Vec<Row>, digest: &mut Vec<(String, String)>
                     structured_html_checks(spec, body, &mut problems);
                 }
                 // ADJB/ADJI：全量逐用例 HTML SHA-256 摘要比对（离线金样目录之外）。
-                // 摘要文件缺失或 UPDATE_GOLDEN=1 时只重算并落盘（引导）；
-                // ADJI 首轮缺失记录按新增组补写，不判 FAIL。
+                // 摘要文件缺失/为空/少行一律 FAIL；只有"本地 + 已审批 + UPDATE_GOLDEN=1"
+                // 才允许重写（见 digest_expected / write_digest）。
                 if is_adjacency_group(&case.group) {
                     let hash = sha256_hex(html.as_bytes());
-                    if let Some(expected) = digest_expected() {
-                        match expected.get(&case.id) {
-                            Some(want) if want == &hash => {}
-                            Some(want) => problems.push(format!(
-                                "HTML 摘要与 {DIGEST} 不一致：期望 {want}，实际 {hash}"
-                            )),
-                            None if case.group == ADJI_GROUP || case.group == ADJC_GROUP => {}
-                            None => {
-                                problems.push(format!("HTML 摘要缺少该用例记录（实际 {hash}）"))
-                            }
-                        }
+                    let expected = digest_expected();
+                    match expected.get(&case.id) {
+                        Some(want) if want == &hash => {}
+                        Some(want) => problems.push(format!(
+                            "HTML 摘要与 {DIGEST} 不一致：期望 {want}，实际 {hash}"
+                        )),
+                        None => problems.push(format!(
+                            "HTML 摘要缺少该用例记录（{}，实际 {hash}）：缺记录不得跳过比对",
+                            case.id
+                        )),
                     }
                     digest.push((case.id.clone(), hash));
                 }

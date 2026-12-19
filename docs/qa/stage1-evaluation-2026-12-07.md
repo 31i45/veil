@@ -1,5 +1,7 @@
 # Veil Stage 1 评估：可量化三产品对照（2026-12-07）
 
+> 2026-12-18 文档纠偏：本报告是 **2026-12-07 历史快照**。仅将 D6-02 / D6-03 / D6-07 的状态词与计数回填为 [`docs/facts/status.md`](../facts/status.md) 的统一口径；其余数字、结论与当日记录不改写。
+>
 > 起点：`quality-audit-phase0-1-plan.md`（Phase 0+1，HEAD 214a803）
 > 本阶段范围：只做可自动化、可复现、可量化的对照与修复；不推送 GitHub；不改产品契约
 > 对照产品：Typora 0.9.86（旧版）、Typedown 1.2.18.0（MSIX/WinUI）
@@ -428,7 +430,7 @@
 
 ### 17.5 残余
 
-- 仅剩 D6-01..07 为 NOT RUN：Windows 10 实机、100/125/150/200% DPI、真实中英/五笔 IME、高对比度、特殊文件名、外链/本地图片协议、副屏与实体打印机。这些需要真实设备/人工操作，不能用合成事件替代。
+- 仅剩 D6-01..07 为 NOT RUN：Windows 10 实机、100/125/150/200% DPI、真实中英/五笔 IME、高对比度、特殊文件名、外链/本地图片协议、副屏与实体打印机。这些需要真实设备/人工操作，不能用合成事件替代。（这是当轮快照；最终回填见 §18.2，DPI 已 PASS、微软拼音已 ATTESTED、五笔与副屏/实体打印仍 NOT_RUN。）
 
 ## 18. Stage 10 追加（同日）：D6 兼容证据回填与特殊文件名回归锁
 
@@ -443,19 +445,19 @@
 | 检查项 | 结果 | 依据 |
 |---|---|---|
 | D6-01 Win10/11 x64 启动与编辑 | PARTIAL | Windows 11 10.0.26300 x64 实机：端到端首帧 82.4 ms（5 次中位，真实进程 + present）；编辑/保存由 app_tests 覆盖；无 Win10 实机 |
-| D6-02 DPI 100/125/150/200 | PARTIAL | `issue11_default_table_fits_content_across_scale` 逐档 1.0/1.25/1.5/2.0 断言表宽/墨迹/命中；`high_contrast_and_fractional_dpi_refresh_derived_caches` 断言 1.25 缓存键与命中重算一致；缺真机逐档截图 |
-| D6-03 真实 IME | NOT RUN | 合成 IME 已覆盖（D2-11）；微软拼音/五笔 + 候选窗需人工 |
+| D6-02 DPI 100/125/150/200 | PASS | 真机四档见 `docs/qa/evidence/assisted-2026-11-27/dpi.jsonl`（四行 `status=PASS`）与 `dpi-{100,125,150,200}.png`；合成缩放另由 `issue11_default_table_fits_content_across_scale` 与 `high_contrast_and_fractional_dpi_refresh_derived_caches` 覆盖 |
+| D6-03 真实 IME | ATTESTED | 微软拼音六步见 `docs/qa/evidence/assisted-2026-11-27/ime-result.md` + `ime-*.png`（2026-11-28）；微软五笔 `NOT_RUN`（未安装）。合成 IME 另见 D2-11 |
 | D6-04 高对比度 | PARTIAL | `high_contrast_and_fractional_dpi_refresh_derived_caches`：base key/像素变化、旧光栅不命中、命中=强制重算；三模式字段由 `theme_matrix_tests` 锁定；缺系统高对比度截图 |
 | D6-05 特殊文件名 | PASS | 新增回归锁（中文/空格/`#`/`&`/emoji），打开与保存均字节一致 |
 | D6-06 外链/本地图片协议 | PARTIAL | 外链点击/危险 scheme/裸 www 规范化、`security_tests` 拒绝 `file://` 等危险协议、相对路径图片加载；缺真实协议处理器记录 |
-| D6-07 副屏与实体打印机 | NOT RUN | 无设备；打印分页模型/PDF 已由 D3-07/D9-04 覆盖，不替代实机 |
+| D6-07 副屏与实体打印机 | NOT_RUN | 无设备；打印分页模型/PDF 已由 D3-07/D9-04 覆盖，不替代实机 |
 
 ### 18.3 状态回填
 
 | 维度 | 升级 | 保持不变 |
 |---|---|---|
-| D6 跨平台与兼容 | D6-05 → PASS；D6-01/02/04/06 → PARTIAL | D6-03/07 仍 NOT RUN |
-| 合计 | PASS 49 → 50；PARTIAL 31 → 35；NOT RUN 7 → 2；FAIL 1 | 88 项总数不变 |
+| D6 跨平台与兼容 | D6-02 → PASS；D6-03 → ATTESTED；D6-05 → PASS；D6-01/04/06 → PARTIAL | D6-07 仍 `NOT_RUN`；五笔 `NOT_RUN` |
+| 合计 | PASS 50 → 51；PARTIAL 35 → 34；新增 ATTESTED 1；NOT RUN 2 → 1；FAIL 1 | 88 项总数不变 |
 
 ### 18.4 审计收口
 

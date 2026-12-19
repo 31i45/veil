@@ -1,0 +1,33 @@
+# 便携打包演练（Linux + 真实 v3.1.5 exe）
+
+## 1. 语法解析
+pwsh 7.4.6: [Parser]::ParseFile("tools/portable.ps1") -> PARSE OK（0 errors）
+
+## 2. 输入
+source exe: GitHub Release v3.1.5 veil.exe
+sha256: d4e3a370f9a0d387018922d56f3433858fee7a3377a254e7cee1ea89d611826a
+bytes: 14280192
+release-record.json: 演练用合成记录（Linux 上 .NET 读不到 PE VERSIONINFO，临时副本跳过 ProductVersion 校验；交付脚本保持严格校验）
+
+## 3. 演练输出
+OK  verified veil.exe SHA-256: d4e3a370...d611826a (14280192 bytes)
+OK  portable zip: /tmp/veil-pkg-test/out/veil-portable-3.1.5.zip (6659331 bytes)
+OK  SHA-256: ea63948f3b4f770461292a075aaf39dc8bd4b9a673192d7dd6c1cb6c514f4508  veil-portable-3.1.5.zip
+
+## 4. zip 条目
+    59036  veil-3.1.5/CHANGELOG.md
+     1074  veil-3.1.5/LICENSE
+      446  veil-3.1.5/PORTABLE.txt
+    11017  veil-3.1.5/PRIVACY.md
+    59604  veil-3.1.5/README.md
+    15831  veil-3.1.5/SECURITY.md
+     5431  veil-3.1.5/SUPPORT.md
+   729472  veil-3.1.5/THIRD-PARTY-LICENSES.md
+ 14280192  veil-3.1.5/veil.exe
+       75  veil-3.1.5/veil.exe.sha256
+      152  veil-3.1.5/veil.portable
+    46708  veil-3.1.5/icons/veil.ico
+
+## 5. 结论
+便携打包脚本在 Linux 上完成暂存/压缩/哈希/记录全流程；Windows 专属的 ProductVersion 闸门未在 Linux 验证，
+zip 产物只作为脚本演练证据，不进入仓库、不作为发布资产。

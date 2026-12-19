@@ -2434,27 +2434,31 @@ fn click_in_doc_end_space_moves_caret_to_doc_end() {
     );
 }
 
-/// 块间空行 = 段距 + 1 个满行高（B5-2），不得被压扁。
+/// 块间空行 = 段距 8 + 空行 8（B5-2），不得被压扁；段间基线距 42px。
 #[test]
 fn blank_line_between_paragraphs_occupies_one_line() {
     let store = MemStore::default();
     let mut a = app("a\n\nb\n", None, false, &store);
     a.paint();
     let scale = a.input_state.scale;
-    let line_h = BASE_LINE_HEIGHT * scale;
+    let blank_h = crate::tokens::doc::BLANK_LINE_H;
     let gap = {
         let b0 = &a.index.blocks[0];
         let b1 = &a.index.blocks[1];
         b1.top - (b0.top + b0.height)
     };
     assert!(
-        (gap - (PARA_GAP * scale + line_h)).abs() < 1e-3,
-        "空行间距应为段距 + 1 行: {gap} vs {}",
-        PARA_GAP * scale + line_h
+        (gap - (PARA_GAP * scale + blank_h * scale)).abs() < 1e-3,
+        "空行间距应为段距 + 空行: {gap} vs {}",
+        PARA_GAP * scale + blank_h * scale
+    );
+    assert!(
+        (BASE_LINE_HEIGHT + PARA_GAP + blank_h - 42.0).abs() < 1e-6,
+        "段间基线距必须为 42px（26 + 8 + 8）"
     );
 }
 
-/// 文档以空行结尾：光标锚在块底 + 段距 + 1 行，可继续输入且落在文末留白内（B5-3）。
+/// 文档以空行结尾：光标锚在块底 + 段距 + 空行（8px），可继续输入且落在文末留白内（B5-3）。
 #[test]
 fn caret_after_trailing_blank_line_has_full_line_space() {
     let store = MemStore::default();
@@ -2468,7 +2472,7 @@ fn caret_after_trailing_blank_line_has_full_line_space() {
         (g.top, a.block_height(g))
     };
     let (_, cy, _) = a.caret_screen();
-    let want = vp.y + top + h + (PARA_GAP + BASE_LINE_HEIGHT) * scale;
+    let want = vp.y + top + h + (PARA_GAP + crate::tokens::doc::BLANK_LINE_H) * scale;
     assert!((cy - want).abs() < 1e-3, "尾空行光标位置: {cy} vs {want}");
     assert!(
         cy + BASE_LINE_HEIGHT * scale <= vp.y + a.index.total_h + 1e-3,
@@ -2519,17 +2523,17 @@ fn source_mode_blank_line_cannot_hold_caret_but_is_deletable_and_occupies_height
         "下移落点必须落在第二段内，不得停在空行字节: {landed}"
     );
 
-    // 断言 C（前测）：源码模式下两个空行按「段距 + 2 行」计入块间距。
+    // 断言 C（前测）：源码模式下两个空行按「段距 + 2 × 空行高」计入块间距。
     let scale = a.input_state.scale;
-    let line_h = BASE_LINE_HEIGHT * scale;
+    let blank_h = crate::tokens::doc::BLANK_LINE_H;
     let gap = {
         let (b0, b1) = (&a.index.blocks[0], &a.index.blocks[1]);
         b1.top - (b0.top + b0.height)
     };
     assert!(
-        (gap - (PARA_GAP * scale + 2.0 * line_h)).abs() < 1e-3,
-        "两个空行应占 段距 + 2 行: {gap} vs {}",
-        PARA_GAP * scale + 2.0 * line_h
+        (gap - (PARA_GAP * scale + 2.0 * blank_h * scale)).abs() < 1e-3,
+        "两个空行应占 段距 + 2 × 空行: {gap} vs {}",
+        PARA_GAP * scale + 2.0 * blank_h * scale
     );
     let total_before = a.index.total_h;
 
@@ -2544,12 +2548,13 @@ fn source_mode_blank_line_cannot_hold_caret_but_is_deletable_and_occupies_height
         "段落之间的换行数应减 1"
     );
 
-    // 断言 C（后测）：删除一个空行后，文档总高正好减少一行行高。
+    // 断言 C（后测）：删除一个空行后，文档总高正好减少一个空行高（8px）。
     a.paint();
     let total_after = a.index.total_h;
     assert!(
-        (total_before - total_after - line_h).abs() < 1e-3,
-        "删一个空行总高应减少一行: {total_before} → {total_after}, line_h={line_h}"
+        (total_before - total_after - blank_h * scale).abs() < 1e-3,
+        "删一个空行总高应减少 8px: {total_before} → {total_after}, blank_h={}",
+        blank_h * scale
     );
 
     // Ctrl+Z 恢复原文本与总高。
@@ -3295,6 +3300,8 @@ fn source_plain_long_line_wraps_within_content_width() {
     // 缩放变化：缓存按新键重排，字形仍不越过新版心。
     a.input_state.scale = 1.5;
     a.paint();
+    // 行高变大后首屏容纳的块更少；断言只关心字形宽度，先把全部块排版出来。
+    a.ensure_layouts_all();
     let width = a.content_width();
     for idx in [0usize, 1, 2] {
         let id = a.index.blocks[idx].id;
@@ -3469,5 +3476,29 @@ fn source_plain_long_code_line_keeps_blank_line_model() {
         doc_text(&a),
         text.replacen('\n', "", 1),
         "删除空行只去掉一个换行"
+    );
+}
+
+/// 真实列表缩进（契约 §3.4）：一级 x=24、二级 x=48（1× scale）。
+/// 走 `App::table_indent`——表格/图片实际取 x 的同一函数，而不是常量自证。
+#[test]
+fn nested_list_table_indent_is_24_and_48() {
+    let store = MemStore::default();
+    let a = app("| h |\n| - |\n| 1 |\n", None, false, &store);
+    let scale = a.input_state.scale;
+    let mut c = veil_core::BlockContainer {
+        list_indent: 2,
+        ..Default::default()
+    };
+    assert_eq!(
+        a.table_indent(c),
+        24.0 * scale,
+        "一级列表内容列 2 × LIST_STEP 必须为 24px"
+    );
+    c.list_indent = 4;
+    assert_eq!(
+        a.table_indent(c),
+        48.0 * scale,
+        "二级列表内容列 4 × LIST_STEP 必须为 48px"
     );
 }

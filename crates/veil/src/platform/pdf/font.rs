@@ -18,8 +18,20 @@ const FONT_CANDIDATES: &[&str] = &[
     r"C:\Windows\Fonts\simsun.ttc",
 ];
 
+/// 非 Windows（Linux）CJK 字体候选：发行版把 CJK 字体放在固定目录，
+/// 直接按路径探测即可，不引入 fontconfig/freetype 依赖（V-4）。
+/// 顺序：Noto Sans CJK（Debian/Ubuntu/Fedora 通用）→ 文泉驿 → Droid → 文鼎。
 #[cfg(not(windows))]
-const FONT_CANDIDATES: &[&str] = &[];
+const FONT_CANDIDATES: &[&str] = &[
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+    "/usr/share/fonts/truetype/arphic/uming.ttc",
+    "/usr/share/fonts/truetype/arphic/ukai.ttc",
+];
 
 /// inline code 的真实等宽字体；找不到时保留主字体，不用比例字体伪装等宽。
 #[cfg(windows)]
@@ -30,8 +42,14 @@ const MONOSPACE_FONT_CANDIDATES: &[&str] = &[
     r"C:\Windows\Fonts\cour.ttf",         // Courier New
 ];
 
+/// Linux 等宽字体候选（代码块 / 行内代码）：DejaVu 几乎必装，其余作后备。
 #[cfg(not(windows))]
-const MONOSPACE_FONT_CANDIDATES: &[&str] = &[];
+const MONOSPACE_FONT_CANDIDATES: &[&str] = &[
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansMono-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+];
 
 /// 找一个可用的 Windows CJK 字体路径。
 #[cfg(windows)]
@@ -46,7 +64,10 @@ pub fn find_cjk_font() -> Option<&'static str> {
 
 #[cfg(not(windows))]
 pub fn find_cjk_font() -> Option<&'static str> {
-    None
+    FONT_CANDIDATES
+        .iter()
+        .copied()
+        .find(|p| Path::new(p).exists())
 }
 
 pub(super) fn find_monospace_font() -> Option<&'static str> {
@@ -86,9 +107,23 @@ pub fn fallback_font_candidates() -> Vec<&'static str> {
         .collect()
 }
 
+/// 非 Windows（Linux）回退字体候选：只列常见安装路径，是否覆盖某码点仍由
+/// `ttf_parser` 查字形决定（与 Windows 分支同一口径）。
+#[cfg(not(windows))]
+const FALLBACK_CANDIDATES: &[&str] = &[
+    "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+];
+
 #[cfg(not(windows))]
 pub fn fallback_font_candidates() -> Vec<&'static str> {
-    Vec::new()
+    FALLBACK_CANDIDATES
+        .iter()
+        .copied()
+        .filter(|p| Path::new(p).exists())
+        .collect()
 }
 
 /// 首个可用回退字体（emoji 等通用场景）；逐字符选择请用 `fallback_font_candidates`。

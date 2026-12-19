@@ -751,6 +751,45 @@ mod tests {
         );
     }
 
+    /// 块级 HTML 的文本节点保留作者写的字符引用（视觉 wave 1 / C13）。
+    #[test]
+    fn block_html_keeps_author_entities() {
+        let html = render("<div>&nbsp;&amp; &copy; 1 &lt; 2</div>\n");
+        assert!(
+            html.contains("&nbsp;&amp; &copy; 1 &lt; 2"),
+            "作者实体必须原样进入导出件（否则浏览器显示字面 &amp;nbsp;）: {html}"
+        );
+        assert!(!html.contains("&amp;nbsp;"), "实体不得二次转义: {html}");
+        // 裸 `&` 仍必须转义，不能被「保留实体」放行。
+        let bare = render("<div>a & b</div>\n");
+        assert!(bare.contains("a &amp; b"), "{bare}");
+    }
+
+    /// 块级白名单扩集：结构标签原样保留，危险标签与事件属性仍被剥除。
+    #[test]
+    fn block_html_allows_structural_tags_and_strips_danger() {
+        let html = render("<section class=\"x\"><h2>标题</h2><div>正文</div></section>\n");
+        assert!(html.contains("<section class=\"x\">"), "{html}");
+        assert!(html.contains("<h2>标题</h2>"), "{html}");
+        assert!(html.contains("<div>正文</div>"), "{html}");
+        let danger = render("<div onclick=\"a()\">x</div>\n<script>alert(1)</script>\n");
+        assert!(!danger.contains("onclick"), "事件属性必须剥离: {danger}");
+        assert!(!danger.contains("script"), "危险标签必须剥除: {danger}");
+    }
+
+    /// 行内非白名单标签：标签保留、属性走块级同一套净化（此前带属性即退化成源码）。
+    #[test]
+    fn inline_non_whitelisted_tag_keeps_sanitized_attrs() {
+        let html = render("前 <div class=\"note\" data-x=\"1\">中</div> 后\n");
+        assert!(
+            html.contains("<div class=\"note\" data-x=\"1\">"),
+            "安全属性必须保留: {html}"
+        );
+        let bad = render("前 <div onclick=\"a()\">中</div> 后\n");
+        assert!(!bad.contains("onclick"), "事件属性必须剥离: {bad}");
+        assert!(bad.contains("<div>"), "标签本身仍保留: {bad}");
+    }
+
     #[test]
     fn quote_resolves_outer_link_definition() {
         let html = render("> [a][x]\n\n[x]: https://e.com\n");

@@ -159,12 +159,20 @@ impl super::Renderer<'_> {
         } else {
             format!("{} {}", self.text_escape(&icon), self.text_escape(&label))
         };
+        // 颜色归属：内置五类的强调色由导出 CSS 按主题派生（`.callout-note` …），
+        // 屏幕上同样走 `CalloutPalette::for_theme`——两侧同源，深色/HC 自动提亮。
+        // 自定义 Callout 的作者色无法预置在 CSS 里，仍内联下发 `--cal` + 10% tint
+        // （竖条宽度/内边距/圆角/外边距全部由 CSS 统一，不再内联几何量）。
+        let style = match kind {
+            BlockKind::Admonition(_) => String::new(),
+            _ => format!(
+                " style=\"--cal:{rgb};background:rgba({},{},{},0.10)\"",
+                color[0], color[1], color[2]
+            ),
+        };
         format!(
-            "<div class=\"callout callout-{name}\" style=\"border-left:4px solid {rgb};\
-             background:rgba({},{},{},0.10);padding:.5em .9em;border-radius:4px;margin:1em 0\">\n\
-             <p class=\"callout-title\" style=\"color:{rgb};font-weight:600;\
-             margin:0 0 .3em;font-size:.92em\">{title}</p>\n{inner}</div>\n",
-            color[0], color[1], color[2]
+            "<div class=\"callout callout-{name}\"{style}>\n\
+             <p class=\"callout-title\">{title}</p>\n{inner}</div>\n"
         )
     }
 }

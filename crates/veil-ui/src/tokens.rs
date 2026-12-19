@@ -366,9 +366,9 @@ pub(crate) mod state {
         theme.muted
     }
 
-    /// selected：开启/选中态前景。
+    /// selected：开启/选中态前景（取 `accent_fg`：`accent` 深色对 bg 仅 2.607:1）。
     pub fn selected_fg(theme: &Theme) -> [u8; 3] {
-        theme.accent
+        theme.accent_fg
     }
 
     /// empty：无结果/空态前景（中性色）。
@@ -394,36 +394,47 @@ pub(crate) mod typography {
     pub const DIALOG_TITLE_SIZE: f32 = 15.0;
     /// 正文字号（正文块与表格单元格）。
     pub const BODY_SIZE: f32 = 16.0;
-    /// 正文行高。
-    pub const BODY_LINE_HEIGHT: f32 = 22.0;
+    /// 正文行高（行高/字号 = 1.625）。
+    pub const BODY_LINE_HEIGHT: f32 = 26.0;
     /// 代码块字号（正文的 0.875 倍）。
     pub const CODE_SIZE: f32 = 14.0;
-    /// 代码块字号相对正文的倍率：字号与行高同比缩放。
+    /// 代码块行高（行高/字号 = 1.5）。
+    pub const CODE_LINE_HEIGHT: f32 = 21.0;
+    /// 代码块字号相对正文的倍率：只缩放字号，不再连带行高。
     pub const CODE_SCALE: f32 = CODE_SIZE / BODY_SIZE;
+    /// 代码块行高相对正文行高的倍率：与 [`CODE_SCALE`] 分开，保证 14/21。
+    pub const CODE_LINE_SCALE: f32 = CODE_LINE_HEIGHT / BODY_LINE_HEIGHT;
 
     /// 无衬线族回退链（按序探测存在性）。
+    /// 仅 Windows 字体栈使用（Linux 用发行版真实族，见 `view/layout/mod.rs` 的 `LINUX_*`），
+    /// 故非 Windows 构建下允许未使用。
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub const SANS_FAMILIES: &[&str] = &["Microsoft YaHei UI", "Segoe UI"];
     /// 等宽族回退链（按序探测存在性）。
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub const MONO_FAMILIES: &[&str] = &["Consolas", "Courier New"];
 }
 
 /// 正文排版标尺（B5）：行距/块距/容器内边距/图片限高的唯一定义源。
 ///
 /// 长度均为 1.0× scale 基准的物理像素，调用方按 scale 线性放大。
-/// 与 `space` 的区别：`space` 是 UI chrome 的 4 倍数刻度，这里是正文排版语义标尺，
-/// 保留既有排版节奏（`PARA_GAP=10` 不是 4 的倍数，改它会整体改变文档观感）。
+/// 所有基准值在 100% DPI 下均为整数像素；125/150/200% 由 `snap_to_pixel`
+/// 吸附到整数物理像素（见 `scaled_geometry_snaps_to_integer_physical_pixels`）。
+/// 与 `space` 的区别：`space` 是 UI chrome 的 4 倍数刻度，这里是正文排版语义标尺。
 pub(crate) mod doc {
     /// 内容区左右边距的 Standard 档基准（逻辑像素）：屏幕实际边距由设置档位
     /// 在运行时解析（见 `theme::DocMargin`），打印路径仍取此常量基准。
     pub const MARGIN: f32 = 16.0;
     /// 相邻块（无空行分隔）的垂直间距。
-    pub const PARA_GAP: f32 = 10.0;
+    pub const PARA_GAP: f32 = 8.0;
     /// 标题块之后与下一个块的最小间距（层级感：大于正文段距）。
-    /// 保留既有 1.6× 比例（10 × 1.6 = 16），与 `PARA_GAP` 同源派生。
-    pub const HEADING_GAP: f32 = PARA_GAP * 1.6;
+    /// 2× 段距：标题与正文的基线距仍为 42px（26 + 16）。
+    pub const HEADING_GAP: f32 = PARA_GAP * 2.0;
     /// 正文可读列宽上限（全角字符当量）。
     pub const READABLE_COLS: f32 = 40.0;
-    /// 空行高度（以正文行高为单位）：块间存在空行时额外占 1 行。
+    /// 块间空行高度（物理像素）：空行 8 + 段距 8，段间基线距 42px（26 + 16）。
+    pub const BLANK_LINE_H: f32 = 8.0;
+    /// 文末预留的空段落行数（以正文行高为单位）：末行下方至少留 3 行可点击空间。
     pub const BLANK_LINE_LINES: f32 = 1.0;
     /// 文末可点击输入空间（以正文行高为单位，B5）：末行下方至少保留 2 行空白。
     pub const BOTTOM_PAD_LINES: f32 = 2.0;
@@ -440,9 +451,9 @@ pub(crate) mod doc {
     pub const IMG_EXPLICIT_MAX_RATIO: f32 = 4.0;
     /// 表格单元格内图片高度上限（行高倍数，B4）。
     pub const IMG_TABLE_LINES: f32 = 1.5;
-    /// 代码卡外部内边距：左右 / 上下（绘制底色外扩）。
-    pub const CODE_PAD_X: f32 = 4.0;
-    pub const CODE_PAD_Y: f32 = 2.0;
+    /// 代码卡外部内边距：左右 / 上下（绘制底色外扩 12 × 8）。
+    pub const CODE_PAD_X: f32 = 12.0;
+    pub const CODE_PAD_Y: f32 = 8.0;
     /// 引用块左竖条：相对版心左缘的内缩 / 条宽。
     pub const QUOTE_INSET: f32 = 8.0;
     pub const QUOTE_RAIL: f32 = 3.0;
@@ -451,16 +462,120 @@ pub(crate) mod doc {
     /// 非活动态 Front Matter 折叠条高度（逻辑像素）：保留可点击入口，
     /// 避免整块 0 高后既看不见也无法点进编辑；打印态仍为 0。
     pub const FM_COLLAPSED_H: f32 = 18.0;
-    /// 表格单元格内边距（水平 / 垂直）。
-    pub const TABLE_PAD_X: f32 = 8.0;
-    pub const TABLE_PAD_Y: f32 = 5.0;
+    /// 表格单元格内边距（水平 / 垂直）：12 × 8。
+    pub const TABLE_PAD_X: f32 = 12.0;
+    pub const TABLE_PAD_Y: f32 = 8.0;
     /// 容器内表格/图片的额外水平缩进步长：引用层 / 列表层。
     pub const QUOTE_STEP: f32 = 14.0;
-    pub const LIST_STEP: f32 = 6.0;
+    /// 列表缩进（每个列表层级，物理像素）：24。
+    pub const LIST_INDENT: f32 = 24.0;
+    /// 列表内容列 → 像素的步长：一级列表内容列为 2 列（`- | a |`），
+    /// 2 × 12 = 24px；二级 4 列 = 48px。
+    pub const LIST_STEP: f32 = LIST_INDENT / 2.0;
     /// 宽表横向滚动条高度（逻辑像素）。
     pub const TABLE_SCROLL_H: f32 = 8.0;
     /// 横向滚动条滑块最小长度（逻辑像素）。
     pub const TABLE_SCROLL_MIN_THUMB: f32 = 24.0;
+}
+
+/// 绘制层几何令牌（视觉契约 §3.4）：绘制模块只按名字取用，不得再写裸浮点字面量。
+///
+/// 这些值是「绘制原语自身的几何」，与正文排版标尺（`doc`）和 UI 间距（`space`）分开：
+/// 改动只影响对应控件的观感，不牵动文档版式。中性 0/1/2 等算术常量不在此列。
+pub(crate) mod paint {
+    /// 中性半值：几何取中（不承载设计语义）。
+    pub const HALF: f32 = 0.5;
+    /// 亚像素判定阈值：用于「几乎为零/几乎相等」的浮点比较。
+    pub const SUB_PIXEL_EPS: f32 = 0.5;
+
+    /// Callout 浅底色 tint 透明度（10% 强调色 + 90% surface）。
+    pub const CALLOUT_TINT_ALPHA: f32 = 0.10;
+
+    /// 文本选区矩形上下左右各外扩 1px（合计 +2）。
+    pub const SELECTION_RECT_PAD_TOTAL: f32 = 2.0;
+    /// Details 卡片内边距下限。
+    pub const DETAILS_PAD_MIN: f32 = 2.0;
+    /// IME 组合串下划线最小高度。
+    pub const IME_UNDERLINE_MIN: f32 = 2.0;
+    /// Mermaid 加载胶囊内边距下限。
+    pub const MERMAID_PILL_PAD_MIN: f32 = 2.0;
+
+    /// Details 卡片圆角（相对 1× 的逻辑像素）。
+    pub const DETAILS_CARD_RADIUS: f32 = 3.0;
+    /// Details 折叠箭头尺寸与下限。
+    pub const DETAILS_ARROW_SIZE: f32 = 6.0;
+    pub const DETAILS_ARROW_MIN: f32 = 3.0;
+
+    /// Callout 图标徽标：边长、下限、圆角。
+    pub const CALLOUT_BADGE_SIZE: f32 = 12.0;
+    pub const CALLOUT_BADGE_MIN: f32 = 9.0;
+    pub const CALLOUT_BADGE_RADIUS: f32 = 2.5;
+
+    /// Mermaid 加载胶囊：水平内边距与圆角上限。
+    pub const MERMAID_PILL_PAD_X: f32 = 6.0;
+    pub const MERMAID_PILL_RADIUS_MAX: f32 = 4.0;
+
+    /// CSS 像素/磅换算：1 英寸 = 96 CSS px = 72 pt。
+    pub const PX_PER_INCH: f32 = 96.0;
+    pub const PT_PER_INCH: f32 = 72.0;
+
+    /// 大纲/历史当前项左侧指示条：上下内缩、宽度、圆角、左内缩。
+    pub const INDICATOR_INSET_Y: f32 = 12.0;
+    pub const INDICATOR_INSET_Y_HISTORY: f32 = 14.0;
+    pub const INDICATOR_W: f32 = 3.0;
+    pub const INDICATOR_MIN_H: f32 = 3.0;
+    pub const INDICATOR_RADIUS: f32 = 1.5;
+    pub const INDICATOR_INSET_X: f32 = 4.0;
+
+    /// 停靠面板内滚动指示：底部内缩、轨道右侧内缩、轨道宽、圆角。
+    pub const PANEL_BOTTOM_INSET: f32 = 4.0;
+    pub const PANEL_SCROLL_TRACK_RIGHT: f32 = 6.0;
+    pub const PANEL_SCROLL_TRACK_W: f32 = 3.0;
+    pub const PANEL_SCROLL_TRACK_RADIUS: f32 = 1.5;
+
+    /// 历史快照行文本左侧内缩 / 右侧内缩 / 标签上下内缩 / 按钮圆角上限。
+    pub const HISTORY_TEXT_INSET_X: f32 = 4.0;
+    pub const HISTORY_TEXT_INSET: f32 = 8.0;
+    pub const HISTORY_LABEL_INSET_Y: f32 = 7.0;
+    pub const HISTORY_BUTTON_RADIUS_MAX: f32 = 6.0;
+
+    /// 快速打开：右侧提示区最大宽度占比。
+    pub const QUICK_HINT_WIDTH_RATIO: f32 = 0.45;
+    /// 拖放提示卡内边距。
+    pub const DROP_PAD: f32 = 12.0;
+
+    /// 链接浮层 ASCII 字符宽度估算（相对 UI 字号）。
+    pub const LINK_TIP_ASCII_CHAR_RATIO: f32 = 0.52;
+
+    /// 任务框圆角上限（相对边长）。
+    pub const TASK_BOX_RADIUS_RATIO: f32 = 0.35;
+    /// 任务框对勾三点的比例坐标（以方框边长为 1）。
+    pub const CHECK_PATH: [(f32, f32); 3] = [(0.27, 0.53), (0.44, 0.70), (0.76, 0.33)];
+
+    /// 代码块头部复制按钮：圆角、默认/最小高、默认/最小宽。
+    pub const CODE_HEADER_BUTTON_RADIUS: f32 = 3.0;
+    pub const CODE_HEADER_BUTTON_H: f32 = 16.0;
+    pub const CODE_HEADER_BUTTON_H_MIN: f32 = 12.0;
+    pub const CODE_HEADER_BUTTON_W: f32 = 40.0;
+    pub const CODE_HEADER_BUTTON_W_MIN: f32 = 28.0;
+
+    /// Front Matter 折叠条：箭头左内缩、箭头尺寸与下限。
+    pub const FM_ARROW_INSET: f32 = 6.0;
+    pub const FM_ARROW_SIZE: f32 = 7.0;
+    pub const FM_ARROW_SIZE_MIN: f32 = 5.0;
+
+    /// 菜单标题左内缩。
+    pub const MENU_LABEL_INSET: f32 = 14.0;
+
+    /// chrome 浮层内细滚动条：上下内缩、最小拇指、右侧内缩、轨道宽、圆角。
+    pub const SCROLL_TRACK_INSET_Y: f32 = 8.0;
+    pub const SCROLL_MIN_THUMB: f32 = 16.0;
+    pub const SCROLL_TRACK_RIGHT_INSET: f32 = 4.0;
+    pub const SCROLL_TRACK_W: f32 = 3.0;
+    pub const SCROLL_TRACK_RADIUS: f32 = 1.5;
+
+    /// abbr 虚线下划线的点距（逻辑像素）。
+    pub const OVER_DOT_STEP: f32 = 3.0;
 }
 
 /// 动效令牌（S1 / S6）：S6 的过渡实现只从这里取时长与缓动。
@@ -523,10 +638,45 @@ mod tests {
     fn type_scale_is_ui_body_code() {
         assert_eq!(typography::UI_SIZE, 13.0);
         assert_eq!(typography::BODY_SIZE, 16.0);
+        assert_eq!(typography::BODY_LINE_HEIGHT, 26.0);
         assert_eq!(typography::CODE_SIZE, 14.0);
+        assert_eq!(typography::CODE_LINE_HEIGHT, 21.0);
         assert!((typography::CODE_SCALE - 0.875).abs() < 1e-6);
+        assert!((typography::CODE_LINE_SCALE - 21.0 / 26.0).abs() < 1e-6);
         assert!(typography::UI_LINE_HEIGHT > typography::UI_SIZE);
         assert!(typography::BODY_LINE_HEIGHT > typography::BODY_SIZE);
+    }
+
+    /// 正文节奏令牌（视觉契约 §3.1）：正文 16/26、空行 8、段距 8，
+    /// 段间基线距 42px；所有 100% DPI 基准值均为整数像素。
+    #[test]
+    fn paragraph_rhythm_is_integer_and_42px() {
+        use super::{doc, typography};
+        assert_eq!(typography::BODY_SIZE, 16.0);
+        assert_eq!(typography::BODY_LINE_HEIGHT, 26.0);
+        assert_eq!(doc::BLANK_LINE_H, 8.0);
+        assert_eq!(doc::PARA_GAP, 8.0);
+        assert_eq!(
+            typography::BODY_LINE_HEIGHT + doc::BLANK_LINE_H + doc::PARA_GAP,
+            42.0,
+            "段间基线距必须为 42px"
+        );
+        for v in [
+            typography::BODY_SIZE,
+            typography::BODY_LINE_HEIGHT,
+            typography::CODE_SIZE,
+            typography::CODE_LINE_HEIGHT,
+            doc::BLANK_LINE_H,
+            doc::PARA_GAP,
+            doc::HEADING_GAP,
+            doc::LIST_INDENT,
+            doc::TABLE_PAD_X,
+            doc::TABLE_PAD_Y,
+            doc::CODE_PAD_X,
+            doc::CODE_PAD_Y,
+        ] {
+            assert_eq!(v, v.round(), "100% DPI 基准值必须是整数像素: {v}");
+        }
     }
 
     /// 弹窗视觉令牌必须单点定义，且标题/正文/图标/按钮处在同一节奏上。
@@ -641,7 +791,7 @@ mod tests {
             "focus 取 70% 阶梯档（原 170 就近收敛）"
         );
         assert_eq!(state::disabled_fg(&light), light.muted);
-        assert_eq!(state::selected_fg(&light), light.accent);
+        assert_eq!(state::selected_fg(&light), light.accent_fg);
         // 空态（无结果/空列表）是中性语义：取 muted，且不得再取 danger。
         for t in [
             crate::theme::Theme::light(),

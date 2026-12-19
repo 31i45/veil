@@ -190,9 +190,21 @@ fn g1_block_html_sanitize_and_entities() {
     let p = product("2 < 3 & &lt;script&gt;alert(1)&lt;/script&gt;\n");
     assert!(p.contains("&lt;script&gt;"), "{p}");
     assert!(!p.contains("<script>"), "{p}");
-    // 一致性档块级 HTML 原样透传；产品档净化后不回写标签。
+    // 一致性档块级 HTML 原样透传；产品档自视觉 wave 1 起保留块级白名单标签
+    // （`HTML_BLOCK_TAGS`：div/section/table/details …），但属性仍走同一套净化。
     assert!(commonmark("<div>\nhi\n</div>\n").contains("<div>"));
-    assert!(!product("<div>\nhi\n</div>\n").contains("<div>"));
+    assert!(
+        product("<div>\nhi\n</div>\n").contains("<div>"),
+        "块级白名单标签必须原样保留（C13 最大短板）"
+    );
+    assert!(
+        !product("<div onclick=\"x()\">hi</div>\n").contains("onclick"),
+        "白名单标签的事件属性必须剥离"
+    );
+    assert!(
+        product("<div class=\"note\">\nhi\n</div>\n").contains("<div class=\"note\">"),
+        "安全属性必须保留（否则样式类全丢）"
+    );
 }
 
 // ===== 审计面 5：表格对齐 / details / 未知 callout 回退 =====

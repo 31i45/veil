@@ -114,6 +114,10 @@ pub enum HtmlTag {
     Samp,
     Small,
     Span,
+    /// 行内 `<font color="…">`：仅承载作者指定前景色（旧式 HTML 着色，
+    /// Typora 行内 HTML 同样直通）。`face`/`size` 不在白名单——字体族与字号
+    /// 由主题令牌统一，避免作者样式把版心字阶打乱。
+    Font,
     Details,
     Summary,
 }
@@ -146,6 +150,7 @@ impl HtmlTag {
             "samp" => Self::Samp,
             "small" => Self::Small,
             "span" => Self::Span,
+            "font" => Self::Font,
             "details" => Self::Details,
             "summary" => Self::Summary,
             _ => return None,
@@ -177,6 +182,7 @@ impl HtmlTag {
             Self::Samp => "samp",
             Self::Small => "small",
             Self::Span => "span",
+            Self::Font => "font",
             Self::Details => "details",
             Self::Summary => "summary",
         }
@@ -254,6 +260,10 @@ pub struct HtmlAttrs {
 pub const STYLE_ALLOWED_PROPS: &[&str] = &[
     "color",
     "background-color",
+    // CSS `background` 简写：只接受纯颜色值（`url(...)`/渐变被 STYLE_FORBIDDEN_TOKENS
+    // 与颜色解析双重挡下）。真实语料普遍用 `background:#ec675e` 给 `<kbd>` 上色，
+    // 只认 `background-color` 会把底色整条丢掉，留下白字白底。
+    "background",
     "font-weight",
     "font-style",
     "text-decoration",
@@ -349,7 +359,7 @@ impl HtmlStyle {
             }
             match prop {
                 "color" => out.color = parse_css_color(val),
-                "background-color" => out.background_color = parse_css_color(val),
+                "background-color" | "background" => out.background_color = parse_css_color(val),
                 "font-weight" => {
                     let v = val.to_ascii_lowercase();
                     if v == "bold" || v.parse::<u16>().is_ok_and(|n| n >= 600) {
@@ -416,7 +426,7 @@ fn style_value_ok(prop: &str, val: &str) -> bool {
         return false;
     }
     match prop {
-        "color" | "background-color" => parse_css_color(val).is_some(),
+        "color" | "background-color" | "background" => parse_css_color(val).is_some(),
         "font-weight" => {
             lower == "normal"
                 || lower == "bold"
@@ -493,6 +503,13 @@ fn parse_css_color(val: &str) -> Option<[u8; 3]> {
         .iter()
         .find(|(name, _)| *name == v)
         .map(|(_, rgb)| *rgb)
+}
+
+/// `<font color="…">` 的颜色归一化：把任一合法 CSS 颜色写法收敛成 `#rrggbb`，
+/// 交给与 `style="color:…"` 完全相同的下游通道（屏幕样式/导出/PDF 同源）。
+/// 非法值返回 None，属性丢弃但标签语义仍生效。
+pub fn normalize_css_color(val: &str) -> Option<String> {
+    parse_css_color(val).map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"))
 }
 
 fn parse_hex_color(hex: &str) -> Option<[u8; 3]> {
@@ -835,3 +852,63 @@ pub const HTML_INLINE_WHITELIST: &[&str] = &[
     "kbd", "sub", "sup", "mark", "abbr", "br", "img", "code", "pre", "a", "strong", "b", "em", "i",
     "u", "s", "del", "ins", "q", "cite", "var", "samp", "small", "span",
 ];
+
+/// 产品档允许在**块级**原样保留的结构标签（行内白名单之外的安全扩集）。
+///
+/// 为什么需要：旧产品档的块级 HTML 只放行行内白名单，`<div>`、`<section>`、
+/// `<table>`、`<details>` 等整块 HTML 因此被转义成可见文本（C13 最大短板）。
+/// 本表只收「纯结构与语义」标签——它们不具备脚本/表单能力，危险标签由
+/// [`HTML_STRIP_TAGS`] 先行整段剥除，属性再经 `sanitize_style` 与 URL 白名单净化。
+///
+/// 语义边界：
+/// - 只影响**顶层**块级 HTML；容器内（列表项/引用/callout/脚注）本就保留任意
+///   非危险标签，不查本表；
+/// - 不含 `script` / `style` / `iframe` / `object` / `embed` / `form` / `textarea`
+///   （危险集永不放行，也不在此表中重复登记）。
+pub const HTML_BLOCK_TAGS: &[&str] = &[
+    "div",
+    "p",
+    "section",
+    "article",
+    "header",
+    "footer",
+    "nav",
+    "aside",
+    "main",
+    "figure",
+    "figcaption",
+    "address",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "table",
+    "caption",
+    "colgroup",
+    "col",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "th",
+    "td",
+    "ul",
+    "ol",
+    "li",
+    "dl",
+    "dt",
+    "dd",
+    "blockquote",
+    "pre",
+    "hr",
+    "br",
+    "details",
+    "summary",
+];
+
+/// 块级 HTML 标签是否允许原样保留（行内白名单 ∪ 块级结构表）。
+pub fn block_html_tag_allowed(tag: &str) -> bool {
+    HTML_INLINE_WHITELIST.contains(&tag) || HTML_BLOCK_TAGS.contains(&tag)
+}

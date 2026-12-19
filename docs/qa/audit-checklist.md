@@ -2,7 +2,8 @@
 
 > 依据：[quality-audit-benchmark-plan.md](../review/quality-audit-benchmark-plan.md)
 > 用途：Agent 与人工共用的可执行检查表；不替代问题单，只负责「查什么、要什么证据、当前状态」。
-> 状态只允许：`PASS` / `FAIL` / `NOT RUN` / `N/A`。
+> 证据状态统一为：`PASS` / `ATTESTED` / `NOT_RUN`；不适用写 `N/A`，失败转 `FAIL` 问题单。
+> 历史行中的 `PARTIAL` 是旧分级，尚未逐项回填；D6-02 / D6-03 已按 [docs/facts/status.md](../facts/status.md) 统一。
 > 规则：
 > - `NOT RUN` 不等于 `PASS`；无法验证就如实写 `NOT RUN` 并注明原因。
 > - `FAIL` 必须能转成问题单（见 [issue-template.md](issue-template.md)）。
@@ -79,7 +80,7 @@
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
 | D5-01 | 冷启动（应用内与窗口句柄两口径） | 多次采样 + 中位数 | PASS | 端到端首帧 89.0 ms（2026-12-08 复跑 5 次中位，<100 ms）；窗口句柄口径未单独采样 |
-| D5-02 | 大文件打开耗时 | 10k 块/10 万字级 | PASS | 产品口径：真实 `veil.exe` 打开约 10 万字文档，端到端首帧 89.0 ms（5 次：75.9 / 115.4 / 89.0 / 92.7 / 86.0，<100 ms）。全量顺序排版 p50 234.48 ms（`cold_layout` 190.65、热重排 102.55）只作后台/导出路径 <300 ms 回归护栏，非首帧门禁（2026-12-08 口径修订；证据 `evidence/verify/performance.md`） |
+| D5-02 | 大文件打开耗时 | 10k 块/10 万字级 | PASS | 产品口径：真实 `veil.exe` 打开约 10 万字文档，端到端首帧 89.0 ms（5 次：75.9 / 115.4 / 89.0 / 92.7 / 86.0，<100 ms）。全量顺序排版 p50 234.48 ms（`cold_layout` 190.65、热重排 102.55）只作后台/导出路径 <300 ms 回归护栏，非首帧门禁（2026-12-08 口径修订；证据见 `docs/qa/quality-baseline-2026-12-07.md` D5-02 行与 `docs/qa/stage1-evaluation-2026-12-07.md` §11） |
 | D5-03 | 击键到上屏 p95 | perf 探针输出 | PASS | 内核 apply p99 0.282 ms、p95 0.105 ms（<16 ms）；全路径 p95 未采样 |
 | D5-04 | 长文档滚动帧时间 | 帧时间采样 | PASS | `perf_mixed_media_scroll`（release，默认忽略）：1320 块混合媒体文档，连续滚轮 400 步 p50 1.618 / p95 2.441 / max 3.934 ms；50% 跳转 4.771 ms；中段键入 p95 0.981 ms（60Hz 帧预算 16.7 ms） |
 | D5-05 | 内存峰值与增长 | Private Working Set | PASS | 真实进程 RSS 峰值 66.14 MB（<300 MB）；Private 峰值 46.48 MB |
@@ -92,12 +93,12 @@
 | ID | 检查项 | 证据要求 | 状态 | 备注 |
 |---|---|---|---|---|
 | D6-01 | Windows 10/11 x64 启动与基本编辑 | 系统版本 + 截图 | PARTIAL | 实机 Windows 11 企业版 10.0.26300 x64：`perf_gate` 端到端首帧 82.4 ms（5 次中位，进程真实启动 + present）；基本编辑/保存由 `app_tests/io.rs` 与 `persist.rs` 全绿覆盖；无 Windows 10 实机 |
-| D6-02 | DPI 100/125/150/200 首帧与命中 | 截图 + 点击记录 | PARTIAL | 合成缩放 1.0/1.25/1.5/2.0：`issue11_default_table_fits_content_across_scale` 逐档断言表宽/墨迹/命中不越版心；`high_contrast_and_fractional_dpi_refresh_derived_caches` 断言 1.25 下缓存键与命中等于强制重算；`table_cell_first_click_lands_on_clicked_glyph`（1.5）、200% 光标测试（`app.rs`）；缺真机逐档窗口截图 |
-| D6-03 | 中英输入法（含五笔） | IME 六步证据 | NOT RUN | 合成 IME 全链路见 D2-11；真实微软拼音/五笔、候选窗位置与高 DPI 组合需人工，本轮未执行 |
+| D6-02 | DPI 100/125/150/200 首帧与命中 | 截图 + 点击记录 | PASS | 真机四档：`docs/qa/evidence/assisted-2026-11-27/dpi.jsonl` 四行 `status=PASS`，对应 `dpi-{100,125,150,200}.png`；合成缩放另有 `issue11_default_table_fits_content_across_scale` 与 `high_contrast_and_fractional_dpi_refresh_derived_caches`。逐档点按/拖选命中为 `ATTESTED`（2026-11-28 人工确认，未落盘 jsonl） |
+| D6-03 | 中英输入法（含五笔） | IME 六步证据 | ATTESTED | 真机微软拼音六步见 `docs/qa/evidence/assisted-2026-11-27/ime-result.md` + `ime-*.png`（2026-11-28，六步均通过）；微软五笔 `NOT_RUN`（测试机未安装）。合成 IME 全链路见 D2-11 |
 | D6-04 | 高对比度 | 截图 | PARTIAL | `high_contrast_and_fractional_dpi_refresh_derived_caches`：高对比主题改变 base key 与像素、旧光栅不命中、命中值与强制重算一致；`theme::Theme::high_contrast` 由 `theme_matrix_tests` 三模式字段断言覆盖；缺 Windows 高对比度模式截图 |
 | D6-05 | 特殊文件名/路径 | 打开/保存记录 | PASS | 新增 `unicode_and_space_filename_roundtrips_bytes`：`目录 空格 #1 & 表情😀.md` 可 `load_document` 打开（无 BOM、字节不变）并可 `Fs::save` 保存（字节一致）；覆盖中文/空格/`#`/`&`/emoji |
 | D6-06 | 外链/本地图片协议 | 点击/加载记录 | PARTIAL | 外链：`ctrl_click_link_opens_without_touching_document`、`plain_click_link_moves_caret_and_does_not_open`、`normalize_link_url_adds_http_for_bare_www`、`right_click_dangerous_link_shows_link_items_and_visible_hint`；安全：`security_tests` 拒绝 `file://`/`javascript:` 等危险 scheme；本地图片：`image_loads_relative_to_document_and_caches`、`local_image_path` 拒绝远程 URL；缺真实浏览器/协议处理器点击记录 |
-| D6-07 | 副屏与实体打印机 | 设备记录（无设备则 NOT RUN） | NOT RUN | 无副屏与实体打印机；打印分页模型/PDF 见 D3-07、D9-04，不替代实机 |
+| D6-07 | 副屏与实体打印机 | 设备记录（无设备则 NOT_RUN） | NOT_RUN | 无副屏与实体打印机；打印分页模型/PDF 见 D3-07、D9-04，不替代实机 |
 
 ## D7 交互与可用性
 
@@ -159,9 +160,9 @@
 | ID | 事项 | 证据/来源 | 处理决定 |
 |---|---|---|---|
 | B-01 | Q-D5-01：5005 块全量顺序排版 222.26 ms | D5-02；`stage1-evaluation-2026-12-07.md` §11；2026-12-08 复测 234.48 ms（open 35.45 + engine 8.04 + layout 190.65） | **已关闭（2026-12-08 重定口径）**：产品实际只排可视区，顺序全量排版不是用户路径；`<100 ms` 保留为端到端首帧门禁（89.0 ms PASS），全量改为后台/导出 `<300 ms` 回归护栏（234.48 ms PASS）。实测硬下限：代码高亮零成本仍需约 145 ms，顺序微优化无法达标；不采用降质方案（Basic 塑形/估算块高/延迟高亮）。若未来必须全量 <100 ms，走 B-07 并行批处理架构 |
-| B-02 | D6-03：真实微软拼音/五笔与候选窗 | D6-03 NOT RUN；合成 IME 见 D2-11 | 真实设备/人工项，只登记，不处理 |
-| B-03 | D6-07：副屏与实体打印机 | D6-07 NOT RUN；分页模型见 D3-07/D9-04 | 真实设备/人工项，只登记，不处理 |
-| B-04 | D6-02/D6-04 真机 100/125/150/200% DPI 与系统高对比度截图 | 35 项 PARTIAL 的一部分 | 按需补证，不阻塞 |
+| B-02 | D6-03：真实微软拼音/五笔与候选窗 | D6-03 微软拼音 ATTESTED（`ime-result.md`）；五笔 NOT_RUN（未安装） | 真实设备/人工项；微软拼音已回填，五笔只登记 |
+| B-03 | D6-07：副屏与实体打印机 | D6-07 `NOT_RUN`；分页模型见 D3-07/D9-04 | 真实设备/人工项，只登记，不处理 |
+| B-04 | D6-04 真机系统高对比度截图；D6-02 四档 DPI 已完成 | D6-02 见 `dpi.jsonl` + 四张截图；D6-04 仍为 PARTIAL | D6-02 已补证；D6-04 按需补证，不阻塞 |
 | B-05 | Issue #12「需要关闭自动保存」 | 标题；正文空、0 评论；自动保存五条件 + 冲突备份为产品设计（`autosave.rs`） | 偏好/新功能，非缺陷；默认不改 |
 | B-06 | Issue #13「最近打开文件列表应该是二级菜单」 | 标题；正文空、0 评论；当前为 File 菜单平铺（最多 10 条） | **已修复（Stage 11）**：二级菜单仍属偏好，不按 issue 重构；只修垂直溢出——全菜单统一走 `popup_layout_bounded`，卡片始终不越窗口底边，内容仍高于窗口时支持滚轮/键盘滚动、命中与绘制按卡片裁切，并画细滚动条。量化：满 10 条最近文件自然高 628×scale，200% 下 1316 px > 720 px 窗口，现卡片高 660 px、`max_scroll=656 px`，首尾项均可达。回归：`popup_scrolls_all_items_inside_window_at_high_dpi`、`tall_static_menu_scrolls_to_last_item`、`menu_keyboard_navigation_scrolls_selected_item_into_view`、`menu_wheel_scrolls_popup_not_document`；veil-ui lib 1519 passed |
 | B-07 | 全量排版并行批处理架构（Q-D5-01 后续，架构级） | B-01；`stage1-evaluation-2026-12-07.md` §11；2026-12-08 实测 5005 块：layout 190.65 ms（代码冷解析 109.45 + 非代码 76.80），零高亮硬下限约 145 ms | **仅登记，暂不实施**。**目的**：若未来必须让“全量顺序排版”进入 100 ms，用多线程并行 shaping 压缩 190.65 ms，服务后台索引/导出等批处理路径。**原因**：单线程顺序路径已到 cosmic-text 塑形硬下限，微优化无法达标；可行前提是新增批量 API，并为每个 worker 提供独立的 `FontSystem`/`SwashCache`/高亮上下文（或做线程安全共享），同时处理字体库常驻内存、缓存一致性、块顺序回填与结果确定性。产品首帧只排可视区、不依赖该路径，收益不落到当前用户路径，故不阻塞 Phase 1。**验收建议**：批处理结果与顺序路径逐块一致（高度/命中/样式），5005 块 layout p50 <100 ms，且峰值内存增量有明确上限 |

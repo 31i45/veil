@@ -1,0 +1,29 @@
+# Linux 已知失败基线（tools/ci/linux-tests.sh 的唯一依据）
+#
+# 记录环境：R11 树 fcc754c8，Debian 13 容器，Xvfb :99 1364x1024x24，
+# rustc 1.99.1，2026-12-19。数值：veil 259 pass / 3 fail / 1 ignored；
+# veil-ui 1524 pass / 11 fail / 15 ignored；veil-core 全绿。
+#
+# 规则（脚本强制，不允许「加白名单就当绿」）：
+#   * 出现本表之外的失败 → 新红，CI 失败；
+#   * 本表条目实际通过   → 基线过期，CI 失败（必须更新本表）；
+#   * 本表条目找不到     → 测试改名/删除，CI 失败。
+#
+# 归属：字体族/字面 → LW-04；Windows 路径与 UNC 语义 → LW-06；
+#       POSIX 只读语义、目录枚举顺序、资产迁移 → LW-06/LW-10；
+#       Mermaid 图内文字 → LW-05；find_cjk_font=None → LW-09（前置 LW-04）。
+# 关闭一条 = 修好后从本表删除，并在此注记批次。
+app_tests::app::save_as_asset_migration_incomplete_is_visible
+app_tests::app::save_as_to_other_directory_migrates_relative_images
+app_tests::blocks::dark_kbd_renders_on_dark_surface
+app_tests::media::mermaid_snapshot_relative_path_survives_document_move
+docio::tests::recovery_read_only_target_fails_without_clobbering
+export::images::tests::draft_export_rejects_rooted_image_src_without_base_dir
+export::images::tests::g4_relative_asset_path_rejects_rooted_and_unc
+platform::pdf_layout::tests::media::offline_mermaid_corpus_pdf_uses_local_images
+security_tests::image_reference_legitimate_paths_still_work
+view::layout::inline_tests::codeblock_latin_face_is_mono_family
+view::layout::inline_tests::word_joiner_adds_no_advance
+view::layout::typography_tests::minimal_font_set_covers_cjk_latin_mono_and_emoji
+view::layout::typography_tests::minimal_font_set_keeps_bold_and_italic_faces
+view::quick_open::tests::candidates_put_recent_first_and_dedup_dir_files

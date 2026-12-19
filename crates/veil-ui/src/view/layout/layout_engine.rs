@@ -487,9 +487,15 @@ impl LayoutEngine {
         };
         // 单块上限（v0）：只排前缀，超出部分不参与成形/光栅，避免内存放大
         let (body, mut truncated) = cap_body(full);
-        // 标题/代码块字号按既有比例从正文字号派生。
-        let scale = kind_scale(&kind) * block_scale(kind.clone()) * self.scale;
-        let metrics = Metrics::new(self.doc_font_size * scale, self.doc_line_height * scale);
+        // 标题/代码块字号按既有比例从正文字号派生；行高单独派生（标题 38/32/28/25/22，代码 21）。
+        let block_mul = block_scale(kind.clone());
+        let font_scale = kind_scale(&kind) * block_mul * self.scale;
+        let line_scale = kind_line_scale(&kind) * block_mul * self.scale;
+        let line_height = match heading_level(&kind) {
+            Some(level) => crate::type_scale::screen_heading_line_height(level) * self.scale,
+            None => self.doc_line_height * line_scale,
+        };
+        let metrics = Metrics::new(self.doc_font_size * font_scale, line_height);
         // 纯文本行视图：统一等宽、常规字形（列对齐稳定），其余路径沿用既有属性。
         let (link_color, doc_font, doc_face, mono_family) = (
             self.link_color,

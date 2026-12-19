@@ -168,7 +168,7 @@ fn paint_field_control(
 
     // 非只读：画控件底（描边 + 焦点环）
     let border_color = if is_focused {
-        theme.accent
+        theme.accent_fg
     } else {
         [
             theme.border_strong[0],
@@ -479,7 +479,7 @@ fn paint_buttonish(
     // 浅底（Card 档）+ 1px 描边：与只读控件的 Popup 底色区分，hover 时描边转强调色。
     let bg = palette::surface_card(theme);
     let border = if hovered {
-        theme.accent
+        theme.accent_fg
     } else {
         [
             theme.border_strong[0],

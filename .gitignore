@@ -58,3 +58,10 @@ docs/review/evidence/**/*.jpg
 *.swp
 *.swo
 *~
+
+# ─── Python caches（tools/ 与 tests/ 下的门禁脚本用 python） ───
+__pycache__/
+*.pyc
+
+# ─── 根目录交付补丁（生成物，只走 shared 盘/任务结果，不进货架） ───
+/*.patch

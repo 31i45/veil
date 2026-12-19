@@ -7,6 +7,8 @@ mod clock;
 pub mod diag; // 崩溃取证（P0-1）：panic hook + 报告原子落盘
 mod error;
 pub mod http; // 远程图片抓取（v1.4）：WinHTTP 手写 FFI
+#[cfg(not(windows))]
+mod image_linux; // 非 Windows 位图解码（LW-06）：image crate，输出与 WIC 同一 RGBA8 契约
 #[cfg(windows)]
 mod ime;
 pub mod ipc;
@@ -16,12 +18,13 @@ pub mod mermaid; // SVG → resvg 光栅化（离线引擎出 SVG 后共用）
 pub mod mermaid_offline; // 唯一发行产物的 Mermaid 渲染器：QuickJS + mermaid.js 进程内出 SVG（惰性初始化）
                          // T5 harness：`qa` 门面需要读取 PDF 版面/渲染入口，故放宽到 crate 可见；产品路径不变。
 pub(crate) mod pdf; // 原生 PDF 导出（Wave 3A，跨平台 crate 但字体链 Windows 优先）
-#[cfg(windows)]
-pub(crate) mod pdf_layout; // Wave 4：Markdown → PDF 版面（纯逻辑，可单测）
+pub(crate) mod pdf_layout; // Wave 4：Markdown → PDF 版面（纯逻辑，无 OS 调用；跨平台）
 #[cfg(windows)]
 mod pdf_media; // Wave 4：图片（WIC）/ 公式（latex-rust）→ RGB
 #[cfg(windows)]
 mod print;
+#[cfg(not(windows))]
+mod print_linux; // Linux 打印/PDF（LW-09）：CUPS `lp` 提交 + 原生矢量 PDF
 #[cfg(windows)]
 mod shell;
 #[cfg(windows)]
@@ -54,15 +57,15 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// 非 PNG 图片解码（阶段 1）：Windows 走 WIC（系统编解码器，覆盖 JPEG/WebP/BMP/GIF/TIFF）；
-/// 其他平台返回可读错误，PNG 路径仍由产品层 png 解码器承担。
+/// 非 Windows 走 `image` crate（同一 RGBA8 契约）。PNG 路径仍由产品层 png 解码器承担。
 #[cfg(windows)]
 pub fn decode_image(path: &std::path::Path) -> Result<ImageData, ImageError> {
     wic::decode_image(path)
 }
 
 #[cfg(not(windows))]
-pub fn decode_image(_path: &std::path::Path) -> Result<ImageData, ImageError> {
-    Err(ImageError::Unsupported)
+pub fn decode_image(path: &std::path::Path) -> Result<ImageData, ImageError> {
+    image_linux::decode_image(path)
 }
 
 /// 系统文件对话框。非 Windows 平台为「总是取消」的兜底实现。
@@ -77,7 +80,7 @@ pub fn dialogs() -> Box<dyn FileDialog> {
     }
 }
 
-/// 打印能力装配（3b）：Windows 手写 Win32 GDI 打印；其他平台为「提示不支持」兜底。
+/// 打印能力装配（3b）：Windows 手写 Win32 GDI 打印；Linux 经 CUPS `lp` 提交同源 PDF。
 pub fn print() -> Box<dyn veil_ui::Print> {
     #[cfg(windows)]
     {
@@ -85,7 +88,7 @@ pub fn print() -> Box<dyn veil_ui::Print> {
     }
     #[cfg(not(windows))]
     {
-        Box::new(veil_ui::NoPrint)
+        Box::new(print_linux::CupsPrint)
     }
 }
 
@@ -143,7 +146,7 @@ struct NoUrlOpener;
 #[cfg(not(windows))]
 impl veil_ui::UrlOpener for NoUrlOpener {
     fn open_url(&mut self, _url: &str) -> Result<(), UiError> {
-        Err(UiError::Link(LinkError::Unsupported))
+        Err(UiError::Link(veil_ui::LinkError::Unsupported))
     }
 }
 
@@ -823,7 +826,7 @@ impl SystemTheme for NoSystemTheme {
 struct NoEffects;
 #[cfg(not(windows))]
 impl WindowEffects for NoEffects {
-    fn apply(&mut self, _window: NativeWindow, _dark: bool) {}
+    fn apply(&mut self, _window: veil_ui::NativeWindow, _dark: bool) {}
 }
 
 #[cfg(test)]

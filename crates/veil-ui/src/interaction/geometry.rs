@@ -216,7 +216,6 @@ impl App {
                     next.range,
                     next.container,
                     blank,
-                    self.engine.doc_line_height(),
                 ) * scale;
             }
             total += self.block_height(next);
@@ -418,13 +417,14 @@ impl App {
                 self.ensure_block(id);
                 if let Some(l) = self.cache.layouts.get(&id) {
                     // 空行高度（B5）：Enter×1 = 同段下一视觉行（块底）；
-                    // Enter×n（n≥2）= 块底 + 段距 + (n-1) 个满行高，与
-                    // `gap_between` 的空行累计一致，提交前后光标不跳变。
+                    // Enter×n（n≥2）= 块底 + 段距 + (n-1) 个空行高（8px），
+                    // 与 `gap_between` 的空行累计一致，提交前后光标不跳变。
                     let y = if nl == 1 {
                         top + l.height
                     } else {
                         top + l.height
-                            + (gap_after(&kind) + (nl - 1) as f32 * self.engine.doc_line_height())
+                            + (gap_after(&kind)
+                                + (nl - 1) as f32 * crate::tokens::doc::BLANK_LINE_H)
                                 * scale
                     };
                     return (margin, vp.y + y - scroll, line_h);
@@ -447,11 +447,11 @@ impl App {
             let top = last.top;
             let h = self.block_height(last);
             let gap = gap_after(&last.kind);
-            // 末块之后仍有尾换行（块区间不含尾部空行）：每个空行占 1 行高（B5）。
+            // 末块之后仍有尾换行（块区间不含尾部空行）：每个空行占 8px（B5）。
             let blank = self.blank_lines_in_gap(last.range, Range::new(caret, caret)) as f32;
             return (
                 margin,
-                vp.y + top + h + (gap + blank * self.engine.doc_line_height()) * scale - scroll,
+                vp.y + top + h + (gap + blank * crate::tokens::doc::BLANK_LINE_H) * scale - scroll,
                 line_h,
             );
         }

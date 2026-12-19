@@ -19,13 +19,20 @@
   窗口不存在，非零句柄也不能证明交互桌面可用）。
 
   脚本同时输出会话与桌面上下文（session / target_session / user_interactive /
-  desktop）。Session 0 或 UserInteractive=false 时判定为非交互桌面：只断言
-  「进程存活、stderr 无 panic、可通过 WM_CLOSE 正常退出且退出码为 0」，用
-  stage=pass-degraded 明确标注；窗口、标题与 1 秒预算不在此环境断言。
+  desktop）。**Mode 决定非交互桌面的结论**：
+
+  - `-Mode release`（默认，发布门禁）：非交互桌面**不构成通过**。脚本仍会做
+    「进程存活、stderr 无 panic、WM_CLOSE 正常退出且退出码 0」这些可做的检查，
+    但最终结论是 `stage=not-run-non-interactive` 且**退出码 1**。窗口可见、标题、
+    1 秒预算不在此环境断言——没有断言就没有 PASS，避免"降级绿"。
+  - `-Mode diagnostic`（本地排障/CI 收集存活证据）：同样检查存活与退出码，
+    但把结论标为 `NOT_RUN` 并**退出码 0**，且打印 `DIAGNOSTIC ONLY` 横幅。
+    该结果**不得**写入发布证据包充当 PASS。
 
   失败时以非零码退出，并打印结构化 SMOKE 行（FAIL 阶段 + stderr 尾部），便于 CI
   日志检索：
     SMOKE PASS exe=... stage=pass launch_ms=... max_ms=1000 hwnd=0x... ...
+    SMOKE NOT_RUN exe=... stage=not-run-non-interactive asserted=... required=...
     SMOKE FAIL exe=... stage=process-exited launch_ms=... exit_code=-1073740791 ...
 
   1 秒预算：spec 要求双击后 1 秒内显示主窗口。MaxLaunchMs（默认 1000）是硬
@@ -48,6 +55,10 @@
 .PARAMETER ExpectedTitlePattern
   可选：主窗口标题必须匹配的正则表达式。
 
+.PARAMETER Mode
+  release（默认）或 diagnostic。release 在非交互桌面上判 NOT_RUN 并失败；
+  diagnostic 允许以 NOT_RUN 退出 0，仅供排障与收集存活证据。
+
 .EXAMPLE
   pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe
 #>
@@ -62,7 +73,10 @@ param(
     [ValidateRange(1, 600000)]
     [int]$MaxLaunchMs = 1000,
 
-    [string]$ExpectedTitlePattern
+    [string]$ExpectedTitlePattern,
+
+    [ValidateSet('release', 'diagnostic')]
+    [string]$Mode = 'release'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -345,6 +359,9 @@ $stderrText = ''
 $stdoutText = ''
 $targetSessionId = -1
 $probeSource = 'none'
+# 非交互桌面上"存活 + 优雅退出"成立时为 true；仅用于 diagnostic 模式的退出码，
+# 绝不用于把结果提升为 PASS。
+$livenessOk = $false
 
 try {
     $stage = 'process-start'
@@ -395,9 +412,10 @@ try {
         }
     }
     elseif (-not $interactiveDesktop) {
-        # 非交互桌面只断言存活、无 panic、可正常退出；窗口/标题/启动预算均不断言。
-        # 必须成功投递 WM_CLOSE 并以退出码 0 结束，强制清理只能用于失败后的回收。
-        $stage = 'degraded-alive'
+        # 非交互桌面：窗口/标题/1 秒预算无法断言。这里仍然做"存活 + 正常退出"的
+        # 可做检查，但结论只能是 NOT_RUN —— 没有断言就没有 PASS。
+        # 强制清理只能用于失败后的回收，绝不当作优雅退出。
+        $stage = 'liveness-alive'
         Start-Sleep -Milliseconds 200
         if ($proc.HasExited) {
             $proc.WaitForExit()
@@ -406,7 +424,7 @@ try {
             $detail = 'process exited in a non-interactive session before the settle window elapsed'
         }
         else {
-            $stage = 'degraded-close'
+            $stage = 'liveness-close'
             $closeTimeoutMs = [int]([Math]::Max(3, $TimeoutSeconds) * 1000)
             $closeRequests = 0
             try { $closeRequests = [VeilSmoke.Win32Probe]::CloseTopLevelWindows([uint32]$proc.Id) } catch { $closeRequests = 0 }
@@ -428,8 +446,10 @@ try {
                         $detail = "graceful close returned exit code $exitCode in a non-interactive session"
                     }
                     else {
-                        $stage = 'pass-degraded'
-                        $detail = 'non-interactive desktop; asserted=process-alive,no-stderr-panic,graceful-exit-0; not_asserted=window,title,launch-budget'
+                        # 存活断言成立，但发布门禁要求的断言（窗口/标题/1 秒预算）没有执行。
+                        $livenessOk = $true
+                        $stage = 'not-run-non-interactive'
+                        $detail = 'non-interactive desktop; asserted=process-alive,graceful-exit-0; required_but_not_asserted=window,title,launch-budget'
                     }
                 }
             }
@@ -539,13 +559,16 @@ foreach ($pattern in $panicPatterns) {
         $panicHits += $pattern
     }
 }
-if ($stage -in @('pass', 'pass-degraded') -and $panicHits.Count -gt 0) {
+if (($stage -eq 'pass' -or $livenessOk) -and $panicHits.Count -gt 0) {
     $stage = 'stderr-panic'
+    $livenessOk = $false
     $detail = 'stderr contains a softbuffer/panic signature after otherwise successful smoke assertions'
 }
 
+# 隔离断言只在"窗口/标题/预算全部断言过"的完整 release 路径上判定；
+# 非交互桌面没有走完整路径，隔离记 not-run，不冒充通过。
 $isolationText = 'not-run'
-if ($stage -in @('pass', 'pass-degraded')) {
+if ($stage -eq 'pass') {
     try {
         if (Test-Path -LiteralPath $smokeRecovery) {
             throw 'recovery.dat was not cleared inside VEIL_HOME'
@@ -575,7 +598,10 @@ if ($stage -in @('pass', 'pass-degraded')) {
     }
 }
 
-$status = if ($stage -in @('pass', 'pass-degraded')) { 'PASS' } else { 'FAIL' }
+# 只有"窗口可见 + 标题正确 + 1 秒预算 + 退出码 0 + 无 panic + 隔离通过"的完整路径才是 PASS。
+# 非交互桌面记为 NOT_RUN：它既不是 PASS，也不允许被下游折算成 PASS。
+$status = if ($stage -eq 'pass') { 'PASS' } else { 'FAIL' }
+$statusLabel = if ($stage -eq 'not-run-non-interactive') { 'NOT_RUN' } else { $status }
 $hwndText = if ($hwnd -ne [IntPtr]::Zero) { '0x{0:X}' -f $hwnd.ToInt64() } else { 'none' }
 $exitText = if ($null -ne $exitCode) {
     $exitUnsigned = [uint32]([int64]$exitCode -band 4294967295)
@@ -584,16 +610,19 @@ $exitText = if ($null -ne $exitCode) {
 $titleText = if ($windowTitle) { '"' + $windowTitle.Replace('"', "'") + '"' } else { 'none' }
 $panicText = if ($panicHits.Count -gt 0) { 'true' } else { 'false' }
 
-Write-Host ("SMOKE {0} exe={1} stage={2} launch_ms={3} max_ms={4} hwnd={5} title={6} exit_code={7} panic={8} timeout_s={9} session={10} target_session={11} user_interactive={12} desktop={13} probe={14} veil_home={15}" -f `
-    $status, $exeFull, $stage, $launchMs, $MaxLaunchMs, $hwndText, $titleText, $exitText, $panicText, $TimeoutSeconds, `
+Write-Host ("SMOKE {0} exe={1} stage={2} mode={3} launch_ms={4} max_ms={5} hwnd={6} title={7} exit_code={8} panic={9} timeout_s={10} session={11} target_session={12} user_interactive={13} desktop={14} probe={15} veil_home={16}" -f `
+    $statusLabel, $exeFull, $stage, $Mode, $launchMs, $MaxLaunchMs, $hwndText, $titleText, $exitText, $panicText, $TimeoutSeconds, `
     $currentSessionId, $targetSessionId, $userInteractive.ToString().ToLowerInvariant(), $interactiveDesktop.ToString().ToLowerInvariant(), $probeSource, 'isolated')
 
 if ($isolationText -eq 'pass') {
     Write-Host 'SMOKE ISOLATION PASS config=veil_home session=veil_home recovery=cleared_in_veil_home appdata_sentinels=unchanged workdir_sentinels=unchanged documents=unchanged fingerprint=path+kind+length+last_write_utc+sha256 read_audit=not-covered'
 }
 
-if ($stage -eq 'pass-degraded') {
-    Write-Host "  degraded=true detail=$detail"
+if ($stage -eq 'not-run-non-interactive') {
+    # 三个发布门禁所必需的断言一个都没执行：这是 NOT_RUN，不是"降级通过"。
+    Write-Host 'SMOKE NOT_RUN asserted=process-alive,graceful-exit-0 required=window,title,launch-budget'
+    Write-Host "  detail=$detail"
+    Write-Host '  remediation=在交互桌面（非 Session 0、UserInteractive=true）执行 -Mode release，其结果才能进发布证据包'
 }
 
 if ($status -eq 'FAIL') {
@@ -605,6 +634,12 @@ if ($status -eq 'FAIL') {
 
 Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $smokeHome, $smokeAppData, $smokeWork, $smokeUserProfile -Recurse -Force -ErrorAction SilentlyContinue
+
+# diagnostic 模式：允许以 NOT_RUN 退出 0，供排障；绝不构成发布门禁证据。
+if ($Mode -eq 'diagnostic' -and $stage -eq 'not-run-non-interactive' -and $livenessOk) {
+    Write-Host 'SMOKE DIAGNOSTIC ONLY：结果为 NOT_RUN，不得写入发布证据包充当 PASS'
+    exit 0
+}
 
 if ($status -eq 'FAIL') { exit 1 }
 exit 0

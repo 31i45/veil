@@ -41,7 +41,7 @@
 
 决策规则：先申请 SignPath；被拒或周期不可接受时转 Azure；只有需要 EV 级发布者身份时才购买商业证书。证书与私钥不得进入仓库，也不得交给任何 agent。
 
-> 过期证书不得继续用于发布：`release.yml` 的签名步骤会因验签失败而中止发布，而不是静默产出过期签名的产物。未配置 secrets 时 workflow 明确记录 `UNSIGNED` 并继续发布，不会伪造签名。
+> 过期证书不得继续用于发布：`release.yml` 的签名步骤会因验签失败而中止发布，而不是静默产出过期签名的产物。**单独应用本 docs patch 时仍是 fail-open**：签名步骤打印 `UNSIGNED` 并 `exit 0`，发布步骤不校验 Authenticode。**与 `release-signing` 同批合入后为 fail-closed**：无证书构建前 `exit 1`，发布前校验 Authenticode。`ALLOW_UNSIGNED_BETA` 不是绕过开关：它只构建测试用 UNSIGNED-BETA 工件，不发布，最终仍以 `exit 1` 结束。v3.1.5 为变更前发布。
 
 ## 待办分层（P1 / P2 / P3）
 

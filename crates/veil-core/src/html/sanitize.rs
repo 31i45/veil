@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use super::text::{escape_attr, escape_text_plain, tag_head_len};
+use super::text::{escape_attr, escape_text_entities, tag_head_len};
 
 fn tag_end(b: &[u8], start: usize) -> Option<usize> {
     let mut quote = 0u8;
@@ -56,7 +56,7 @@ fn skip_element(src: &str, from: usize, name: &str) -> usize {
 }
 
 fn block_tag_allowed(tag: &str) -> bool {
-    crate::HTML_INLINE_WHITELIST.contains(&tag)
+    crate::block_html_tag_allowed(tag)
 }
 
 fn is_url_attr(name: &str) -> bool {
@@ -159,7 +159,9 @@ fn sanitize_block_attrs(attr_src: &str, tag: &str) -> String {
 
 /// 块级原始 HTML 安全化渲染（产品档；一致性档直接输出原文）。
 /// `nested=true` 时（列表项/引用/callout 子文档）保留任意非危险标签：旧导出经
-/// pulldown 会把这些容器内的 HTML 块原样写出；顶层仍只放行行内白名单。
+/// pulldown 会把这些容器内的 HTML 块原样写出；顶层只放行行内白名单 ∪
+/// [`crate::HTML_BLOCK_TAGS`]（视觉 wave 1 扩集：`<div>`/`<section>`/`<table>`
+/// 等纯结构标签不再被转义成可见文本）。
 pub fn sanitize_block_html(src: &str, nested: bool) -> String {
     let b = src.as_bytes();
     let mut out = String::with_capacity(src.len());
@@ -170,7 +172,9 @@ pub fn sanitize_block_html(src: &str, nested: bool) -> String {
             while i < b.len() && b[i] != b'<' {
                 i += 1;
             }
-            out.push_str(&escape_text_plain(&src[start..i]));
+            // 文本节点保留作者写的字符引用（`&nbsp;` / `&amp;` / `&#123;`）：
+            // 旧实现一律 `&` → `&amp;`，导出的浏览器里会显示字面 `&amp;nbsp;`。
+            out.push_str(&escape_text_entities(&src[start..i]));
             continue;
         }
         let rest = &src[i..];
@@ -199,7 +203,7 @@ pub fn sanitize_block_html(src: &str, nested: bool) -> String {
         let inner = &src[i + 1..end - 1];
         if let Some(close) = inner.strip_prefix('/') {
             let Some(len) = tag_head_len(close) else {
-                out.push_str(&escape_text_plain(&src[i..end]));
+                out.push_str(&escape_text_entities(&src[i..end]));
                 i = end;
                 continue;
             };
@@ -212,13 +216,13 @@ pub fn sanitize_block_html(src: &str, nested: bool) -> String {
                 out.push_str(raw);
                 out.push('>');
             } else {
-                out.push_str(&escape_text_plain(&src[i..end]));
+                out.push_str(&escape_text_entities(&src[i..end]));
             }
             i = end;
             continue;
         }
         let Some(len) = tag_head_len(inner) else {
-            out.push_str(&escape_text_plain(&src[i..end]));
+            out.push_str(&escape_text_entities(&src[i..end]));
             i = end;
             continue;
         };
@@ -243,11 +247,37 @@ pub fn sanitize_block_html(src: &str, nested: bool) -> String {
                 out.push('>');
             }
         } else {
-            out.push_str(&escape_text_plain(&src[i..end]));
+            out.push_str(&escape_text_entities(&src[i..end]));
         }
         i = end;
     }
     out
+}
+
+/// 单个行内标签的安全重序列化（产品档：`raw` 形如 `<div class="x">` / `</div>`）。
+///
+/// 为什么单独一个入口：行内层遇到白名单外标签时，解析层已把它降级为文本，
+/// 由文本渲染路径按「标签 + 属性」重放。属性走与块级完全相同的净化规则
+/// （`on*` / `srcdoc` / `srcset` / `ping` 丢弃，`style` 走 `sanitize_style`，
+/// URL 走 `link_url_is_safe`），因此两处不会各写一套判定。
+pub(super) fn sanitize_tag_text(raw: &str, name: &str) -> String {
+    let body = raw
+        .strip_prefix('<')
+        .and_then(|r| r.strip_suffix('>'))
+        .unwrap_or(raw);
+    if let Some(close) = body.strip_prefix('/') {
+        let len = tag_head_len(close).unwrap_or(close.len());
+        return format!("</{}>", &close[..len]);
+    }
+    let len = tag_head_len(body).unwrap_or(0);
+    let head = &body[..len];
+    let self_closed = body.trim_end().ends_with('/');
+    let attrs = sanitize_block_attrs(&body[len..], name);
+    if self_closed {
+        format!("<{head}{attrs} />")
+    } else {
+        format!("<{head}{attrs}>")
+    }
 }
 
 fn is_data_image(value: &str) -> bool {

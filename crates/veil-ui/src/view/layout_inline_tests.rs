@@ -1016,7 +1016,14 @@ fn footnote_epoch_invalidates_tail_definition_layout() {
     let (id1, kind1, range1) = s1.blocks()[2].clone();
     assert_eq!(kind1, BlockKind::FootnoteDef);
     let ctx1 = FootnoteCtx::new(s1.footnote_ids(), Theme::light().muted);
-    let base1 = revs.base(800.0, 1.0, 600.0, false, s1.footnote_epoch());
+    let base1 = revs.base(
+        800.0,
+        1.0,
+        600.0,
+        false,
+        s1.footnote_epoch(),
+        s1.ref_epoch(),
+    );
     let inlines1 = s1.block_inlines(id1).unwrap_or_default();
     let l1 = eng.layout_block_with_footnotes(
         kind1.clone(),
@@ -1057,7 +1064,14 @@ fn footnote_epoch_invalidates_tail_definition_layout() {
     let s2 = Session::open(after);
     let (id2, kind2, range2) = s2.blocks()[2].clone();
     let ctx2 = FootnoteCtx::new(s2.footnote_ids(), Theme::light().muted);
-    let base2 = revs.base(800.0, 1.0, 600.0, false, s2.footnote_epoch());
+    let base2 = revs.base(
+        800.0,
+        1.0,
+        600.0,
+        false,
+        s2.footnote_epoch(),
+        s2.ref_epoch(),
+    );
     assert_ne!(base1, base2, "文首新增未出现的引用 → 全文编号变化");
     assert!(
         cache
@@ -1081,6 +1095,70 @@ fn footnote_epoch_invalidates_tail_definition_layout() {
         false,
     );
     assert_eq!(l2.layout_text(), "1. Y↩", "新引用让文末定义块获得编号");
+}
+
+/// 回归（P0 内核报告）：改 `[r]: url` 后，依赖该定义的块 BlockId 不变，
+/// 旧 `BaseKey` 只有 `footnote_epoch`，会让这些块永久命中陈旧布局。
+/// 现在 `BaseKey.ref_epoch` 必须随之失配。
+#[test]
+fn link_ref_epoch_invalidates_referencing_block_layout() {
+    use crate::view::cache::{Cache, LayoutKey, Memo, Revs};
+    use veil_core::{Edit, Range};
+
+    let before = "see [r]\n\n[r]: /a\n";
+    let mut s = Session::open(before);
+    let (id, kind, range) = s.blocks()[0].clone();
+    let revs = Revs::default();
+    let base1 = revs.base(800.0, 1.0, 600.0, false, s.footnote_epoch(), s.ref_epoch());
+    let inlines = s.block_inlines(id).unwrap_or_default();
+    let mut eng = LayoutEngine::new();
+    let l1 = eng.layout_block(
+        kind.clone(),
+        &before[range.start..range.end],
+        range,
+        &inlines,
+        800.0,
+        usize::MAX,
+        &[],
+        false,
+    );
+    let reveal = l1.reveal_state(&kind, range, usize::MAX);
+    let mut cache = Cache::default();
+    cache.layouts.insert(
+        id,
+        Memo {
+            key: LayoutKey {
+                base: base1,
+                reveal,
+                toc: 0,
+                highlight_epoch: 0,
+            },
+            value: l1,
+        },
+    );
+    assert!(
+        cache
+            .layout(id, &kind, range, base1, usize::MAX, 0)
+            .is_some(),
+        "代次未变必须命中"
+    );
+
+    let at = s.serialize().find("/a").unwrap();
+    s.apply(Edit::Replace {
+        range: Range::new(at, at + 2),
+        text: "/b".into(),
+    })
+    .unwrap();
+    let (id2, kind2, range2) = s.blocks()[0].clone();
+    assert_eq!(id2, id, "引用块结构不变，BlockId 必须保留");
+    let base2 = revs.base(800.0, 1.0, 600.0, false, s.footnote_epoch(), s.ref_epoch());
+    assert_ne!(base1, base2, "改定义内容必须改变引用代次");
+    assert!(
+        cache
+            .layout(id2, &kind2, range2, base2, usize::MAX, 0)
+            .is_none(),
+        "旧布局不得以新代次命中"
+    );
 }
 
 // ---- Mermaid v0：detect_type 接入卡片头 + 空块提示 ----
@@ -1273,7 +1351,12 @@ fn mermaid_attrs_match_fenced_mono_and_preserve_paragraph_doc_font() {
     assert_eq!(mermaid.family, Family::Name("Consolas"));
 
     let paragraph = attrs_for(BlockKind::Paragraph);
-    assert_eq!(paragraph.family, Family::Name("SimSun"));
+    // 衬线族名随平台字体栈不同（Windows 视觉契约 / Linux 发行版字体）。
+    #[cfg(windows)]
+    const DOC_SERIF: &str = "SimSun";
+    #[cfg(not(windows))]
+    const DOC_SERIF: &str = "Noto Serif CJK SC";
+    assert_eq!(paragraph.family, Family::Name(DOC_SERIF));
 }
 
 #[test]

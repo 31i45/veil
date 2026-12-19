@@ -735,7 +735,7 @@ mod tests {
         let p = parse("mode = \"dark\"\n");
         assert_eq!(p.config.doc_font_family, DocFontFamily::System);
         assert_eq!(p.config.doc_font_size, 16.0);
-        assert_eq!(p.config.doc_line_height, 22.0);
+        assert_eq!(p.config.doc_line_height, 26.0);
         assert_eq!(p.ignored, 0);
         // 字体族四值严格互逆
         for f in [
@@ -786,7 +786,7 @@ mod tests {
         let p = parse("doc_font_size = abc\ndoc_line_height = inf\n");
         assert_eq!(
             (p.config.doc_font_size, p.config.doc_line_height),
-            (16.0, 22.0)
+            (16.0, 26.0)
         );
         assert_eq!(p.ignored, 2);
     }

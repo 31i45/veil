@@ -38,7 +38,21 @@ impl std::error::Error for EditError {}
 /// 一次变更后视图需要知道的一切。
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Events {
-    /// 需要重建的脏块；未列出的块保证未变（含 id 不变）。
+    /// 需要重建的脏块。
+    ///
+    /// 契约边界（只承诺块结构，不承诺派生渲染）：
+    /// - 列出的块：块结构/身份已变（重解析后通常持新 `BlockId`），必须重建；
+    /// - 未列出的块：块结构与其 `BlockId` 未变，但**不保证渲染结果未变**——
+    ///   全文派生量（脚注编号、有序列表编号、目录、链接引用解析、折叠态等）可能
+    ///   改变它们的排版。视图必须用代次键判断派生失效，不能只看本列表。
+    ///
+    /// 当前影响派生渲染的代次（均由 `veil-core` 暴露、由视图纳入缓存键）：
+    /// - [`Session::footnote_epoch`]：引用顺序/编号变化；
+    /// - [`Session::ref_epoch`]：链接引用定义的 label/dest/title 变化。
+    ///
+    /// 因此「改 `[r]: url`」时依赖该定义的块不会出现在本列表里，而是由
+    /// `ref_epoch` 变化触发重排。新增全文派生输入时必须同时新增代次，不能依赖
+    /// 把依赖块塞进 `dirty_blocks`（那会破坏增量索引的 id 稳定性）。
     pub dirty_blocks: Vec<BlockId>,
 }
 
@@ -316,6 +330,13 @@ impl Session {
     /// 脚注编号代次（顺序与编号的确定性哈希）：随解析一次算好，供布局键直接读取。
     pub fn footnote_epoch(&self) -> u64 {
         self.syntax.footnote_epoch()
+    }
+
+    /// 链接引用表语义代次（label 集合与 dest/title 文本的确定性哈希）：
+    /// 定义内容变化时改变，定义所在字节区间平移不改变。视图布局键必须纳入它，
+    /// 否则改写 `[r]: url` 后，依赖该定义的块会因 BlockId 未变而命中陈旧布局。
+    pub fn ref_epoch(&self) -> u64 {
+        self.syntax.ref_epoch()
     }
 
     /// 脚注首个定义的首行内容区间（重复定义 first wins）；无定义返回 None。

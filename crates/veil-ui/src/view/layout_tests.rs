@@ -193,7 +193,7 @@ fn code_block_is_smaller_than_paragraph() {
         &[],
         false,
     );
-    let expected = typography::BODY_LINE_HEIGHT * typography::CODE_SCALE;
+    let expected = typography::CODE_LINE_HEIGHT;
     assert!((cod.height - expected).abs() < 0.5);
     assert!(cod.height < par.height);
 }
@@ -615,6 +615,30 @@ fn ordered_number_width_growth_keeps_line_height() {
     for l in &ls {
         assert!((l.height - h).abs() < 0.01, "编号宽度变化不得改变行高");
     }
+}
+
+#[test]
+fn list_item_reveal_is_per_line_not_per_block() {
+    // 真实语料形态：一个列表项里塞多个围栏（RHCSA 作业本）。
+    // 光标落在中间某条代码行时，只揭示**该行**；围栏标记保持消隐、
+    // 其余代码行仍按等宽代码样式排版。旧口径按整块激活，会把整个项
+    // 打回源码（屏幕上出现成片的 ```）。
+    let src = "- 说明\n\n  ```bash\n  echo hi\n  echo bye\n  ```\n";
+    let at = src.find("echo bye").unwrap();
+    let (_, l) = layout_with_caret(src, at, 400.0);
+    let t = l.layout_text();
+    assert!(!t.contains("```"), "光标在代码行时围栏标记不得显形：{t:?}");
+    assert!(t.contains("echo hi"), "非光标行保持内容：{t:?}");
+    // 光标落在围栏行本身 → 该行揭示为源码（可编辑），其余行不变。
+    let fence_at = src.find("```bash").unwrap();
+    let (_, l) = layout_with_caret(src, fence_at + 1, 400.0);
+    let t = l.layout_text();
+    assert!(t.contains("```bash"), "围栏行自身应可编辑：{t:?}");
+    assert_eq!(
+        t.matches("```").count(),
+        1,
+        "只允许光标所在围栏行显形：{t:?}"
+    );
 }
 
 #[test]

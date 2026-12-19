@@ -36,6 +36,18 @@ resvg = { version = "0.50", default-features = true }
 # resvg re-export 了 tiny_skia 但未 re-export tiny_skia_path——Transform::from_scale 在这里
 tiny-skia-path = "0.12"
 
+# 非 Windows 位图解码（LW-06）：Windows 继续走 WIC（零依赖、系统编解码器），
+# 只有 Linux 构建引入 image。image 已在 Cargo.lock（resvg 的传递依赖），
+# 这里只显式启用 JPEG/WebP/BMP/GIF 所需的格式 feature，不新增包版本。
+[target.'cfg(not(windows))'.dependencies]
+image = { version = "0.25", default-features = false, features = [
+    "bmp",
+    "gif",
+    "jpeg",
+    "png",
+    "webp",
+] }
+
 [dev-dependencies]
 # Task 9 spike：UAX #14 断点候选，仅测试期使用，不进入生产排版路径。
 # 该 crate 已由 cosmic-text 传递引入（见 Cargo.lock），不新增包、不影响发行体积。

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use crate::syntax::{HtmlTag, InlineKind, InlineNode};
 
 use super::text::{
-    escape_attr, escape_attr_entities, escape_href, escape_text_plain, normalize_code_span,
+    escape_attr, escape_attr_entities, escape_href, escape_text_entities, normalize_code_span,
     plain_region, render_text_gap, unescape_markdown,
 };
 
@@ -158,7 +158,9 @@ impl super::Renderer<'_> {
             }
             InlineKind::HtmlLiteral => {
                 if self.enrich() {
-                    escape_text_plain(raw)
+                    // 字面降级保留作者写的字符引用（`&nbsp;` 等），否则浏览器会把
+                    // `&amp;nbsp;` 显示成字面文本；裸 `&`/`<`/`>` 仍照常转义。
+                    escape_text_entities(raw)
                 } else {
                     // 解析器对未闭合标签采用「吞到 EOF」策略；渲染时按行内文本重新扫描，
                     // 合法标签原样输出、非法 `<` 转义，并保留换行/尾随空白语义。

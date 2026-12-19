@@ -1,5 +1,7 @@
 # v1.2「手感与表达」实施记录
 
+> 历史快照：本文记录 2026-11-09 的 v1.2 批次。文内「明确不做」清单代表当时裁决，不是当前永久承诺；当前边界见 README 与 [`docs/facts/status.md`](../facts/status.md)。
+>
 > 对应 spec：`.trae/specs/close-editor-gap-v1-2/`。所有数字均为本机（Windows）实测，命令与时点如下。
 
 ## 0. 基线（Task 0.1，2026-11-09）

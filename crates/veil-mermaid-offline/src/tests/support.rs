@@ -75,6 +75,7 @@ pub(super) fn rasterize_svg(svg: &str) -> Result<(Raster, [f64; 4]), String> {
     let view_box = svg_view_box(&doc)?;
     let mut options = resvg::usvg::Options::default();
     options.fontdb_mut().load_system_fonts();
+    pin_generic_families(options.fontdb_mut());
     let tree =
         resvg::usvg::Tree::from_str(svg, &options).map_err(|e| format!("resvg parse: {e}"))?;
     let size = tree.size();
@@ -102,6 +103,44 @@ pub(super) fn rasterize_svg(svg: &str) -> Result<(Raster, [f64; 4]), String> {
         },
         view_box,
     ))
+}
+
+/// 与生产路径（`veil::platform::mermaid::pin_generic_families`）同一口径。
+///
+/// `fontdb` 的默认 generic 是 Arial / Courier New / Times New Roman；Linux 上通常不存在，
+/// usvg 排 `<text>` 时查不到族 → 文字像素恒为 0。Windows 上 Arial 存在，保持默认不改。
+fn pin_generic_families(db: &mut resvg::usvg::fontdb::Database) {
+    #[cfg(not(windows))]
+    {
+        fn first<'a>(
+            db: &resvg::usvg::fontdb::Database,
+            candidates: &'a [&'a str],
+        ) -> Option<&'a str> {
+            candidates.iter().copied().find(|name| {
+                db.faces()
+                    .any(|f| f.families.iter().any(|(fam, _)| fam == name))
+            })
+        }
+        if let Some(name) = first(db, &["Noto Sans CJK SC", "Noto Sans", "DejaVu Sans"]) {
+            db.set_sans_serif_family(name);
+        }
+        if let Some(name) = first(
+            db,
+            &["DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono"],
+        ) {
+            db.set_monospace_family(name);
+        }
+        if let Some(name) = first(
+            db,
+            &["Noto Serif CJK SC", "DejaVu Serif", "Liberation Serif"],
+        ) {
+            db.set_serif_family(name);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = db;
+    }
 }
 
 /// 不只检查 SVG 标签：视图尺寸、关键几何和真实 resvg 像素都必须有效。

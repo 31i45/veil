@@ -109,7 +109,9 @@ pub(crate) fn paint_over_decor(
             ];
             let uy = y_top + h as i32 - 2; // 行底往上 2px，恒 1px 厚
                                            // 点线：x 方向每 `step` 画 `dash` 段（1–2px），随 DPI 缩放。
-            let step = (3.0 * scale).round().max(3.0) as i32;
+            let step = (crate::tokens::paint::OVER_DOT_STEP * scale)
+                .round()
+                .max(crate::tokens::paint::OVER_DOT_STEP) as i32;
             let dash = (step / 2).max(1);
             let end = x + w as i32;
             let mut cx = x;

@@ -110,6 +110,14 @@ fn block_scale(kind: BlockKind) -> f32 {
     }
 }
 
+/// 标题级别（H1–H6）；非标题返回 None。
+fn heading_level(kind: &BlockKind) -> Option<u8> {
+    match kind {
+        BlockKind::AtxHeading(level) | BlockKind::SetextHeading(level) => Some(*level),
+        _ => None,
+    }
+}
+
 /// 单块排版上限（v0 保护）：超过只排前缀并显式降级，不再为整块成形。
 /// 根因：`shape_until_scroll` 会为块内全部字符生成字形，光栅又按「宽 × 块高 × 4B」
 /// 分配，1MB 文本即可放大到约 1.9GB。64 KiB / 512 硬行把最坏情况限制在几十 MB，
@@ -692,6 +700,19 @@ fn kind_scale(kind: &BlockKind) -> f32 {
     }
 }
 
+/// 块级行高相对正文行高的额外倍率：代码块 21/26（契约 §3.1 的 14/21），其余 1.0。
+/// 与 [`kind_scale`] 分开：字号用 14/16，行高用 21/26，两者比例不同。
+fn kind_line_scale(kind: &BlockKind) -> f32 {
+    match kind {
+        BlockKind::FencedCode(_)
+        | BlockKind::IndentedCode
+        | BlockKind::HtmlBlock
+        | BlockKind::FrontMatter(_)
+        | BlockKind::Mermaid => typography::CODE_LINE_SCALE,
+        _ => 1.0,
+    }
+}
+
 /// 按序返回第一个可用族：探测函数由调用方注入，便于无系统字体依赖地测试。
 fn pick_family<'a>(candidates: &'a [&'a str], available: impl Fn(&str) -> bool) -> Option<&'a str> {
     candidates.iter().copied().find(|name| available(name))
@@ -710,15 +731,29 @@ pub(super) fn doc_family(
     }
     match font {
         DocFontFamily::System => None,
-        DocFontFamily::Sans => Some(Family::Name("Microsoft YaHei")),
-        DocFontFamily::Serif => Some(Family::Name("SimSun")),
+        DocFontFamily::Sans => Some(Family::Name(DOC_SANS_FAMILY)),
+        DocFontFamily::Serif => Some(Family::Name(DOC_SERIF_FAMILY)),
         DocFontFamily::Mono => Some(Family::Monospace),
     }
 }
 
+/// 正文「无衬线」显式族名：Windows 沿用视觉契约里的微软雅黑，Linux 用发行版
+/// 实际安装的 CJK 族（雅黑/宋体在 Linux 不存在，硬编码会让正文整体走回退链）。
+#[cfg(windows)]
+const DOC_SANS_FAMILY: &str = "Microsoft YaHei";
+#[cfg(not(windows))]
+const DOC_SANS_FAMILY: &str = "Noto Sans CJK SC";
+
+/// 正文「衬线」显式族名（同上口径）。
+#[cfg(windows)]
+const DOC_SERIF_FAMILY: &str = "SimSun";
+#[cfg(not(windows))]
+const DOC_SERIF_FAMILY: &str = "Noto Serif CJK SC";
+
 /// 必需字面组（Windows 系统字体目录内的文件名）：组内按顺序取第一个可加载的。
 /// 任一组缺失或解析失败（非 Windows、精简系统、字体被裁掉）即判定最小闭集不可用，
 /// 回退 [`FontSystem::new()`] 的全量系统字体扫描，保证不缺字。
+#[cfg(windows)]
 const ESSENTIAL_FONT_GROUPS: &[&[&str]] = &[
     // 拉丁 UI / 正文常规
     &["segoeui.ttf"],
@@ -732,6 +767,7 @@ const ESSENTIAL_FONT_GROUPS: &[&[&str]] = &[
 ///
 /// 粗体/斜体必须显式列出：缺面时 cosmic-text 会取最近的常规面，强调文本静默退回直立，
 /// 视觉上等同字体回退——不能为了启动耗时省掉。
+#[cfg(windows)]
 const MINIMAL_FONT_FILES: &[&str] = &[
     "segoeui.ttf",      // 拉丁常规
     "segoeuib.ttf",     // 拉丁粗体
@@ -751,6 +787,7 @@ const MINIMAL_FONT_FILES: &[&str] = &[
 
 /// 系统字体目录：`%SystemRoot%\Fonts`（`windir` 兜底，兼容装在非 C 盘的系统）；
 /// 两个变量都没有（非 Windows）时返回 `None`。
+#[cfg(windows)]
 fn system_font_dir() -> Option<std::path::PathBuf> {
     std::env::var_os("SystemRoot")
         .or_else(|| std::env::var_os("windir"))
@@ -779,6 +816,7 @@ fn font_locale() -> String {
 
 /// 只用最小字体闭集构造 `FontSystem`：不枚举系统字体目录，只 `load_font_file` 上面
 /// 列出的几个字面。必需组缺失时返回 `None`，由调用方回退全量扫描。
+#[cfg(windows)]
 fn minimal_font_system() -> Option<FontSystem> {
     let dir = system_font_dir()?;
     let mut db = fontdb::Database::new();
@@ -792,6 +830,81 @@ fn minimal_font_system() -> Option<FontSystem> {
     let complete = ESSENTIAL_FONT_GROUPS
         .iter()
         .all(|group| group.iter().any(|name| loaded.contains(name)));
+    if !complete {
+        return None;
+    }
+    Some(FontSystem::new_with_locale_and_db(font_locale(), db))
+}
+
+/// Linux 最小字体闭集组（绝对路径）：拉丁正文 / CJK 正文 / 等宽，各取组内第一个可用者。
+/// 任一必需组缺失即返回 `None`，由调用方回退 `FontSystem::new()` 的全量枚举（慢但不缺字）。
+#[cfg(not(windows))]
+const LINUX_ESSENTIAL_GROUPS: &[&[&str]] = &[
+    &["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
+    &[
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+    ],
+    &[
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+    ],
+];
+
+/// Linux 最小闭集候选字面：存在即加载（含粗/斜体与 emoji），缺失只影响对应样式。
+#[cfg(not(windows))]
+const LINUX_MINIMAL_FONT_FILES: &[&str] = &[
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf",
+    "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+];
+
+/// Linux 族回退链：cosmic-text 的 generic family 只能设一个，按序取第一个真实存在的族。
+#[cfg(not(windows))]
+const LINUX_SANS_FAMILIES: &[&str] = &[
+    "Noto Sans CJK SC",
+    "Noto Sans",
+    "DejaVu Sans",
+    "Liberation Sans",
+];
+#[cfg(not(windows))]
+const LINUX_MONO_FAMILIES: &[&str] = &["DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono"];
+
+/// 平台族候选：Windows 沿用视觉契约族表，Linux 用发行版实际安装的族。
+fn platform_family_candidates() -> (&'static [&'static str], &'static [&'static str]) {
+    #[cfg(windows)]
+    {
+        (typography::SANS_FAMILIES, typography::MONO_FAMILIES)
+    }
+    #[cfg(not(windows))]
+    {
+        (LINUX_SANS_FAMILIES, LINUX_MONO_FAMILIES)
+    }
+}
+
+/// Linux 版最小闭集构造：直接按绝对路径加载，不做目录枚举（首帧 `app-fonts` 预算）。
+#[cfg(not(windows))]
+fn minimal_font_system() -> Option<FontSystem> {
+    let mut db = fontdb::Database::new();
+    let mut loaded: Vec<&str> = Vec::new();
+    for path in LINUX_MINIMAL_FONT_FILES {
+        if std::path::Path::new(path).is_file() && db.load_font_file(path).is_ok() {
+            loaded.push(path);
+        }
+    }
+    let complete = LINUX_ESSENTIAL_GROUPS
+        .iter()
+        .all(|group| group.iter().any(|path| loaded.contains(path)));
     if !complete {
         return None;
     }
@@ -831,10 +944,8 @@ fn new_font_system() -> StartupFonts {
                     .any(|f| f.families.iter().any(|(fam, _)| fam == name))
             })
         };
-        (
-            pick(typography::SANS_FAMILIES),
-            pick(typography::MONO_FAMILIES),
-        )
+        let (sans_candidates, mono_candidates) = platform_family_candidates();
+        (pick(sans_candidates), pick(mono_candidates))
     };
     let db = fs.db_mut();
     if let Some(family) = sans {

@@ -605,8 +605,10 @@ fn image_click_opens_preview_without_touching_document() {
     assert!(a.editor.preedit().is_none(), "打开预览必须立即清除组合态");
     assert_eq!(a.editor.caret(), caret, "预览不移动光标");
     assert_eq!(doc_text(&a), before, "预览不改文档字节");
-    // 点击图片本身保持打开；点击遮罩关闭。
-    click_at(&mut a, x, y);
+    // 点击图片本身保持打开；点击遮罩关闭。预览是居中缩放层，点击点必须取
+    // 预览矩形中心（正文图片位置会随段落节奏变化，不能当作预览命中点）。
+    let pv = crate::view::image_preview::image_rect(&a).expect("预览矩形必须存在");
+    click_at(&mut a, pv.x + pv.w * 0.5, pv.y + pv.h * 0.5);
     assert!(a.ui_state.image_preview.is_some(), "点图不关闭");
     click_at(&mut a, 2.0, 2.0);
     assert!(a.ui_state.image_preview.is_none(), "遮罩点击应关闭");

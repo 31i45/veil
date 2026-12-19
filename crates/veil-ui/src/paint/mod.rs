@@ -394,7 +394,7 @@ impl App {
                 );
             }
             // Callout（N3b）：强调色 10% 浅底色覆盖整块（含引用缩进区），文字仍后绘。
-            if let Some(accent) = callout_accent(&kind) {
+            if let Some(accent) = callout_accent(&kind, &theme) {
                 let bh = self.block_height_with(g, base, caret) as u32;
                 let inset = (crate::tokens::doc::QUOTE_INSET * scale) as i32;
                 let x = self.content_x() as i32 - inset;
@@ -404,7 +404,11 @@ impl App {
                     sy,
                     w,
                     bh,
-                    tint(accent, crate::tokens::palette::surface_base(&theme), 0.10),
+                    tint(
+                        accent,
+                        crate::tokens::palette::surface_base(&theme),
+                        crate::tokens::paint::CALLOUT_TINT_ALPHA,
+                    ),
                 );
             }
             // 查找命中高亮（P3-3）：全部命中用 hover 色，当前命中用选区色；打印不画
@@ -447,8 +451,8 @@ impl App {
                         &mut frame,
                         cx0 + (rx - 1.0) as i32,
                         sy + (ry - 1.0) as i32,
-                        (rw2 + 2.0) as u32,
-                        (rh2 + 2.0) as u32,
+                        (rw2 + crate::tokens::paint::SELECTION_RECT_PAD_TOTAL) as u32,
+                        (rh2 + crate::tokens::paint::SELECTION_RECT_PAD_TOTAL) as u32,
                         kind,
                         &theme,
                         scale,
@@ -469,8 +473,9 @@ impl App {
                 };
                 let cw = self.content_width() as u32;
                 let cx = self.content_x() as i32;
-                let pad = ((crate::tokens::doc::DETAILS_PAD * scale).max(2.0)) as i32;
-                let radius = (3.0 * scale).max(1.0);
+                let pad = ((crate::tokens::doc::DETAILS_PAD * scale)
+                    .max(crate::tokens::paint::DETAILS_PAD_MIN)) as i32;
+                let radius = (crate::tokens::paint::DETAILS_CARD_RADIUS * scale).max(1.0);
                 let card_y = sy - pad / 2;
                 let card_h = bh + extra + pad;
                 let card_x = cx - pad;
@@ -506,8 +511,12 @@ impl App {
             // 任务列表自绘方框（Task 5）：几何在排版期由行高定死（勾选前后同一矩形），
             // 勾选态只换描边色并叠对勾，不整块填充，故换字族/勾选都不改视觉尺寸。
             // 未勾选方框内部用所在块底色（Callout 浅底 / Details 卡片底），避免页面底色露出。
-            let task_box_bg = if let Some(accent) = callout_accent(&kind) {
-                tint(accent, crate::tokens::palette::surface_base(&theme), 0.10)
+            let task_box_bg = if let Some(accent) = callout_accent(&kind, &theme) {
+                tint(
+                    accent,
+                    crate::tokens::palette::surface_base(&theme),
+                    crate::tokens::paint::CALLOUT_TINT_ALPHA,
+                )
             } else if details_card.is_some() {
                 crate::tokens::palette::details_card_bg(
                     &theme,
@@ -536,7 +545,7 @@ impl App {
                     let th = (scale as i32).max(1);
                     frame.fill_rect(
                         (self.content_x() + rx) as i32,
-                        sy + (ry + rh2 * 0.5) as i32 - th / 2,
+                        sy + (ry + rh2 * crate::tokens::paint::HALF) as i32 - th / 2,
                         rw2 as u32,
                         th as u32,
                         [theme.fg[0], theme.fg[1], theme.fg[2], 255],
@@ -612,7 +621,7 @@ impl App {
                 BlockKind::Admonition(_) | BlockKind::Callout(_) => {
                     // 提示块：左竖条按类型着色（引用灰条 → 语义/配置色），不改字节。
                     let bh = self.block_height_with(g, base, caret) as u32;
-                    let rail_color = match callout_accent(&kind) {
+                    let rail_color = match callout_accent(&kind, &theme) {
                         Some([r, g, b]) => [r, g, b, 255],
                         None => theme.grid,
                     };
@@ -626,10 +635,11 @@ impl App {
                         rail_color,
                     );
                     // 图标徽标：强调色小方块 + 反色图标字形（三种通道同一图标文本）。
-                    if let Some((icon, color)) = callout_icon(&kind) {
-                        let sz = (12.0 * scale).max(9.0);
+                    if let Some((icon, color)) = callout_icon(&kind, &theme) {
+                        let sz = (crate::tokens::paint::CALLOUT_BADGE_SIZE * scale)
+                            .max(crate::tokens::paint::CALLOUT_BADGE_MIN);
                         let bx = rail_x - sz as i32 - (2.0 * scale) as i32;
-                        let radius = (2.5 * scale).max(1.0);
+                        let radius = (crate::tokens::paint::CALLOUT_BADGE_RADIUS * scale).max(1.0);
                         frame.fill_rounded_rect(
                             bx,
                             sy,
@@ -659,7 +669,9 @@ impl App {
                 BlockKind::Details { .. } => {
                     // 卡片底/边框已在文本光栅之前绘制；这里只补折叠箭头（▶ 收起 / ▼ 展开）。
                     if let Some((expanded, cx, cw, bh, pad)) = details_card {
-                        let arrow_size = (6.0 * scale).max(3.0) as i32;
+                        let arrow_size = (crate::tokens::paint::DETAILS_ARROW_SIZE * scale)
+                            .max(crate::tokens::paint::DETAILS_ARROW_MIN)
+                            as i32;
                         let arrow_x = cx + cw as i32 - arrow_size - pad;
                         let arrow_cy = sy + bh / 2;
                         if expanded {
@@ -687,7 +699,7 @@ impl App {
                     let bh = self.block_height_with(g, base, caret);
                     frame.fill_rect(
                         self.content_x() as i32,
-                        sy + (bh * 0.5) as i32,
+                        sy + (bh * crate::tokens::paint::HALF) as i32,
                         self.content_width().max(1.0) as u32,
                         1,
                         theme.grid,
@@ -924,7 +936,7 @@ mod tests {
             draw_task_box(&mut f, 5, 5, 20, done, &theme, 1.0, bg);
             assert_eq!(f.get(15, 15), bg, "任务框中心不得填充实色（done={done}）");
             let border = f.get(5, 15);
-            let expected = if done { theme.accent } else { theme.muted };
+            let expected = if done { theme.accent_fg } else { theme.muted };
             assert_eq!(
                 [border[0], border[1], border[2]],
                 expected,

@@ -2,10 +2,11 @@
 //!
 //! `cargo build --release` 产出的单文件 `veil.exe` 即分发产物（无安装器）；
 //! 此处只把 `Cargo.toml` 版本与二进制文件属性对齐（INSTANCE §2「版本号一致性」红线：
-//! git tag == workspace version == 产物元数据）。资源编译器 rc.exe 取自 Windows SDK，
-//! 找不到时**降级跳过**（构建照常成功，仅缺文件属性），不让工具链缺失阻断开发。
+//! git tag == workspace version == 产物元数据）。资源编译器 rc.exe 取自 Windows SDK；
+//! 正式 Windows MSVC 目标缺 rc.exe 或资源编译失败时**直接构建失败**，不再产出
+//! 无图标/无版本资源的静默降级产物。可用 `RC_EXE` 显式指定 rc.exe（CI 会导出）。
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// 图标以设计稿为唯一真源（icons/ 下的多尺寸 ICO）：
@@ -24,10 +25,12 @@ fn main() {
     {
         return; // 仅 MSVC Windows 目标有 VERSIONINFO 资源
     }
-    let Some(rc) = find_rc() else {
-        println!("cargo:warning=未找到 rc.exe（Windows SDK），跳过版本资源（产物无文件属性版本）");
-        return;
-    };
+    let rc = find_rc().unwrap_or_else(|| {
+        panic!(
+            "未找到 rc.exe（Windows SDK）。正式 Windows MSVC 构建必须嵌入图标与 VERSIONINFO；\
+             请安装 Windows SDK，或通过 RC_EXE 显式指定 rc.exe 路径。"
+        )
+    });
 
     let ver = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".into());
     let nums = version_numbers(&ver);
@@ -39,18 +42,23 @@ fn main() {
     std::fs::write(out.join("veil-doc.ico"), DOC_ICO).expect("写 veil-doc.ico");
     std::fs::write(&rc_file, rc_source(&ver, nums)).expect("写 veil.rc");
 
-    let status = Command::new(&rc)
+    let output = Command::new(&rc)
         .args(["/nologo", "/fo"])
         .arg(&res_file)
         .arg(format!("/I{}", out.display()))
         .arg(&rc_file)
-        .status();
-    match status {
-        Ok(s) if s.success() && res_file.exists() => {
-            println!("cargo:rustc-link-arg={}", res_file.display());
-        }
-        _ => println!("cargo:warning=rc.exe 编译版本资源失败，跳过（产物无文件属性版本）"),
+        .output()
+        .unwrap_or_else(|error| panic!("无法执行 rc.exe（{}）：{error}", rc.display()));
+    if !output.status.success() || !res_file.exists() {
+        panic!(
+            "rc.exe 编译版本资源失败（status={}，res_exists={}）：stdout={} stderr={}",
+            output.status,
+            res_file.exists(),
+            String::from_utf8_lossy(&output.stdout).trim(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
     }
+    println!("cargo:rustc-link-arg={}", res_file.display());
 }
 
 /// "0.1.0" → [0, 1, 0, 0]（VERSIONINFO 要求四段定点数）。
@@ -107,25 +115,41 @@ fn rc_source(ver: &str, n: [u32; 4]) -> String {
 
 /// rc.exe 定位：RC_EXE 环境变量 → PATH → Windows SDK（取版本号最大的 x64 目录）。
 fn find_rc() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("RC_EXE") {
-        let p = PathBuf::from(p);
+    if let Some(raw) = std::env::var_os("RC_EXE") {
+        let p = PathBuf::from(raw);
         if p.is_file() {
             return Some(p);
         }
+        panic!("RC_EXE 指向的 rc.exe 不存在：{}", p.display());
     }
     if let Some(p) = which("rc.exe") {
         return Some(p);
     }
-    let kits = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
-    let mut best: Option<(Vec<u64>, PathBuf)> = None;
-    for entry in std::fs::read_dir(kits).ok()?.flatten() {
-        let cand = entry.path().join("x64").join("rc.exe");
-        if !cand.is_file() {
-            continue;
+
+    let mut kits_roots = Vec::new();
+    for key in ["ProgramFiles(x86)", "ProgramFiles"] {
+        if let Some(root) = std::env::var_os(key) {
+            kits_roots.push(PathBuf::from(root).join(r"Windows Kits\10\bin"));
         }
-        let key = numbers(entry.file_name().to_string_lossy().as_ref());
-        if best.as_ref().is_none_or(|(k, _)| &key >= k) {
-            best = Some((key, cand));
+    }
+    kits_roots.push(PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10\bin"));
+    kits_roots.sort();
+    kits_roots.dedup();
+
+    let mut best: Option<(Vec<u64>, PathBuf)> = None;
+    for kits in kits_roots {
+        let Ok(entries) = std::fs::read_dir(&kits) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let cand = entry.path().join("x64").join("rc.exe");
+            if !cand.is_file() {
+                continue;
+            }
+            let key = numbers(entry.file_name().to_string_lossy().as_ref());
+            if best.as_ref().is_none_or(|(k, _)| &key >= k) {
+                best = Some((key, cand));
+            }
         }
     }
     best.map(|(_, p)| p)

@@ -196,12 +196,60 @@ fn first_diff(expected: &str, actual: &str) -> String {
     }
 }
 
+/// 金样改写审批守卫（对应 P0 审计 F-04）。
+///
+/// 规则刻意做成"不可静默"：
+/// - **CI 中出现 `UPDATE_GOLDEN` / `QA_ALLOW_FAIL` 一律 panic**：门禁不允许自我改写。
+/// - 本地必须同时给 `VEIL_QA_APPROVAL=<工单号或说明>`（≥6 字符）才允许改写；
+///   审批串会打印进日志，便于事后追溯。
+/// - 返回值 Some(审批串) 才表示"允许改写"，None 表示保持只读比对。
+fn golden_update_approval() -> Option<String> {
+    let ci = std::env::var_os("GITHUB_ACTIONS").is_some() || std::env::var_os("CI").is_some();
+    let approval = std::env::var("VEIL_QA_APPROVAL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| value.len() >= 6);
+    let update_golden = std::env::var_os("UPDATE_GOLDEN").is_some();
+    let allow_fail = std::env::var_os("QA_ALLOW_FAIL").is_some();
+
+    if ci {
+        assert!(
+            !update_golden,
+            "CI 禁止 UPDATE_GOLDEN：金样只能在本地经审批后单独提交，门禁不得改写自己的判据"
+        );
+        assert!(
+            !allow_fail,
+            "CI 禁止 QA_ALLOW_FAIL：断言失败不得被环境变量抑制"
+        );
+        return None;
+    }
+
+    if update_golden || allow_fail {
+        assert!(
+            approval.is_some(),
+            "本地改写金样/抑制失败必须设置 VEIL_QA_APPROVAL=<工单号或说明>（≥6 字符）；\
+             仅设置 UPDATE_GOLDEN 不足以放行"
+        );
+    }
+    if update_golden {
+        approval
+    } else {
+        None
+    }
+}
+
 #[test]
 fn ast_golden_snapshots_match() {
     let callouts = CalloutRegistry::from_json(
         r##"[{"name":"FIXME","label":"待修复","color":"#c00","icon":"!"}]"##,
     );
-    let update = std::env::var_os("UPDATE_GOLDEN").is_some();
+    let update = golden_update_approval();
+    let update = if let Some(approval) = &update {
+        eprintln!("AST golden update approved by VEIL_QA_APPROVAL={approval}");
+        true
+    } else {
+        false
+    };
     let dir = golden_dir();
     if update {
         fs::create_dir_all(&dir).expect("create golden dir");

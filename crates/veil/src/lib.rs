@@ -17,6 +17,7 @@ pub mod qa;
 // 避免绕过 trait 直连光栅化实现。
 pub use platform::diag;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use veil_ui::i18n::{t, tf, Key};
@@ -40,6 +41,8 @@ fn load_document(path: &Path) -> Result<(String, bool), platform::OpenFailure> {
 pub fn run() {
     // 性能埋点计时原点：必须是进程入口最早期语句（仅 VEIL_PERF_TRACE=1 时读一次时钟）。
     veil_ui::diag::perf_mark_start();
+    // 便携模式必须早于任何配置/数据/日志路径读取；此时进程仍是单线程。
+    apply_portable_home();
     // 诊断内核必须最早初始化：早于 /register、CLI 解析与 UI 初始化。
     // release 下 panic = "abort"，但 hook 仍先执行，任何早期崩溃都能取证。
     diag::install();
@@ -271,6 +274,31 @@ pub fn run() {
         platform::fatal_error(&e.to_string());
         std::process::exit(1);
     }
+}
+
+/// 便携模式：`veil.exe` 同目录存在 `veil.portable` 标记文件时，把 `VEIL_HOME`
+/// 指向 exe 目录——配置、会话、快照、日志都落在该目录，不写 `%APPDATA%\Veil`。
+///
+/// 显式设置的 `VEIL_HOME`（自动化取证隔离/脚本）优先，便携标记不覆盖它。
+/// 必须在创建任何线程之前调用：`std::env::set_var` 不是线程安全的。
+fn apply_portable_home() {
+    let exe = std::env::current_exe().ok();
+    let Some(home) = portable_home(exe.as_deref(), std::env::var_os("VEIL_HOME")) else {
+        return;
+    };
+    std::env::set_var("VEIL_HOME", home);
+}
+
+/// 纯判定：没有显式 `VEIL_HOME`，且 exe 同目录存在普通文件 `veil.portable` 时，
+/// 返回该目录。标记是目录或不存在都不启用——避免误把带同名目录的解压结果当便携版。
+fn portable_home(exe: Option<&Path>, veil_home: Option<OsString>) -> Option<PathBuf> {
+    if veil_home.is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+    let dir = exe?.parent()?;
+    dir.join("veil.portable")
+        .is_file()
+        .then(|| dir.to_path_buf())
 }
 
 /// HTML 导出器：latex-rust 出 SVG（与编辑器共用字体）；落盘复用 Fs 原子写。
@@ -957,15 +985,14 @@ mod tests {
         );
     }
 
-    /// 阶段 1：JPEG 经 WIC 解码（系统内建编解码器）——1×1 红像素夹具。
-    #[cfg(windows)]
+    /// 阶段 1：JPEG 解码（Windows WIC / Linux image crate）——1×1 红像素夹具。
     #[test]
-    fn image_loader_decodes_jpeg_via_wic() {
+    fn image_loader_decodes_jpeg() {
         let path = std::env::temp_dir().join(format!("veil-img-{}.jpg", std::process::id()));
         std::fs::write(&path, include_bytes!("../tests/fixtures/red.jpg")).unwrap();
         let got = FsImages::new().load(&path);
         std::fs::remove_file(&path).ok();
-        let img = got.expect("JPEG 应经 WIC 解码");
+        let img = got.expect("JPEG 应经平台解码器解码");
         assert_eq!((img.width, img.height), (1, 1));
         assert_eq!(img.pixels.len(), 4, "RGBA8 单像素");
         assert!(img.pixels[0] > 200, "红色通道保留: {:?}", img.pixels);
@@ -1247,5 +1274,32 @@ mod tests {
         assert!(noop.get_html().is_none());
         assert!(noop.get_image().is_none());
         assert!(noop.get_files().is_empty());
+    }
+
+    /// 便携模式判定：只认 exe 同目录的普通文件标记，显式 VEIL_HOME 永远优先。
+    #[test]
+    fn portable_home_requires_marker_and_respects_explicit_home() {
+        let dir = temp_dir("portable");
+        let exe = dir.join("veil.exe");
+        std::fs::write(&exe, b"").unwrap();
+        assert_eq!(portable_home(Some(&exe), None), None, "无标记不得启用");
+        // 同名目录不是标记：避免把普通解压目录误判为便携版
+        std::fs::create_dir(dir.join("veil.portable")).unwrap();
+        assert_eq!(portable_home(Some(&exe), None), None, "目录不算标记");
+        std::fs::remove_dir(dir.join("veil.portable")).unwrap();
+
+        std::fs::write(dir.join("veil.portable"), b"marker\n").unwrap();
+        assert_eq!(portable_home(Some(&exe), None), Some(dir.clone()));
+        assert_eq!(
+            portable_home(Some(&exe), Some(OsString::new())),
+            Some(dir.clone()),
+            "空 VEIL_HOME 视为未设置"
+        );
+        assert_eq!(
+            portable_home(Some(&exe), Some(OsString::from(r"D:\isolated"))),
+            None,
+            "显式 VEIL_HOME 优先于便携标记"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

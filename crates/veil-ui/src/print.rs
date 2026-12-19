@@ -363,6 +363,9 @@ impl App {
         if total_h <= frame_h {
             return breaks;
         }
+        // 分页只按「内容底」推进：total_h 含文末可点击留白（约 42px×scale），
+        // 若拿它当页底会多出一页只有空白的页面，且该页断点不落在任何行顶。
+        let content_bottom = self.index.blocks.last().map_or(0.0, |g| g.top + g.height);
         let base = self.base_key();
         let caret = self.effective_caret();
         let mut cands: Vec<f32> = Vec::new();
@@ -413,7 +416,7 @@ impl App {
             // R2：续页页首要重绘表头，先把这页的可用高度扣减表头高。
             let reserved = self.resume_table_header(start).map_or(0.0, |h| h.height);
             let limit = start + (frame_h - reserved).max(1.0);
-            if limit >= total_h {
+            if limit >= content_bottom {
                 break;
             }
             // 候选升序：取 (start + EPS, limit] 内最深者；空则硬切

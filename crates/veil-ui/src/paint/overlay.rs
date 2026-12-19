@@ -9,9 +9,12 @@ pub(crate) fn link_tip_max_text_w(vp: crate::chrome::Viewport, scale: f32) -> f3
     (vp.w - 2.0 * (LINK_TIP_EDGE * scale + pad)).max(1.0)
 }
 
+/// 链接浮层 ASCII 字符宽度估算（相对 UI 字号）。
+const LINK_TIP_ASCII_CHAR_RATIO: f32 = crate::tokens::paint::LINK_TIP_ASCII_CHAR_RATIO;
+
 fn link_tip_char_w(c: char, scale: f32) -> f32 {
     if c.is_ascii() {
-        crate::tokens::typography::UI_SIZE * 0.52 * scale
+        crate::tokens::typography::UI_SIZE * LINK_TIP_ASCII_CHAR_RATIO * scale
     } else {
         crate::tokens::typography::UI_SIZE * scale
     }

@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Version=1.4
+Name=Veil
+Name[zh_CN]=Veil
+GenericName=Markdown Editor
+GenericName[zh_CN]=Markdown 编辑器
+Comment=Local-first Markdown editor
+Comment[zh_CN]=本地优先的 Markdown 编辑器
+Exec=veil %F
+TryExec=veil
+Icon=veil
+Terminal=false
+Categories=Office;TextEditor;
+Keywords=markdown;editor;笔记;写作;
+MimeType=text/markdown;
+StartupNotify=true
+StartupWMClass=veil

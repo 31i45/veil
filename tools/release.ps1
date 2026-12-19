@@ -6,7 +6,8 @@
   [string]$CertificatePath,
   [string]$CertificatePassword,
   [string]$CertificateThumbprint,
-  [string]$TimestampUrl = 'http://timestamp.digicert.com'
+  [string]$TimestampUrl = 'http://timestamp.digicert.com',
+  [switch]$AllowUnsignedBeta
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,6 +16,15 @@ $PSNativeCommandUseErrorActionPreference = $false
 $Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $RepoRoot
+. (Join-Path $PSScriptRoot 'signing.ps1')
+$script:ImportedSigningThumbprints = @()
+$AllowUnsigned = Test-VeilUnsignedBetaAllowed -AllowUnsignedBeta:$AllowUnsignedBeta
+# CI passes the PFX password through the environment so it never appears in argv.
+if (-not $PSBoundParameters.ContainsKey('CertificatePassword') -and
+    -not [string]::IsNullOrWhiteSpace($CertificatePath) -and
+    -not [string]::IsNullOrEmpty($env:VEIL_SIGNING_CERTIFICATE_PASSWORD)) {
+  $CertificatePassword = $env:VEIL_SIGNING_CERTIFICATE_PASSWORD
+}
 
 $ExePath = Join-Path $RepoRoot 'target\release\veil.exe'
 $ChecksumPath = "$ExePath.sha256"
@@ -34,8 +44,9 @@ $ReleaseRecord = [ordered]@{
   elapsed_seconds = $null
   status = 'skipped'
   release_ready = $false
+  artifact_class = 'pending'
   error = $null
-  build = [ordered]@{ status = 'skipped'; command = 'cargo build --release --bin veil'; exit_code = $null }
+  build = [ordered]@{ status = 'skipped'; command = 'cargo build --release --locked --bin veil'; exit_code = $null }
   size_gate = [ordered]@{ status = 'skipped'; limit_bytes = $SizeLimitBytes; margin_bytes = $null }
   feature_gate = [ordered]@{
     status = 'skipped'
@@ -44,25 +55,38 @@ $ReleaseRecord = [ordered]@{
     found = @()
     missing = @()
   }
+  windows_artifact = [ordered]@{
+    status = 'skipped'
+    command = 'pwsh -NoProfile -File tools/verify/pe_contract.ps1 -Path target/release/veil.exe -ExpectedVersion <workspace version>'
+    exit_code = $null
+  }
   smoke = [ordered]@{
     status = 'skipped'
     command = "pwsh -NoProfile -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitlePattern '^veil' -MaxLaunchMs 1000"
     exit_code = $null
   }
   signing = [ordered]@{
-    status = 'unsigned'
+    status = 'pending'
     signature_validation = 'not_applicable'
     timestamp_validation = 'not_applicable'
     timestamp_url = $TimestampUrl
+    timestamp_verified = $false
+    certificate_source = 'none'
     sign_tool = $null
+    signature_status = 'not_performed'
     signer_subject = $null
+    signer_issuer = $null
     signer_thumbprint = $null
     cert_not_after = $null
-    trust_note = 'No signing certificate supplied; artifact is unsigned'
-    reason = 'No signing certificate supplied; artifact is unsigned'
+    verification_method = 'none'
+    pe_machine = $null
+    sha256_before = $null
+    sha256_after = $null
+    trust_note = $null
+    reason = 'not reached'
   }
-  tests = [ordered]@{ status = 'skipped'; reason = 'not reached'; command = 'cargo test --workspace --release -- --test-threads=1'; exit_code = $null }
-  clippy = [ordered]@{ status = 'skipped'; reason = 'not reached'; command = 'cargo clippy --workspace --all-targets -- -D warnings'; exit_code = $null }
+  tests = [ordered]@{ status = 'skipped'; reason = 'not reached'; command = 'cargo test --workspace --release --locked -- --test-threads=1'; exit_code = $null }
+  clippy = [ordered]@{ status = 'skipped'; reason = 'not reached'; command = 'cargo clippy --workspace --all-targets --locked -- -D warnings'; exit_code = $null }
   checksum = [ordered]@{
     status = 'skipped'
     algorithm = 'SHA-256'
@@ -74,6 +98,7 @@ $ReleaseRecord = [ordered]@{
   supply_chain = [ordered]@{
     notices = 'skipped'
     sbom = 'NOT RUN'
+    sbom_sha256 = $null
     audit = 'NOT RUN'
     audit_reason = 'not reached'
     audit_tool = 'cargo-deny'
@@ -90,13 +115,24 @@ function Write-ReleaseRecord {
   param([switch]$BestEffort)
 
   try {
-    $RequiredGates = @('build', 'size_gate', 'feature_gate', 'smoke', 'tests', 'clippy', 'checksum')
+    $RequiredGates = @('build', 'size_gate', 'feature_gate', 'windows_artifact', 'smoke', 'tests', 'clippy', 'checksum')
     $Failed = @($RequiredGates | Where-Object { $ReleaseRecord[$_].status -eq 'failed' }).Count -gt 0 -or $ReleaseRecord.supply_chain.notices -eq 'fail'
-    $Incomplete = @($RequiredGates | Where-Object { $ReleaseRecord[$_].status -ne 'passed' }).Count -gt 0 -or $ReleaseRecord.supply_chain.notices -ne 'pass' -or $ReleaseRecord.supply_chain.sbom -eq 'NOT RUN' -or $ReleaseRecord.supply_chain.audit -ne 'PASS'
-    if (-not $SkipArchive -and $ReleaseRecord.checksum.post_archive_status -ne 'passed') { $Incomplete = $true }
+    $GateIncomplete = @($RequiredGates | Where-Object { $ReleaseRecord[$_].status -ne 'passed' }).Count -gt 0 -or $ReleaseRecord.supply_chain.notices -ne 'pass' -or $ReleaseRecord.supply_chain.sbom -eq 'NOT RUN' -or $ReleaseRecord.supply_chain.audit -ne 'PASS'
+    if (-not $SkipArchive -and $ReleaseRecord.checksum.post_archive_status -ne 'passed') { $GateIncomplete = $true }
+    $SigningOk = $ReleaseRecord.signing.status -eq 'signed'
 
-    $ReleaseRecord.release_ready = -not $ReleaseRecord.error -and -not $Failed -and -not $Incomplete
-    $ReleaseRecord.status = if ($ReleaseRecord.error -or $Failed) { 'failed' } elseif ($Incomplete) { 'skipped' } else { 'passed' }
+    $ReleaseRecord.release_ready = -not $ReleaseRecord.error -and -not $Failed -and -not $GateIncomplete -and $SigningOk
+    if ($ReleaseRecord.error -or $Failed) {
+      $ReleaseRecord.status = 'failed'
+    } elseif ($GateIncomplete) {
+      $ReleaseRecord.status = 'skipped'
+    } elseif (-not $SigningOk) {
+      # An explicit unsigned beta can finish every build gate, but it is never
+      # release_ready and its artifact class stays unsigned-beta.
+      $ReleaseRecord.status = if ($AllowUnsigned) { 'passed' } else { 'skipped' }
+    } else {
+      $ReleaseRecord.status = 'passed'
+    }
     $ReleaseRecord.timestamp = [DateTimeOffset]::UtcNow.ToString('o')
     $ReleaseRecord.elapsed_seconds = [math]::Round($Stopwatch.Elapsed.TotalSeconds, 3)
     $Json = $ReleaseRecord | ConvertTo-Json -Depth 8
@@ -113,8 +149,16 @@ function Write-ReleaseRecord {
   }
 }
 
+function Remove-ImportedSigningCertificates {
+  if ($script:ImportedSigningThumbprints -and $script:ImportedSigningThumbprints.Count -gt 0) {
+    Remove-VeilSigningCertificate -Thumbprint $script:ImportedSigningThumbprints
+    $script:ImportedSigningThumbprints = @()
+  }
+}
+
 function Write-Fail($msg) {
   $ReleaseRecord.error = $msg
+  try { Remove-ImportedSigningCertificates } catch { Write-Warn "could not remove imported signing certificate: $($_.Exception.Message)" }
   Write-ReleaseRecord -BestEffort
   Write-Host "  FAIL $msg" -ForegroundColor Red
   exit 1
@@ -122,6 +166,7 @@ function Write-Fail($msg) {
 
 trap {
   $ReleaseRecord.error = $_.Exception.Message
+  try { Remove-ImportedSigningCertificates } catch { }
   Write-ReleaseRecord -BestEffort
   Write-Host "  FAIL $($ReleaseRecord.error)" -ForegroundColor Red
   exit 1
@@ -191,7 +236,7 @@ if (-not $SkipTest) {
   Write-Step 3 'cargo test --workspace --release -- --test-threads=1'
   $ReleaseRecord.tests.status = 'failed'
   $ReleaseRecord.tests.reason = $null
-  cargo test --workspace --release -- --test-threads=1 | Select-Object -Last 5
+  cargo test --workspace --release --locked -- --test-threads=1 | Select-Object -Last 5
   $TestExit = $LASTEXITCODE
   $ReleaseRecord.tests.exit_code = $TestExit
   if ($TestExit -ne 0) { Write-Fail "cargo test failed with exit $TestExit" }
@@ -207,7 +252,7 @@ if (-not $SkipClippy) {
   Write-Step 4 'cargo clippy --workspace --all-targets -- -D warnings'
   $ReleaseRecord.clippy.status = 'failed'
   $ReleaseRecord.clippy.reason = $null
-  cargo clippy --workspace --all-targets -- -D warnings | Select-Object -Last 3
+  cargo clippy --workspace --all-targets --locked -- -D warnings | Select-Object -Last 3
   $ClippyExit = $LASTEXITCODE
   $ReleaseRecord.clippy.exit_code = $ClippyExit
   if ($ClippyExit -ne 0) { Write-Fail "cargo clippy failed with exit $ClippyExit" }
@@ -240,10 +285,10 @@ $PdbBuildPath = Join-Path $RepoRoot 'target\release\veil.pdb'
 Remove-Item -LiteralPath $ExePath -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $PdbBuildPath -Force -ErrorAction SilentlyContinue
 $BuildStarted = Get-Date
-cargo build --release --bin veil | Select-Object -Last 3
+cargo build --release --locked --bin veil | Select-Object -Last 3
 $BuildExit = $LASTEXITCODE
 $ReleaseRecord.build.exit_code = $BuildExit
-if ($BuildExit -ne 0) { Write-Fail "cargo build --release --bin veil failed with exit $BuildExit" }
+if ($BuildExit -ne 0) { Write-Fail "cargo build --release --locked --bin veil failed with exit $BuildExit" }
 $Exe = Get-Item -LiteralPath $ExePath -ErrorAction Stop
 if ($Exe.LastWriteTime -lt $BuildStarted.AddSeconds(-2)) {
   Write-Fail "veil.exe was not rebuilt by this run (mtime $($Exe.LastWriteTime), build started $BuildStarted)"
@@ -296,6 +341,17 @@ foreach ($c in $Checks) {
 $AllOk = ($Checks | Where-Object { -not $_.ok }).Count -eq 0
 if (-not $AllOk) { Write-Fail 'artifact verification failed, see WARN above' }
 
+# Step 6b: fail-closed PE contract before signing/archiving.
+# Static CRT and icon/VERSIONINFO are release requirements, not toolchain luck.
+Write-Step '6b' 'static CRT + Windows version resources'
+$ReleaseRecord.windows_artifact.status = 'failed'
+pwsh -NoProfile -File (Join-Path $RepoRoot 'tools\verify\pe_contract.ps1') -Path $ExePath -ExpectedVersion $Version
+$PeExit = $LASTEXITCODE
+$ReleaseRecord.windows_artifact.exit_code = $PeExit
+if ($PeExit -ne 0) { Write-Fail "PE contract failed with exit $PeExit" }
+$ReleaseRecord.windows_artifact.status = 'passed'
+Write-OK 'static CRT and Windows version resources verified'
+
 # Step 7: real launch smoke against the same single artifact
 Write-Step 7 'smoke launch veil.exe'
 $ReleaseRecord.smoke.status = 'failed'
@@ -306,79 +362,94 @@ if ($SmokeExit -ne 0) { Write-Fail "smoke launch failed with exit $SmokeExit" }
 $ReleaseRecord.smoke.status = 'passed'
 Write-OK 'smoke launch passed'
 
-# Step 8: optionally sign the exact bytes that will be hashed and archived.
-Write-Step 8 'optional Authenticode + RFC3161 signing'
-$UseThumbprint = -not [string]::IsNullOrWhiteSpace($CertificateThumbprint)
-if (-not $UseThumbprint -and [string]::IsNullOrWhiteSpace($CertificatePath)) {
-  if ($PSBoundParameters.ContainsKey('CertificatePassword')) {
-    Write-Fail 'CertificatePassword requires CertificatePath'
-  }
-  Write-Warn 'UNSIGNED: no signing certificate supplied; continuing without Authenticode'
-} elseif ($UseThumbprint -and -not [string]::IsNullOrWhiteSpace($CertificatePath)) {
+# Step 8: sign the exact bytes that will be hashed and archived.
+# Fail-closed: a missing certificate aborts the release unless ALLOW_UNSIGNED_BETA
+# was explicitly requested, and even then the record stays not-release-ready.
+Write-Step 8 'Authenticode + RFC3161 signing (fail-closed)'
+$HasCertificatePath = -not [string]::IsNullOrWhiteSpace($CertificatePath)
+$HasCertificateThumbprint = -not [string]::IsNullOrWhiteSpace($CertificateThumbprint)
+$SigningRequested = $HasCertificatePath -or $HasCertificateThumbprint
+if ($HasCertificatePath -and $HasCertificateThumbprint) {
   Write-Fail 'Supply either CertificateThumbprint or CertificatePath, not both'
-} else {
+}
+if ($PSBoundParameters.ContainsKey('CertificatePassword') -and -not $HasCertificatePath) {
+  Write-Fail 'CertificatePassword requires CertificatePath'
+}
+if (-not $SigningRequested -and -not $AllowUnsigned) {
+  Write-Fail 'SIGNING REQUIRED: no signing certificate supplied. Pass -CertificatePath/-CertificateThumbprint, or set ALLOW_UNSIGNED_BETA=1 for an explicitly unsigned beta build.'
+}
+if ([string]::IsNullOrWhiteSpace($TimestampUrl) -and $SigningRequested) {
+  Write-Fail 'TimestampUrl must not be empty when signing'
+}
+
+$ReleaseRecord.signing.pe_machine = (Get-VeilPeInfo -Path $ExePath).Machine
+$ReleaseRecord.signing.sha256_before = Get-VeilFileSha256 -Path $ExePath
+if ($SigningRequested) {
+  $ReleaseRecord.artifact_class = 'signed'
   $ReleaseRecord.signing.status = 'failed'
   $ReleaseRecord.signing.signature_validation = 'failed'
   $ReleaseRecord.signing.timestamp_validation = 'failed'
   $ReleaseRecord.signing.reason = $null
-  if ($UseThumbprint) {
-    if ($PSBoundParameters.ContainsKey('CertificatePassword')) {
-      Write-Fail 'CertificatePassword is not used with CertificateThumbprint'
+  $ImportedThumbprints = @()
+  try {
+    if ($HasCertificateThumbprint) {
+      $Certificate = Get-VeilSigningCertificate -Thumbprint $CertificateThumbprint
+      $ReleaseRecord.signing.certificate_source = 'certificate-store'
+    } else {
+      $Import = Import-VeilSigningCertificate -Path $CertificatePath -Password $CertificatePassword
+      $Certificate = $Import.Certificate
+      $ImportedThumbprints = @($Import.ImportedThumbprints)
+      $script:ImportedSigningThumbprints = @($ImportedThumbprints)
+      $ReleaseRecord.signing.certificate_source = 'pfx'
     }
-    if ($CertificateThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
-      Write-Fail 'CertificateThumbprint must be a 40-character SHA-1 thumbprint'
+    $SignToolExe = Resolve-VeilSignTool
+    $ReleaseRecord.signing.sign_tool = $SignToolExe
+    Write-OK "certificate: $($Certificate.Subject) (expires $($Certificate.NotAfter))"
+
+    Invoke-VeilAuthenticodeSign -Path $ExePath -Thumbprint $Certificate.Thumbprint -SignToolExe $SignToolExe -TimestampUrl $TimestampUrl
+    $Verification = Assert-VeilAuthenticodeSignature -Path $ExePath -SignToolExe $SignToolExe -TimestampUrl $TimestampUrl -ExpectedThumbprint $Certificate.Thumbprint
+    $PeAfter = Get-VeilPeInfo -Path $ExePath
+    if ($PeAfter.Machine -ne $ReleaseRecord.signing.pe_machine) {
+      Write-Fail "PE machine changed while signing: $($ReleaseRecord.signing.pe_machine) -> $($PeAfter.Machine)"
     }
-  } elseif (-not $PSBoundParameters.ContainsKey('CertificatePassword')) {
-    Write-Fail 'CertificatePath requires CertificatePassword (pass an empty string only for a passwordless PFX)'
+    $ReleaseRecord.signing.signature_validation = 'passed'
+    $ReleaseRecord.signing.timestamp_validation = 'passed'
+    $ReleaseRecord.signing.timestamp_verified = $Verification.TimestampVerified
+    $ReleaseRecord.signing.status = 'signed'
+    $ReleaseRecord.signing.signature_status = $Verification.Status
+    $ReleaseRecord.signing.signer_subject = $Verification.SignerSubject
+    $ReleaseRecord.signing.signer_issuer = $Verification.SignerIssuer
+    $ReleaseRecord.signing.signer_thumbprint = $Verification.SignerThumbprint
+    $ReleaseRecord.signing.cert_not_after = $Verification.CertNotAfter
+    $ReleaseRecord.signing.verification_method = $Verification.Verification
+    $ReleaseRecord.signing.sha256_after = Get-VeilFileSha256 -Path $ExePath
+    $ReleaseRecord.signing.trust_note = if ($Verification.SignerSubject -eq $Verification.SignerIssuer) {
+      'Self-signed certificate; trusted only where explicitly installed; not a production trust anchor'
+    } else {
+      'Certificate chain must be trusted on the target machine; verify publisher trust separately'
+    }
+    Write-OK "signer: $($ReleaseRecord.signing.signer_subject) (expires $($ReleaseRecord.signing.cert_not_after))"
+    Write-OK "post-sign SHA-256: $($ReleaseRecord.signing.sha256_after)"
+  } finally {
+    if ($ImportedThumbprints.Count -gt 0) {
+      Remove-VeilSigningCertificate -Thumbprint $ImportedThumbprints
+      $script:ImportedSigningThumbprints = @()
+    }
   }
-  if ([string]::IsNullOrWhiteSpace($TimestampUrl)) { Write-Fail 'TimestampUrl must not be empty when signing' }
-
-  $SignTool = Get-Command signtool.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-  $SignToolExe = if ($SignTool) { $SignTool.Source } else { $null }
-  if (-not $SignToolExe) {
-    $SdkBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
-    $SignToolCandidate = Get-ChildItem -LiteralPath $SdkBin -Filter signtool.exe -File -Recurse -ErrorAction SilentlyContinue |
-      Where-Object { $_.FullName -match '\\x64\\' } |
-      Sort-Object FullName -Descending |
-      Select-Object -First 1
-    if ($SignToolCandidate) { $SignToolExe = $SignToolCandidate.FullName }
-  }
-  if (-not $SignToolExe) { Write-Fail 'Authenticode signing requested, but signtool.exe was not found' }
-  $ReleaseRecord.signing.sign_tool = $SignToolExe
-
-  if ($UseThumbprint) {
-    & $SignToolExe sign /sha1 $CertificateThumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 /v $ExePath | Out-Host
-  } else {
-    $ResolvedCertificate = (Resolve-Path -LiteralPath $CertificatePath -ErrorAction Stop).Path
-    & $SignToolExe sign /fd SHA256 /f $ResolvedCertificate /p $CertificatePassword /tr $TimestampUrl /td SHA256 /v $ExePath | Out-Host
-  }
-  $SignExit = $LASTEXITCODE
-  if ($SignExit -ne 0) { Write-Fail "signtool sign failed with exit $SignExit" }
-
-  $VerifyOutput = @(& $SignToolExe verify /pa /all /v $ExePath 2>&1)
-  $VerifyExit = $LASTEXITCODE
-  $VerifyOutput | Out-Host
-  if ($VerifyExit -ne 0) { Write-Fail "Authenticode verification failed with exit ${VerifyExit}: $($VerifyOutput -join ' ')" }
-  $ReleaseRecord.signing.signature_validation = 'passed'
-  $VerifyText = $VerifyOutput -join "`n"
-  if ($VerifyText -notmatch 'The signature is timestamped:' -or $VerifyText -notmatch 'Timestamp Verified by:') {
-    Write-Fail 'RFC3161 timestamp evidence is missing or was not verified by signtool'
-  }
-  $ReleaseRecord.signing.timestamp_validation = 'passed'
-  $ReleaseRecord.signing.status = 'passed'
-  # 记录签名者身份与信任边界，避免把“已签名”误读为“可信发布者”。
-  $SignedArtifact = Get-AuthenticodeSignature -LiteralPath $ExePath
-  $SignerCertificate = $SignedArtifact.SignerCertificate
-  if (-not $SignerCertificate) { Write-Fail 'signature verified but no signer certificate is available' }
-  $ReleaseRecord.signing.signer_subject = $SignerCertificate.Subject
-  $ReleaseRecord.signing.signer_thumbprint = $SignerCertificate.Thumbprint
-  $ReleaseRecord.signing.cert_not_after = $SignerCertificate.NotAfter.ToUniversalTime().ToString('o')
-  $ReleaseRecord.signing.trust_note = if ($SignerCertificate.Subject -eq $SignerCertificate.Issuer) {
-    'Self-signed certificate; trusted only where explicitly installed; not a production trust anchor'
-  } else {
-    'Certificate chain must be trusted on the target machine; verify publisher trust separately'
-  }
-  Write-OK "signer: $($ReleaseRecord.signing.signer_subject) (expires $($ReleaseRecord.signing.cert_not_after))"
+} else {
+  $ReleaseRecord.artifact_class = 'unsigned-beta'
+  $ReleaseRecord.signing.status = 'unsigned-beta'
+  $ReleaseRecord.signing.signature_validation = 'not_signed'
+  $ReleaseRecord.signing.timestamp_validation = 'not_applicable'
+  $ReleaseRecord.signing.timestamp_verified = $false
+  $ReleaseRecord.signing.timestamp_url = $null
+  $ReleaseRecord.signing.certificate_source = 'none'
+  $ReleaseRecord.signing.signature_status = 'NotSigned'
+  $ReleaseRecord.signing.verification_method = 'none (ALLOW_UNSIGNED_BETA)'
+  $ReleaseRecord.signing.sha256_after = $ReleaseRecord.signing.sha256_before
+  $ReleaseRecord.signing.reason = 'ALLOW_UNSIGNED_BETA explicitly enabled'
+  $ReleaseRecord.signing.trust_note = 'UNSIGNED BETA: no Authenticode signature; must not be published as a release'
+  Write-Warn 'UNSIGNED BETA: ALLOW_UNSIGNED_BETA is active; this build is not release_ready and must not be published'
 }
 
 # Step 8b: 最终体积门禁必须度量签名后的发布字节。
@@ -400,13 +471,15 @@ if (-not $SizeOk) {
 Write-OK "final artifact size: $SizeBytes bytes ($SizeMiB MiB), margin $SizeMarginBytes bytes"
 
 # Step 9: generate the CycloneDX SBOM for the locked dependency set.
+# The SBOM carries per-component hashes/dependencies and the final artifact hash.
 Write-Step 9 'generate CycloneDX SBOM'
 $SbomPath = Join-Path $RepoRoot "target\release\veil-v$Version.cdx.json"
-pwsh -NoProfile -File (Join-Path $RepoRoot 'tools\sbom.ps1') -OutFile $SbomPath
+pwsh -NoProfile -File (Join-Path $RepoRoot 'tools\sbom.ps1') -OutFile $SbomPath -ArtifactPath $ExePath
 $SbomExit = $LASTEXITCODE
 if ($SbomExit -ne 0) { Write-Fail "SBOM generation failed with exit $SbomExit" }
 $ReleaseRecord.supply_chain.sbom = Split-Path -Leaf $SbomPath
-Write-OK "SBOM written: $($ReleaseRecord.supply_chain.sbom)"
+$ReleaseRecord.supply_chain.sbom_sha256 = (Get-FileHash -LiteralPath $SbomPath -Algorithm SHA256).Hash.ToLowerInvariant()
+Write-OK "SBOM written: $($ReleaseRecord.supply_chain.sbom) (SHA-256 $($ReleaseRecord.supply_chain.sbom_sha256))"
 
 # Step 10: generate and validate the conventional SHA-256 sidecar after signing.
 Write-Step 10 'generate SHA-256'
@@ -505,7 +578,9 @@ Write-Host "  Elapsed     : $([math]::Round($Stopwatch.Elapsed.TotalSeconds, 1))
 Write-Host "  Size gate   : $($ReleaseRecord.size_gate.status)"
 Write-Host "  Feature gate: $($ReleaseRecord.feature_gate.status) ($($FeatureNames -join '/'))"
 Write-Host "  Smoke       : $($ReleaseRecord.smoke.status)"
+Write-Host "  Artifact    : $($ReleaseRecord.artifact_class)"
 Write-Host "  Signing     : $($ReleaseRecord.signing.status); signature=$($ReleaseRecord.signing.signature_validation); timestamp=$($ReleaseRecord.signing.timestamp_validation)"
+if ($ReleaseRecord.signing.signer_subject) { Write-Host "  Signer      : $($ReleaseRecord.signing.signer_subject) (expires $($ReleaseRecord.signing.cert_not_after))" }
 Write-Host "  Tests       : $($ReleaseRecord.tests.status)"
 Write-Host "  Clippy      : $($ReleaseRecord.clippy.status)"
 Write-Host "  Notices     : $($ReleaseRecord.supply_chain.notices)"
@@ -521,6 +596,8 @@ Write-Host '=====================================================' -ForegroundCo
 Write-Host ''
 if ($ReleaseRecord.release_ready) {
   Write-OK 'Release complete; all required gates passed'
+} elseif ($ReleaseRecord.artifact_class -eq 'unsigned-beta') {
+  Write-Warn "UNSIGNED BETA build finished; release_ready=false and the artifacts must not be published (overall=$($ReleaseRecord.status))"
 } else {
   Write-Warn "Release artifacts complete, but required gates were skipped; overall=$($ReleaseRecord.status), release_ready=false"
 }

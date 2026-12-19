@@ -29,7 +29,13 @@ pub const fn paper_table_size() -> f32 {
 }
 
 /// 屏幕 H1–H6 比值上限（契约 §3.2 的 cap 列，冻结）。
-pub const SCREEN_HEADING_CAP: [f32; 6] = [1.6, 1.4, 1.2, 1.1, 1.1, 1.1];
+/// 正文 16px × 上限 = 32 / 26 / 22 / 19 / 16 / 16（H5/H6 归并到正文档）。
+pub const SCREEN_HEADING_CAP: [f32; 6] = [2.0, 1.625, 1.375, 1.1875, 1.0, 1.0];
+
+/// 屏幕 H1–H6 行高（物理像素，契约 §3.2）。
+/// H1 32px 若沿用正文 26px 会过紧；标题按各自字号给 1.19–1.38 的独立行高，
+/// 其中 H1 = 38px（32 × 1.1875），保证不压到上行正文的下伸部。
+pub const SCREEN_HEADING_LINE_HEIGHT: [f32; 6] = [38.0, 32.0, 28.0, 25.0, 22.0, 22.0];
 
 /// 线宽 rail（3.0）：引用块左竖条、详情竖条。
 pub use crate::tokens::doc::QUOTE_RAIL as rail;
@@ -37,6 +43,32 @@ pub use crate::tokens::doc::QUOTE_RAIL as rail;
 pub use crate::tokens::stroke::HAIRLINE as hairline;
 /// 线宽 caret（2.0）：文本插入光标。
 pub use crate::tokens::surface::CARET_WIDTH as caret;
+
+// ===== 屏幕与导出共用的排版标尺（语义再导出，数值唯一来源仍是 `tokens`）=====
+//
+// HTML 导出曾经在格式串里另写一套 padding/margin 字面量，导致「屏幕上 12×8、
+// 导出里 .4em .6em」这类静默漂移。下面按语义再导出 `tokens` 里的同一批常量，
+// 导出 CSS 只允许引用这里，不得再写第二套数值。
+
+/// 代码卡内边距（12 × 8）。
+pub use crate::tokens::doc::CODE_PAD_X as code_pad_x;
+pub use crate::tokens::doc::CODE_PAD_Y as code_pad_y;
+pub use crate::tokens::doc::HEADING_GAP as heading_gap;
+/// 表格单元格内边距（12 × 8）。
+pub use crate::tokens::doc::TABLE_PAD_X as table_pad_x;
+pub use crate::tokens::doc::TABLE_PAD_Y as table_pad_y;
+/// 相邻块段距（8）、标题后间距（16）、空行高度（8）。
+pub use crate::tokens::doc::{BLANK_LINE_H as blank_line_h, PARA_GAP as para_gap};
+/// 引用块竖条内缩（8）与列表每级缩进（24）。
+pub use crate::tokens::doc::{LIST_INDENT as list_indent, QUOTE_INSET as quote_inset};
+/// Callout 浅底色透明度（10%）。
+pub use crate::tokens::paint::CALLOUT_TINT_ALPHA as callout_tint_alpha;
+/// 正文字号 / 行高（16 / 26）。
+pub use crate::tokens::typography::BODY_LINE_HEIGHT as body_line_height;
+pub use crate::tokens::typography::BODY_SIZE as body_size;
+/// 代码字号 / 行高（14 / 21）。
+pub use crate::tokens::typography::CODE_LINE_HEIGHT as code_line_height;
+pub use crate::tokens::typography::CODE_SIZE as code_size;
 
 /// 标题级别索引：1..=6 直接取；越界（含 0 与 7+）按 6 处理，
 /// 与既有 `heading_size` 的 `_ => 12.5` 一致。
@@ -58,6 +90,11 @@ pub fn screen_heading_scale(level: u8) -> f32 {
     (PAPER_HEADING_PX[idx] / PAPER_BODY_PX).min(SCREEN_HEADING_CAP[idx])
 }
 
+/// 屏幕标题行高（物理像素）：H1 38 / H2 32 / H3 28 / H4 25 / H5–H6 22。
+pub fn screen_heading_line_height(level: u8) -> f32 {
+    SCREEN_HEADING_LINE_HEIGHT[heading_index(level)]
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -66,10 +103,10 @@ mod tests {
     };
     use crate::tokens::typography::BODY_SIZE;
 
-    /// 屏幕比值必须精确等于重构前的字面量（H1–H6）。
+    /// 屏幕比值必须精确等于新字阶（H1–H6：32 / 26 / 22 / 19 / 16 / 16）。
     #[test]
-    fn screen_heading_scale_matches_legacy_literals() {
-        let expected = [1.6f32, 1.4, 1.2, 1.1, 1.1, 1.1];
+    fn screen_heading_scale_matches_contract_targets() {
+        let expected = [2.0f32, 1.625, 1.375, 1.1875, 1.0, 1.0];
         for (i, want) in expected.iter().enumerate() {
             let level = i as u8 + 1;
             assert_eq!(
@@ -104,12 +141,12 @@ mod tests {
         }
     }
 
-    /// 屏幕实际像素（正文 16 × scale）与重构前逐级一致。
+    /// 屏幕实际像素（正文 16 × scale）逐级等于契约目标。
     #[test]
-    fn screen_heading_pixels_match_legacy() {
+    fn screen_heading_pixels_match_contract_targets() {
         assert_eq!(BODY_SIZE, 16.0);
         assert_eq!(PAPER_BODY_PX, 11.0);
-        let expected = [25.6f32, 22.4, 19.2, 17.6, 17.6, 17.6];
+        let expected = [32.0f32, 26.0, 22.0, 19.0, 16.0, 16.0];
         for (i, want) in expected.iter().enumerate() {
             let level = i as u8 + 1;
             let px = BODY_SIZE * screen_heading_scale(level);
@@ -153,5 +190,35 @@ mod tests {
             (paper_table_size() / PAPER_BODY_PX - PAPER_TABLE_RATIO).abs() < 1e-6,
             "纸面表格字号 / 正文必须等于 0.8"
         );
+    }
+
+    /// 导出 CSS 消费的排版标尺必须与屏幕逐值一致（同一来源，不允许导出侧另写一套）。
+    #[test]
+    fn export_metrics_match_screen_tokens() {
+        use super::{
+            blank_line_h, body_line_height, body_size, callout_tint_alpha, code_line_height,
+            code_pad_x, code_pad_y, code_size, heading_gap, list_indent, para_gap, quote_inset,
+            table_pad_x, table_pad_y,
+        };
+        // 字阶：正文 16/26、代码 14/21（契约 §3.1/§3.3）。
+        assert_eq!(body_size, 16.0);
+        assert_eq!(body_line_height, 26.0);
+        assert_eq!(code_size, 14.0);
+        assert_eq!(code_line_height, 21.0);
+        // 段距与标题节奏：段距 8、标题后 16、空行 8（段间基线距 26 + 16 = 42）。
+        assert_eq!(para_gap, 8.0);
+        assert_eq!(blank_line_h, 8.0);
+        assert_eq!(heading_gap, 16.0);
+        assert_eq!(body_line_height + para_gap + blank_line_h, 42.0);
+        // 内边距：代码卡与表格单元格同为 12 × 8。
+        assert_eq!((code_pad_x, code_pad_y), (12.0, 8.0));
+        assert_eq!((table_pad_x, table_pad_y), (12.0, 8.0));
+        // 容器：引用内缩 8、列表缩进 24、Callout tint 10%。
+        assert_eq!(quote_inset, 8.0);
+        assert_eq!(list_indent, 24.0);
+        assert_eq!(callout_tint_alpha, 0.10);
+        // 线宽语义：rail 3 / hairline 1（导出与屏幕共用）。
+        assert_eq!(super::rail, 3.0);
+        assert_eq!(super::hairline, 1.0);
     }
 }

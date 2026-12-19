@@ -397,6 +397,9 @@ keys! {
     PrintSentPagesScreen => "print.sent_pages_screen";
     PrintExportCancelled => "print.export_cancelled";
     PrintErrStartJob => "print.err.start_job";
+    PrintErrCupsUnavailable => "print.err.cups_unavailable";
+    PrintErrCupsSpawn => "print.err.cups_spawn";
+    PrintErrCupsRejected => "print.err.cups_rejected";
     PrintErrInterruptedPartial => "print.err.interrupted_partial";
     PrintErrInterruptedNewPage => "print.err.interrupted_new_page";
     PrintErrInterruptedEnd => "print.err.interrupted_end";

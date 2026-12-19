@@ -1,0 +1,6 @@
+# Windows 发布产物必须静态链接 CRT（/MT），避免目标机缺少 VC++ 运行库。
+# 这是源码级默认值：本地 `cargo build --release` 与 CI 都走同一设置。
+# 注意：显式 RUSTFLAGS 环境变量会覆盖 target.*.rustflags；release.yml 同时
+# 显式设置 RUSTFLAGS，并用 tools/verify/pe_contract.ps1 对最终 exe 做导入表断言。
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

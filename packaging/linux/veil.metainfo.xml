@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>veil.desktop</id>
+  <name>Veil</name>
+  <summary>Local-first Markdown editor</summary>
+  <summary xml:lang="zh_CN">本地优先的 Markdown 编辑器</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Veil is a local-first Markdown editor: no account, no telemetry, no network by default.</p>
+    <p xml:lang="zh_CN">Veil 是本地优先的 Markdown 编辑器：无账号、无遥测、默认不联网。</p>
+    <ul>
+      <li>Single binary, software rendering, no WebView</li>
+      <li>Tables, code blocks, math, Mermaid diagrams, images</li>
+      <li>Export to HTML and PDF</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">veil.desktop</launchable>
+  <url type="homepage">https://github.com/31i45/veil</url>
+  <url type="bugtracker">https://github.com/31i45/veil/issues</url>
+  <developer id="io.github.veil">
+    <name>Veil Contributors</name>
+  </developer>
+  <categories>
+    <category>Office</category>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>markdown</keyword>
+    <keyword>editor</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="3.1.5" date="2026-12-18">
+      <description>
+        <p>Linux packaging preview: deb/rpm layout, desktop entry and AppStream metadata.</p>
+      </description>
+    </release>
+  </releases>
+</component>

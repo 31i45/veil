@@ -19,6 +19,8 @@ pub const HEAD_H: f32 = 38.0;
 pub const FOOT_H: f32 = 108.0;
 /// 快照行基准高（时间 + 大小两行）。
 pub const ROW_H: f32 = 46.0;
+/// 空态/错态两行文案的行距：跟随 UI 字阶（18 + 8），不随正文行高（26）漂移。
+pub const EMPTY_LINE_H: f32 = typography::UI_LINE_HEIGHT + crate::tokens::space::S;
 /// 内边距基准值：与全部浮层同一 surface 令牌。
 pub const PAD: f32 = crate::theme::surface::PADDING;
 /// 操作按钮基准高。

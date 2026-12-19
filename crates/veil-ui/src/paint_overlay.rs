@@ -256,14 +256,20 @@ impl App {
             }
             if is_current {
                 // 左内侧 accent 指示条：文字缩进与 x 不因指示条挪动。
-                let bar_h = (row.h - 12.0 * scale).max(3.0);
+                let bar_h = (row.h - crate::tokens::paint::INDICATOR_INSET_Y * scale)
+                    .max(crate::tokens::paint::INDICATOR_MIN_H);
                 frame.fill_rounded_rect(
-                    (panel.x + 4.0 * scale).round() as i32,
+                    (panel.x + crate::tokens::paint::INDICATOR_INSET_X * scale).round() as i32,
                     (row.y + (row.h - bar_h) / 2.0).round() as i32,
-                    (3.0 * scale).max(1.0) as u32,
+                    (crate::tokens::paint::INDICATOR_W * scale).max(1.0) as u32,
                     bar_h.ceil() as u32,
-                    1.5 * scale,
-                    [theme.accent[0], theme.accent[1], theme.accent[2], 255],
+                    crate::tokens::paint::INDICATOR_RADIUS * scale,
+                    [
+                        theme.accent_fg[0],
+                        theme.accent_fg[1],
+                        theme.accent_fg[2],
+                        255,
+                    ],
                 );
             }
             let (level, text) = {
@@ -288,12 +294,13 @@ impl App {
         // 起止均从条目区顶端开始，不进入标题区。
         if count > 0 && max_scroll > 0.0 {
             let top = outline::rows_top(panel, scale);
-            let bottom = panel.y + panel.h - 4.0 * scale;
+            let bottom = panel.y + panel.h - crate::tokens::paint::PANEL_BOTTOM_INSET * scale;
             let track_h = (bottom - top).max(0.0);
             if track_h > 0.0 {
-                let track_x = panel.x + panel.w - 6.0 * scale;
-                let track_w = (3.0 * scale).max(1.0) as u32;
-                let radius = 1.5 * scale;
+                let track_x =
+                    panel.x + panel.w - crate::tokens::paint::PANEL_SCROLL_TRACK_RIGHT * scale;
+                let track_w = (crate::tokens::paint::PANEL_SCROLL_TRACK_W * scale).max(1.0) as u32;
+                let radius = crate::tokens::paint::PANEL_SCROLL_TRACK_RADIUS * scale;
                 frame.fill_rounded_rect(
                     track_x.round() as i32,
                     top.round() as i32,
@@ -428,14 +435,20 @@ impl App {
                 );
             }
             if selected {
-                let bar_h = (row.h - 14.0 * scale).max(3.0);
+                let bar_h = (row.h - crate::tokens::paint::INDICATOR_INSET_Y_HISTORY * scale)
+                    .max(crate::tokens::paint::INDICATOR_MIN_H);
                 frame.fill_rounded_rect(
-                    (panel.x + 4.0 * scale).round() as i32,
+                    (panel.x + crate::tokens::paint::INDICATOR_INSET_X * scale).round() as i32,
                     (row.y + (row.h - bar_h) / 2.0).round() as i32,
-                    (3.0 * scale).max(1.0) as u32,
+                    (crate::tokens::paint::INDICATOR_W * scale).max(1.0) as u32,
                     bar_h.ceil() as u32,
-                    1.5 * scale,
-                    [theme.accent[0], theme.accent[1], theme.accent[2], 255],
+                    crate::tokens::paint::INDICATOR_RADIUS * scale,
+                    [
+                        theme.accent_fg[0],
+                        theme.accent_fg[1],
+                        theme.accent_fg[2],
+                        255,
+                    ],
                 );
             }
             let time = self
@@ -446,7 +459,7 @@ impl App {
                 .cloned()
                 .unwrap_or_else(|| crate::app::format_unix_ms_utc(0));
             let bytes = self.ui_state.history.entries[index].bytes;
-            let text_w = (row.w - 8.0 * scale).max(0.0);
+            let text_w = (row.w - crate::tokens::paint::HISTORY_TEXT_INSET * scale).max(0.0);
             let time_label = crate::view::history::fit_label(&time, text_w, scale);
             if let Some(label) = self.ui_state.chrome.labels.get_or_insert(
                 &mut self.engine,
@@ -458,8 +471,8 @@ impl App {
                     &label.pixels,
                     label.w,
                     label.h,
-                    (row.x + 4.0 * scale).round() as i32,
-                    (row.y + 7.0 * scale).round() as i32,
+                    (row.x + crate::tokens::paint::HISTORY_TEXT_INSET_X * scale).round() as i32,
+                    (row.y + crate::tokens::paint::HISTORY_LABEL_INSET_Y * scale).round() as i32,
                 );
             }
             let mut meta = crate::view::history::format_size(bytes);
@@ -468,7 +481,7 @@ impl App {
             }
             let meta_label = crate::view::history::fit_label(&meta, text_w, scale);
             let color = if current == Some(index) {
-                theme.accent
+                theme.accent_fg
             } else {
                 theme.muted
             };
@@ -478,12 +491,14 @@ impl App {
                 color,
                 scale,
             ) {
-                let ly = row.y + row.h - label.h as f32 - 7.0 * scale;
+                let ly = row.y + row.h
+                    - label.h as f32
+                    - crate::tokens::paint::HISTORY_LABEL_INSET_Y * scale;
                 frame.blit(
                     &label.pixels,
                     label.w,
                     label.h,
-                    (row.x + 4.0 * scale).round() as i32,
+                    (row.x + crate::tokens::paint::HISTORY_TEXT_INSET_X * scale).round() as i32,
                     ly.round() as i32,
                 );
             }
@@ -522,7 +537,8 @@ impl App {
                         label.w,
                         label.h,
                         (panel.x + crate::view::history::PAD * scale).round() as i32,
-                        (body_top + i as f32 * 22.0 * scale).round() as i32,
+                        (body_top + i as f32 * crate::view::history::EMPTY_LINE_H * scale).round()
+                            as i32,
                     );
                 }
             }
@@ -531,10 +547,11 @@ impl App {
         // 滚动指示（仅列表溢出时）
         if max_scroll > 0.0 && rows_h > 0.0 {
             let top_y = crate::view::history::rows_top(panel, scale);
-            let track_h = rows_h - 4.0 * scale;
-            let track_x = panel.x + panel.w - 6.0 * scale;
-            let track_w = (3.0 * scale).max(1.0) as u32;
-            let radius = 1.5 * scale;
+            let track_h = rows_h - crate::tokens::paint::PANEL_BOTTOM_INSET * scale;
+            let track_x =
+                panel.x + panel.w - crate::tokens::paint::PANEL_SCROLL_TRACK_RIGHT * scale;
+            let track_w = (crate::tokens::paint::PANEL_SCROLL_TRACK_W * scale).max(1.0) as u32;
+            let radius = crate::tokens::paint::PANEL_SCROLL_TRACK_RADIUS * scale;
             frame.fill_rounded_rect(
                 track_x.round() as i32,
                 top_y.round() as i32,
@@ -597,7 +614,8 @@ impl App {
         }
 
         // 底部操作区（恢复/删除/清空 + 撤销提示）
-        let btn_r = crate::theme::surface::corner_radius(scale).min(6.0 * scale);
+        let btn_r = crate::theme::surface::corner_radius(scale)
+            .min(crate::tokens::paint::HISTORY_BUTTON_RADIUS_MAX * scale);
         for (action, rect) in [
             (crate::view::history::HistoryAction::Restore, l.restore),
             (crate::view::history::HistoryAction::Delete, l.delete),
@@ -766,7 +784,7 @@ impl App {
             .collect();
 
         // 输入行：占位提示 / 过滤串（保留尾部，正在输入的一端）+ IME 组合串
-        let imid = l.input.y + l.input.h * 0.5;
+        let imid = l.input.y + l.input.h * crate::tokens::paint::HALF;
         let input_y = |h: u32| (imid - h as f32 / 2.0).round() as i32;
         let mut qw = 0.0;
         if query.is_empty() {
@@ -880,7 +898,11 @@ impl App {
             } else {
                 hint
             };
-            let hint_shown = quick_open::fit_label(&hint, row.w * 0.45, scale);
+            let hint_shown = quick_open::fit_label(
+                &hint,
+                row.w * crate::tokens::paint::QUICK_HINT_WIDTH_RATIO,
+                scale,
+            );
             let hint_w = if hint_shown.is_empty() {
                 0.0
             } else {
@@ -1097,7 +1119,7 @@ impl App {
                 [bg[0], bg[1], bg[2], DROP_DIM_ALPHA]
             },
         );
-        let pad = (12.0 * scale).round() as u32;
+        let pad = (crate::tokens::paint::DROP_PAD * scale).round() as u32;
         let Some(lab) =
             self.ui_state
                 .chrome
@@ -1148,8 +1170,10 @@ impl App {
             let bg = crate::tokens::palette::surface_base(&self.input_state.theme);
             frame.fill_rect(cx as i32, top as i32, w, h, [bg[0], bg[1], bg[2], 255]);
             frame.blit(&px, w, h, cx as i32, top as i32);
-            let underline = (self.input_state.scale * 2.0).round().max(2.0) as u32;
-            let accent = self.input_state.theme.accent;
+            let underline = (self.input_state.scale * 2.0)
+                .round()
+                .max(crate::tokens::paint::IME_UNDERLINE_MIN) as u32;
+            let accent = self.input_state.theme.accent_fg;
             frame.fill_rect(
                 cx as i32,
                 (cy + ch) as i32 - underline as i32,

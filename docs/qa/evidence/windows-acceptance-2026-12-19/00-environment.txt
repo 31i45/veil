@@ -1,0 +1,18 @@
+# 环境（只读采集）
+date_utc: 2026-12-19T02:36:08Z
+host: Linux 6.18.5 x86_64
+os: PRETTY_NAME="Debian GNU/Linux 13 (trixie)" NAME="Debian GNU/Linux" VERSION_ID="13" VERSION="13 (trixie)" VERSION_CODENAME=trixie DEBIAN_VERSION_FULL=13.7 ID=debian HOME_URL="https://www.debian.org/" SUPPORT_URL="https://www.debian.org/support" BUG_REPORT_URL="https://bugs.debian.org/" 
+rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
+cargo: cargo 1.99.1 (5f94df478 2026-08-27)
+windows_std_target: /home/trae/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-pc-windows-msvc/lib/libstd-3854312d46c17a37.rlib
+clang-cl: MISSING
+lld-link: MISSING
+llvm-ar: MISSING
+llvm-ranlib: MISSING
+llvm-rc: MISSING
+rc.exe: MISSING
+wine: MISSING
+ISCC: MISSING
+pwsh: 7.4.6 (仅用于脚本语法解析与 Linux 演练；不是 Windows PowerShell)
+cargo-xwin: cargo-xwin-xwin 0.25.0
+note: 沙箱无 KVM/GPU/Windows 桌面，无法执行真机项、SmartScreen、Mica、DPI 切换、IME、GDI 打印或安装器编译。

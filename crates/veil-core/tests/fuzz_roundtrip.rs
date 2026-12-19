@@ -266,6 +266,9 @@ fn short_roundtrip_matrix() {
 #[ignore = "长跑 fuzz，本地/夜间执行：cargo test -p veil-core --release --test fuzz_roundtrip -- --ignored"]
 fn long_roundtrip_matrix() {
     run_matrix(2000, 200);
+    // 探针清单 tools/verify/probe-manifest.json 要求该探针输出 PROBE 行：
+    // 它是"真的跑完 2000×200"的唯一机器可验证证据，避免提前 return 被记成 PASS。
+    println!("PROBE name=long_roundtrip metric=seeds value=2000 unit=count scope=2000x200");
 }
 
 #[test]

@@ -10,18 +10,18 @@
 
 | 视图/场景 | 状态 | 文案 key（或“无”） | 颜色语义 | 可操作（按钮或键位） | 是否持久 | 现有实现位置（文件:函数） |
 |---|---|---|---|---|---|---|
-| 正文文档区 | 空 | `doc.empty_hint`（空文档首行引导） | 中性（`muted`） | 直接输入；`Ctrl+O` 打开已有文件 | 否（提示不落盘；正文内容随保存写入） | `crates/veil-ui/src/paint.rs::paint_empty_hint`（`render` 调用） |
-| 正文文档区 | 加载 | 不适用（打开/保存为同步 I/O，无分片加载态） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/document/doc_state.rs::open_path_now` |
-| 正文文档区 | 错误 | `modal.open_failed.title/body`、`modal.save_failed.*`、`modal.save_as_failed.*`（按操作区分） | 危险（错误模态标题/徽标） | 模态按钮：重试（R）/ 重新选择 / 取消（Esc） | 否（失败不写目标文件；修改仍留在编辑器） | `crates/veil-ui/src/document/doc_state.rs::show_open_error`、`show_error_modal` |
-| 正文文档区 | 降级 | 图片失败/远程被阻止 → alt 文本；公式失败 → TeX 源码 + 块右上角 `math.render_failed_hint`；`Ctrl+/` 源码模式 | 中性（alt/源码按正文色）+ 危险（公式失败提示） | `Ctrl+/` 切源码模式；点击图片可重新加载 | 否（源码模式为会话态，不写配置） | `crates/veil-ui/src/paint.rs::ensure_layouts_range`、`ensure_math_range`、`math_failure_notice`；`crates/veil-ui/src/view/layout.rs::fenced_subs` |
+| 正文文档区 | 空 | `doc.empty_hint`（空文档首行引导） | 中性（`muted`） | 直接输入；`Ctrl+O` 打开已有文件 | 否（提示不落盘；正文内容随保存写入） | `crates/veil-ui/src/paint/text.rs::paint_empty_hint`（`render` 调用） |
+| 正文文档区 | 加载 | 不适用（打开/保存为同步 I/O，无分片加载态） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/document/doc_state/open.rs::open_path_now` |
+| 正文文档区 | 错误 | `modal.open_failed.title/body`、`modal.save_failed.*`、`modal.save_as_failed.*`（按操作区分） | 危险（错误模态标题/徽标） | 模态按钮：重试（R）/ 重新选择 / 取消（Esc） | 否（失败不写目标文件；修改仍留在编辑器） | `crates/veil-ui/src/document/doc_state/open.rs::show_open_error`、`crates/veil-ui/src/document/doc_state/dialog.rs::show_error_modal` |
+| 正文文档区 | 降级 | 图片失败/远程被阻止 → alt 文本；公式失败 → TeX 源码 + 块右上角 `math.render_failed_hint`；`Ctrl+/` 源码模式 | 中性（alt/源码按正文色）+ 危险（公式失败提示） | `Ctrl+/` 切源码模式；点击图片可重新加载 | 否（源码模式为会话态，不写配置） | `crates/veil-ui/src/paint/text.rs::ensure_layouts_range`、`ensure_math_range`、`math_failure_notice`；`crates/veil-ui/src/view/layout/block.rs::fenced_subs` |
 | 查找/替换 | 空 | 无命中计数 `i/n`（`empty_fg`）；空查询占位 `search.placeholder` / `search.replace_placeholder` | 中性（`muted`；无命中时 ‹/› 用 `disabled_fg` 置灰） | 继续输入；Esc 关闭；无命中时翻页按钮禁用 | 否（查询串与开关为会话态） | `crates/veil-ui/src/view/search_view.rs::paint_search` |
 | 查找/替换 | 加载 | 不适用（每次输入同步扫描，无异步加载） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/view/search_strategy.rs::find_all` / `find_all_regex` |
 | 查找/替换 | 错误 | `search.regex_error`（计数区）+ 查询串危险色 | 危险（`theme.danger`） | 点击 `.*` 关闭正则，或修正模式；Esc 关闭 | 否（`regex`/`case_sensitive` 为会话态） | `crates/veil-ui/src/view/search_view.rs::paint_search` |
 | 查找/替换 | 降级 | 不适用（扫描只有“非法正则”一种失败，已归入错误态） | 不适用 | 不适用 | 不适用 | — |
 | 快速打开 | 空 | `quick_open.empty.no_candidates` / `quick_open.empty.no_match` / `command_palette.empty` | 中性（`muted`） | 继续输入；Esc 关闭 | 否（候选为临时态） | `crates/veil-ui/src/paint_overlay.rs::paint_quick` + `crates/veil-ui/src/view/quick_open.rs::empty_message_for` |
-| 快速打开 | 加载 | 不适用（打开时同步列目录；5000 文件实测约 13 ms，release，见 `docs/qa/w11-load-state-measurement.md`） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/interaction.rs::refresh_quick` |
-| 快速打开 | 错误 | `quick_open.read_failed`（目录列表读取失败） | 危险（`theme.danger`） | Esc 关闭后重新打开（`Ctrl+P`）重试 | 否（失败态随浮层关闭清空） | `crates/veil-ui/src/interaction.rs::refresh_quick` + `crates/veil-ui/src/paint_overlay.rs::paint_quick` |
-| 快速打开 | 降级 | 不适用（无降级通道；草稿无目录时只列最近文件属正常子集） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/interaction.rs::refresh_quick` |
+| 快速打开 | 加载 | 不适用（打开时同步列目录；5000 文件实测约 13 ms，release，见 `docs/qa/w11-load-state-measurement.md`） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/interaction/panels.rs::refresh_quick` |
+| 快速打开 | 错误 | `quick_open.read_failed`（目录列表读取失败） | 危险（`theme.danger`） | Esc 关闭后重新打开（`Ctrl+P`）重试 | 否（失败态随浮层关闭清空） | `crates/veil-ui/src/interaction/panels.rs::refresh_quick` + `crates/veil-ui/src/paint_overlay.rs::paint_quick` |
+| 快速打开 | 降级 | 不适用（无降级通道；草稿无目录时只列最近文件属正常子集） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/interaction/panels.rs::refresh_quick` |
 | 大纲 | 空 | `outline.empty` | 中性（`muted`） | `Ctrl+Shift+O` 关闭；Esc | 否 | `crates/veil-ui/src/paint_overlay.rs::paint_outline` |
 | 大纲 | 加载 | 不适用（条目从已解析块派生，无独立 I/O；5000 标题块枚举 0.34 ms） | 不适用 | 不适用 | 不适用 | 文档索引（`document` 解析产物） |
 | 大纲 | 错误 | 不适用（无 I/O，纯派生不会失败；解析异常由正文区错误态承接） | 不适用 | 不适用 | 不适用 | — |
@@ -34,35 +34,35 @@
 | 图片预览 | 加载 | 无（仅压暗遮罩；位图未就绪时不画标题/提示） | 中性 | Esc / 点击遮罩关闭 | 否 | `crates/veil-ui/src/view/image_preview.rs::paint` |
 | 图片预览 | 错误 | `image.preview_unavailable`（位图缺失） | 中性（`tokens::state::empty_fg`） | Esc / 点击遮罩关闭 | 否 | `crates/veil-ui/src/view/image_preview.rs::paint` |
 | 图片预览 | 降级 | 不适用（`zoom ≤ 0` 视为适应窗口，属正常路径） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/view/image_preview.rs::image_rect` |
-| 设置弹窗 | 空 | `settings.font_no_match`（字体候选弹层无匹配） | 中性（`muted`） | 继续输入；Esc 关闭候选弹层 | 否（候选为临时态） | `crates/veil-ui/src/view/settings.rs::paint_font_picker` |
-| 设置弹窗 | 加载 | 不适用（字体列表与字段值均本地同步构造） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/view/settings.rs::paint` |
-| 设置弹窗 | 错误 | `notice.config_not_saved`（保存配置失败）；非法数值提交时夹取，无独立错误态 | 危险（错误 notice） | 修正后再次“确定”保存 | 否（失败未写配置文件） | `crates/veil-ui/src/app.rs::save_config` |
-| 设置弹窗 | 降级 | `notice.config_ignored`（未知键）/ `notice.config_invalid`（解析失败 → 默认配置） | 次要（info notice） | 手动修正配置文件后重启 | 是（问题源在用户配置文件，未自动改写） | `crates/veil-ui/src/app.rs::App::new`（`config.load` 分支） |
-| 导出（HTML / PDF / 打印） | 空 | `notice.output_empty_document`（空文档守卫，菜单项同时禁用） | 危险（错误 notice） | 先输入内容；空文档时菜单/快捷键 no-op | 否（不产生文件） | `crates/veil-ui/src/interaction_menu.rs::output_allowed` |
-| 导出（HTML / PDF / 打印） | 加载 | 不适用（HTML 同步生成；PDF/打印同步分页排版，无进度条，大文档会阻塞 UI） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/document/doc_state.rs::export_now`；`crates/veil/src/platform/print.rs::build_print_layout` |
-| 导出（HTML / PDF / 打印） | 错误 | HTML：`modal.export_failed.*` + `notice.export_failed`；PDF：`modal.export_pdf_failed.*`；打印：`modal.print_failed.*` + `print.err.*`；取消：`notice.export_cancelled` | 危险（错误模态 + 错误 notice） | 弹窗“重试（R）/ 取消（Esc）”；取消导出为正常提示 | 否（失败不写目标文件；临时文件会清理） | `crates/veil-ui/src/document/doc_state.rs::export_now`；`crates/veil/src/platform/print.rs::export_pdf_error`、`print_error` |
+| 设置弹窗 | 空 | `settings.font_no_match`（字体候选弹层无匹配） | 中性（`muted`） | 继续输入；Esc 关闭候选弹层 | 否（候选为临时态） | `crates/veil-ui/src/view/settings/paint.rs::paint_font_picker` |
+| 设置弹窗 | 加载 | 不适用（字体列表与字段值均本地同步构造） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/view/settings/paint.rs::paint` |
+| 设置弹窗 | 错误 | `notice.config_not_saved`（保存配置失败）；非法数值提交时夹取，无独立错误态 | 危险（错误 notice） | 修正后再次“确定”保存 | 否（失败未写配置文件） | `crates/veil-ui/src/app/theme_config.rs::save_config` |
+| 设置弹窗 | 降级 | `notice.config_ignored`（未知键）/ `notice.config_invalid`（解析失败 → 默认配置） | 次要（info notice） | 手动修正配置文件后重启 | 是（问题源在用户配置文件，未自动改写） | `crates/veil-ui/src/app/mod.rs::App::new`（`config.load` 分支） |
+| 导出（HTML / PDF / 打印） | 空 | `notice.output_empty_document`（空文档守卫，菜单项同时禁用） | 危险（错误 notice） | 先输入内容；空文档时菜单/快捷键 no-op | 否（不产生文件） | `crates/veil-ui/src/interaction_menu/flags.rs::output_allowed` |
+| 导出（HTML / PDF / 打印） | 加载 | 不适用（HTML 同步生成；PDF/打印同步分页排版，无进度条，大文档会阻塞 UI） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/document/doc_state/export.rs::export_now`；`crates/veil/src/platform/print.rs::build_print_layout` |
+| 导出（HTML / PDF / 打印） | 错误 | HTML：`modal.export_failed.*` + `notice.export_failed`；PDF：`modal.export_pdf_failed.*`；打印：`modal.print_failed.*` + `print.err.*`；取消：`notice.export_cancelled` | 危险（错误模态 + 错误 notice） | 弹窗“重试（R）/ 取消（Esc）”；取消导出为正常提示 | 否（失败不写目标文件；临时文件会清理） | `crates/veil-ui/src/document/doc_state/export.rs::export_now`；`crates/veil/src/platform/print.rs::export_pdf_error`、`print_error` |
 | 导出（HTML / PDF / 打印） | 降级 | HTML：公式失败 → `<pre class="math-source">`；缺失 Mermaid 预览 → `export.mermaid_unavailable` 注释 + 源码块。PDF/打印：图片/公式失败 → alt/源码文本；Mermaid 无数据 → 源码代码块 | 危险（HTML 公式源码）/ 中性（PDF 文本降级、Mermaid 源码） | 导出前先预览公式与 Mermaid；失败可修正后重新导出 | 是（降级结果写入导出文件） | `crates/veil/src/export/`（`head` 的 `math-source` 样式、`assets` 的 Mermaid 分支）；`crates/veil/src/platform/pdf_layout/media.rs::mermaid_block` |
-| 远程图片（正文内） | 空 | 不适用（文档不含远程图片时不产生任何占位） | 不适用 | 不适用 | 不适用 | —（`crates/veil-ui/src/paint.rs::ensure_layouts_range`） |
-| 远程图片（正文内） | 加载 | 无（首次遇见图发起请求，未就绪按 alt 文本占位） | 中性（alt 用正文色） | 等待；被阻止时可在设置开启“允许远程图片” | 否（待处理/缓存只在内存） | `crates/veil-ui/src/paint.rs::ensure_layouts_range`、`request_remote_image`；`crates/veil-ui/src/app.rs::poll_remote_images` |
-| 远程图片（正文内） | 错误 | `notice.remote_image_failed`（状态栏错误提示），正文降级为 alt | 危险（错误 notice）+ 中性 alt | 检查 URL/网络；或在设置中允许远程图片后重试 | 否（`remote_failed` 为内存缓存） | `crates/veil-ui/src/paint.rs::ensure_layouts_range`；`crates/veil-ui/src/app.rs::poll_remote_images` |
-| 远程图片（正文内） | 降级 | 关闭“允许远程图片” → alt 文本；切换时 `notice.remote_images_blocked` / `notice.remote_images_allowed` | 次要（info notice）+ 中性 alt | 设置或菜单“允许远程图片”（写入配置） | 是（`allow_remote_images` 持久化到配置文件） | `crates/veil-ui/src/app.rs::toggle_remote_images`；`crates/veil-ui/src/paint.rs::ensure_layouts_range` |
-| Mermaid（正文内） | 空 | `mermaid.empty_hint`（“空 Mermaid 块 — 点击插入模板”） | 中性（正文色） | 点击/光标进入后经右键菜单插入模板 | 是（插入模板会改文档） | `crates/veil-ui/src/view/layout.rs::fenced_subs` |
-| Mermaid（正文内） | 加载 | 无（自动渲染请求进行中，块暂按源码显示） | 中性 | 等待；可右键预览当前源码图 | 否 | `crates/veil-ui/src/app.rs::trigger_mermaid_auto` |
-| Mermaid（正文内） | 错误 | `notice.mermaid_render_failed`（含原因） | 危险（错误 notice） | 修改源码后自动重试；右键“在 mermaid.live 打开”/预览 | 否（连续失败计数在内存） | `crates/veil-ui/src/app.rs::poll_remote_images`（Mermaid 结果分支） |
-| Mermaid（正文内） | 降级 | `notice.mermaid_source_too_large`（源码 >128 KiB 跳过渲染，保留源码） | 危险（错误 notice） | 精简源码后自动重试 | 否 | `crates/veil-ui/src/app.rs::trigger_mermaid_auto` |
+| 远程图片（正文内） | 空 | 不适用（文档不含远程图片时不产生任何占位） | 不适用 | 不适用 | 不适用 | —（`crates/veil-ui/src/paint/text.rs::ensure_layouts_range`） |
+| 远程图片（正文内） | 加载 | 无（首次遇见图发起请求，未就绪按 alt 文本占位） | 中性（alt 用正文色） | 等待；被阻止时可在设置开启“允许远程图片” | 否（待处理/缓存只在内存） | `crates/veil-ui/src/paint/text.rs::ensure_layouts_range`、`request_remote_image`；`crates/veil-ui/src/app/assets.rs::poll_remote_images` |
+| 远程图片（正文内） | 错误 | `notice.remote_image_failed`（状态栏错误提示），正文降级为 alt | 危险（错误 notice）+ 中性 alt | 检查 URL/网络；或在设置中允许远程图片后重试 | 否（`remote_failed` 为内存缓存） | `crates/veil-ui/src/paint/text.rs::ensure_layouts_range`；`crates/veil-ui/src/app/assets.rs::poll_remote_images` |
+| 远程图片（正文内） | 降级 | 关闭“允许远程图片” → alt 文本；切换时 `notice.remote_images_blocked` / `notice.remote_images_allowed` | 次要（info notice）+ 中性 alt | 设置或菜单“允许远程图片”（写入配置） | 是（`allow_remote_images` 持久化到配置文件） | `crates/veil-ui/src/app/theme_config.rs::toggle_remote_images`；`crates/veil-ui/src/paint/text.rs::ensure_layouts_range` |
+| Mermaid（正文内） | 空 | `mermaid.empty_hint`（“空 Mermaid 块 — 点击插入模板”） | 中性（正文色） | 点击/光标进入后经右键菜单插入模板 | 是（插入模板会改文档） | `crates/veil-ui/src/view/layout/block.rs::fenced_subs` |
+| Mermaid（正文内） | 加载 | 无（自动渲染请求进行中，块暂按源码显示） | 中性 | 等待；可右键预览当前源码图 | 否 | `crates/veil-ui/src/app/assets.rs::trigger_mermaid_auto` |
+| Mermaid（正文内） | 错误 | `notice.mermaid_render_failed`（含原因） | 危险（错误 notice） | 修改源码后自动重试；右键“在 mermaid.live 打开”/预览 | 否（连续失败计数在内存） | `crates/veil-ui/src/app/assets.rs::poll_remote_images`（Mermaid 结果分支） |
+| Mermaid（正文内） | 降级 | `notice.mermaid_source_too_large`（源码 >128 KiB 跳过渲染，保留源码） | 危险（错误 notice） | 精简源码后自动重试 | 否 | `crates/veil-ui/src/app/assets.rs::trigger_mermaid_auto` |
 | 公式（正文内） | 空 | 不适用（空公式无内容，按源码空块显示，无专门空态文案） | 不适用 | 不适用 | 不适用 | — |
-| 公式（正文内） | 加载 | 不适用（`ensure_math_range` 同步渲染；未就绪即显示源码） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/paint.rs::ensure_math_range` |
-| 公式（正文内） | 错误 | `math.render_failed_hint`（块右上角小字，不改布局） | 危险（`theme.danger`） | 改源码或删除公式后自动重试 | 否（`math_failed` 为内存缓存） | `crates/veil-ui/src/paint.rs::ensure_math_range` + `math_failure_notice` |
-| 公式（正文内） | 降级 | 无（TeX 源码即降级形态）；光标进入公式块或源码模式时显示源码 | 中性 | 移动光标出块，或 `Ctrl+/` 切源码模式 | 否（源码模式为会话态） | `crates/veil-ui/src/paint.rs::math_shows_image`、`render` |
+| 公式（正文内） | 加载 | 不适用（`ensure_math_range` 同步渲染；未就绪即显示源码） | 不适用 | 不适用 | 不适用 | `crates/veil-ui/src/paint/text.rs::ensure_math_range` |
+| 公式（正文内） | 错误 | `math.render_failed_hint`（块右上角小字，不改布局） | 危险（`theme.danger`） | 改源码或删除公式后自动重试 | 否（`math_failed` 为内存缓存） | `crates/veil-ui/src/paint/text.rs::ensure_math_range` + `math_failure_notice` |
+| 公式（正文内） | 降级 | 无（TeX 源码即降级形态）；光标进入公式块或源码模式时显示源码 | 中性 | 移动光标出块，或 `Ctrl+/` 切源码模式 | 否（源码模式为会话态） | `crates/veil-ui/src/paint/text.rs::math_shows_image`、`render` |
 
 ## 二、已实现（本轮关闭的缺口）
 
 | 编号 | 原缺口 | 修复 | 位置 | 测试 |
 |---|---|---|---|---|
-| G1 | 公式渲染失败只写 stderr 并降级源码，无界面提示 | 失败块右上角绘制一行 `math.render_failed_hint`（`theme.danger` 小字），不新增弹窗、不改布局高度；光标进入块内按源码编辑时不叠加提示 | `crates/veil-ui/src/paint.rs::math_failure_notice`（渲染循环 `BlockKind::Math` 分支） | `app_tests/media.rs::math_render_failure_degrades_to_source` |
-| G2 | 快速打开的目录读取失败被 `.ok()` 吞掉，与“无候选”同貌 | `refresh_quick` 记录 `read_failed`；浮层空结果改用 `quick_open.read_failed`（危险色），Esc 关闭后重新打开即重试 | `crates/veil-ui/src/interaction.rs::refresh_quick`、`paint_overlay.rs::paint_quick`、`view/quick_open.rs::empty_notice` | `view/quick_open.rs::read_failure_is_distinct_from_empty_and_marked_as_error`、`app_tests/persist.rs::quick_open_surfaces_directory_read_failure` |
+| G1 | 公式渲染失败只写 stderr 并降级源码，无界面提示 | 失败块右上角绘制一行 `math.render_failed_hint`（`theme.danger` 小字），不新增弹窗、不改布局高度；光标进入块内按源码编辑时不叠加提示 | `crates/veil-ui/src/paint/text.rs::math_failure_notice`（渲染循环 `BlockKind::Math` 分支） | `app_tests/media.rs::math_render_failure_degrades_to_source` |
+| G2 | 快速打开的目录读取失败被 `.ok()` 吞掉，与“无候选”同貌 | `refresh_quick` 记录 `read_failed`；浮层空结果改用 `quick_open.read_failed`（危险色），Esc 关闭后重新打开即重试 | `crates/veil-ui/src/interaction/panels.rs::refresh_quick`、`paint_overlay.rs::paint_quick`、`view/quick_open.rs::empty_notice` | `view/quick_open.rs::read_failure_is_distinct_from_empty_and_marked_as_error`、`app_tests/persist.rs::quick_open_surfaces_directory_read_failure` |
 | G3 | 图片预览位图缺失时静默只剩遮罩 | 保留遮罩并居中绘制 `image.preview_unavailable`，取 `tokens::state::empty_fg` 中性色（缺失非错误操作，不用危险色） | `crates/veil-ui/src/view/image_preview.rs::paint` | `view/image_preview.rs::missing_bitmap_hint_is_neutral_and_localized`、`app_tests/app.rs::image_preview_missing_bitmap_draws_neutral_hint` |
-| G5 | PDF 页边距：PDF 夹取 5–60 mm，配置/设置允许 0–50 mm，0–5 mm 被静默提升 | 统一为 **5–50 mm**：`EXPORT_MARGIN_MM_MIN/MAX` 单一常量，配置解析夹取、设置字段范围与 apply 夹取、`PageGeom::a4` 全部共用；设置弹窗标签同步为 5–50 | `crates/veil-ui/src/theme.rs`、`view/settings.rs`、`crates/veil/src/platform/pdf_layout/mod.rs::PageGeom::a4` | `theme.rs::export_margin_clamps_to_shared_pdf_interval`、`view/settings.rs::export_margin_field_range_matches_pdf_interval`、`pdf_layout.rs::page_margin_clamps_to_shared_interval` |
+| G5 | PDF 页边距：PDF 夹取 5–60 mm，配置/设置允许 0–50 mm，0–5 mm 被静默提升 | 统一为 **5–50 mm**：`EXPORT_MARGIN_MM_MIN/MAX` 单一常量，配置解析夹取、设置字段范围与 apply 夹取、`PageGeom::a4` 全部共用；设置弹窗标签同步为 5–50 | `crates/veil-ui/src/theme/parse.rs`、`crates/veil-ui/src/view/settings/mod.rs`、`crates/veil/src/platform/pdf_layout/mod.rs::PageGeom::a4` | `theme/parse.rs::export_margin_clamps_to_shared_pdf_interval`、`view/settings/mod.rs::export_margin_field_range_matches_pdf_interval`、`crates/veil/src/platform/pdf_layout/tests/layout.rs::page_margin_clamps_to_shared_interval` |
 
 G5 选型理由：保留 PDF 的 5 mm 下限（防止内容贴边/落入打印机不可打印区），把配置与设置 UI 的下限从 0 提升到 5；若允许 0 mm，则多数打印机实际无法输出，等于放开无效版式。
 
@@ -110,7 +110,7 @@ G5 选型理由：保留 PDF 的 5 mm 下限（防止内容贴边/落入打印�
 | 项 | 现象 | 来源 | 为何接受 | 证据 |
 |---|---|---|---|---|
 | 系统打印的字体替换度量 | Microsoft Print to PDF 输出把字体替换为驱动自带的 `CIDFont+F1/F2`（Type0/Identity-H）；行内代码后的标点间距与原生导出 PDF 存在极小差异（例：`cargo test --workspace 。` 比原生多一个视觉空隙） | 打印驱动 / 系统字体替换，非 Veil 排版参数 | 未造成断行、越界、缺字或内容丢失；文本可提取、页数正确。强行统一需要嵌入自备字体并放弃系统打印链路，代价与风险大于收益 | [w10-output-pipeline-evidence.md §4.1](../qa/w10-output-pipeline-evidence.md)；`docs/qa/evidence/w10-2026-11-27/print-to-pdf.pdf`、`print-pdf-mupdf-p1..4.png` |
-| 打印输出与原生导出的体积差 | 修复前原生导出 4 页 10,262,757 B，系统打印 401 KB | 原生导出曾把 Mermaid 位图以未压缩 RGB 写入；打印驱动自行压缩 | 体积差本身不是排版错误。原生导出已在 Task 6.1 改为 Flate 压缩（合成同尺寸位图 9,986,400 B → 80,765 B）；系统打印保持驱动行为 | 同上；`crates/veil/src/platform/pdf.rs::write_image_xobject` |
+| 打印输出与原生导出的体积差 | 修复前原生导出 4 页 10,262,757 B，系统打印 401 KB | 原生导出曾把 Mermaid 位图以未压缩 RGB 写入；打印驱动自行压缩 | 体积差本身不是排版错误。原生导出已在 Task 6.1 改为 Flate 压缩（合成同尺寸位图 9,986,400 B → 80,765 B）；系统打印保持驱动行为 | 同上；`crates/veil/src/platform/pdf/writer.rs::write_image_xobject` |
 
 ## 七、有预算的观察项
 

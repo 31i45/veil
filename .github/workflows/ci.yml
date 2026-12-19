@@ -4,10 +4,27 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# 同分支重复 push 取消旧 run，避免两个 run 抢同一批 runner 造成时序假红。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # 1) 日常门禁：格式 / 全量测试 / 金样 / 短跑 fuzz / clippy / 许可 / SBOM / deny /
+  #    CommonMark & GFM 一致性。对应 qa.md 的 G-CI-01..11 + P0-03..P0-09。
+  # ---------------------------------------------------------------------------
   gate:
-    runs-on: windows-latest
+    runs-on: windows-2022
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -16,27 +33,30 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
 
-      # 与 release.yml 同理：缓存恢复的指纹可能比 checkout 源码更新，导致复用
-      # 旧测试二进制而出现假绿/假红。只清工作区 crate，保留依赖缓存。
+      # 逃逸变量守卫：UPDATE_GOLDEN / QA_ALLOW_FAIL / VEIL_CARGO 在 CI 中无条件失败。
+      # Rust 测试内部有同样的断言，所以"跳过这一步"并不能绕过。
+      - name: 逃逸变量守卫
+        run: python tools/verify/env_guard.py --ci
+
+      # 缓存恢复的指纹可能比 checkout 源码更新，导致复用旧测试二进制而出现假绿/假红。
       - name: 清理工作区产物
         run: cargo clean -p veil -p veil-ui -p veil-core -p veil-mermaid-offline
 
+      # --locked：Cargo.toml 变更而 Cargo.lock 未更新时必须失败。
       - name: 格式检查
         run: cargo fmt --all -- --check
 
       - name: 全量测试
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
-      # 结构回归：AST/行内金样与确定性 fuzz 本来也会被全量测试跑到；
-      # 单独列出是为了失败时快速定位，不改变门禁语义。
       - name: AST 结构金样
-        run: cargo test -p veil-core --test ast_snapshot -- --nocapture
+        run: cargo test -p veil-core --locked --test ast_snapshot -- --nocapture
 
       - name: 确定性 fuzz（短跑）
-        run: cargo test -p veil-core --test fuzz_roundtrip -- --nocapture
+        run: cargo test -p veil-core --locked --test fuzz_roundtrip -- --nocapture
 
       - name: Clippy（零警告）
-        run: cargo clippy --workspace --all-features --all-targets -- -D warnings
+        run: cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 
       - name: 第三方许可清单新鲜度
         shell: pwsh
@@ -44,19 +64,261 @@ jobs:
 
       - name: 生成 SBOM（CycloneDX）
         shell: pwsh
-        run: pwsh -NoProfile -File tools/sbom.ps1
+        run: pwsh -NoProfile -File tools/sbom.ps1 -OutFile target/sbom/veil.cdx.json
 
-      # 选用 cargo install 而不是 Docker 型 action：本仓库只在 windows-latest 上构建，
-      # 直接安装 cargo-deny 与 tools/release.ps1 的 `cargo deny check` 口径一致。
       - name: 依赖审计（cargo-deny）
         run: |
           cargo install cargo-deny --locked
           cargo deny check
 
-      # 一致性基线只升不降：任一指标低于 conformance.rs 顶部常量即失败。
-      # 单独跑一次以打印各套数字，便于在 CI 日志中定位退化来源。
       - name: CommonMark 一致性门禁
-        run: cargo test -p veil-core --test conformance -- --nocapture
+        run: cargo test -p veil-core --locked --test conformance -- --nocapture
 
       - name: GFM 扩展一致性门禁
-        run: cargo test -p veil-core --test gfm_conformance -- --nocapture
+        run: cargo test -p veil-core --locked --test gfm_conformance -- --nocapture
+
+      - name: 归档本 job 证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-gate-${{ github.run_id }}
+          path: |
+            target/sbom/veil.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 2) 体积预算（红队 ST6 第 2 项）：原 release.yml 的体积门禁被移到 local perf_gate，
+  #    等于 CI 不再守 14 MB 硬上限。这里独立成 job，不与性能混跑。
+  # ---------------------------------------------------------------------------
+  size-budget:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 清理工作区产物
+        run: cargo clean -p veil
+
+      - name: 构建 release 产物
+        run: cargo build --release --bin veil --locked
+
+      - name: 体积与禁用依赖预算
+        shell: pwsh
+        run: |
+          $exe = 'target/release/veil.exe'
+          if (-not (Test-Path $exe)) { Write-Host 'SIZE-BUDGET FAIL reason=exe-missing'; exit 1 }
+          $size = (Get-Item $exe).Length
+          $budget = 14 * 1024 * 1024
+          Write-Host ("SIZE actual={0} budget={1} headroom={2}" -f $size, $budget, ($budget - $size))
+          if ($size -gt $budget) {
+            Write-Host 'SIZE-BUDGET VERDICT=FAIL reason=size-over-budget'
+            exit 1
+          }
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $exe))
+          $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+          $required = @('QuickJS', 'linkedom', 'mermaid')
+          $missing = @($required | Where-Object { -not $text.Contains($_) })
+          if ($missing.Count -gt 0) {
+            Write-Host ("SIZE-BUDGET VERDICT=FAIL reason=missing-markers markers={0}" -f ($missing -join ','))
+            exit 1
+          }
+          Write-Host 'SIZE-BUDGET VERDICT=PASS'
+
+      - name: 归档体积证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-size-budget-${{ github.run_id }}
+          path: target/release/veil.exe
+          if-no-files-found: warn
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 3) 测试写盘守卫（红队 ST6 第 1、7 项）：测试运行后工作树必须**完全洁净**。
+  #    任何被改写的文件都判失败，不只是金样/摘要三条路径。
+  # ---------------------------------------------------------------------------
+  writes-guard:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 逃逸变量守卫
+        run: python tools/verify/env_guard.py --ci
+
+      - name: 清理工作区产物
+        run: cargo clean -p veil -p veil-core -p veil-ui -p veil-mermaid-offline
+
+      - name: 运行完整测试套件（全 workspace）
+        run: cargo test --workspace --locked
+
+      - name: 断言工作树未被测试改写（全量洁净）
+        shell: pwsh
+        run: |
+          $dirty = @(git status --porcelain)
+          if ($dirty.Count -gt 0) {
+            Write-Host 'FAIL: 测试运行改写了工作树——门禁不得生成自己的判据，也不得留下产物。'
+            $dirty | ForEach-Object { Write-Host "  $_" }
+            Write-Host ''
+            $critical = @('docs/qa/adjacency-digest.txt')
+            $touched = @($dirty | Where-Object {
+              $p = ($_ -replace '^\s*\S+\s+', '').Trim('"')
+              ($critical -contains $p) -or $p.StartsWith('docs/qa/golden/') -or $p.StartsWith('crates/veil-core/tests/golden/')
+            })
+            if ($touched.Count -gt 0) {
+              Write-Host '其中金样/摘要被改写。独立重建命令（需工单号）：'
+              Write-Host "  pwsh -NoProfile -File tools/verify/rebuild-digest.ps1 -Approval <工单号>"
+            }
+            Write-Host '其余写入应改为写 target/（属实现侧改动）。'
+            exit 1
+          }
+          Write-Host 'PASS: 工作树完全洁净'
+
+      - name: 归档本 job 证据
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path target/writes-guard | Out-Null
+          git status --porcelain | Out-File -FilePath target/writes-guard/git-status.txt -Encoding utf8
+      - name: 上传证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-writes-guard-${{ github.run_id }}
+          path: target/writes-guard/git-status.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 3) release / CI 同构门禁（红队 ST6 第 3、5 项）：直接解析 release.yml，
+  #    缺 fmt / --all-features / --locked / 探针 / 性能 / 逃逸守卫，或冒烟不是
+  #    -Mode release + 交互 runner，一律失败。release.yml 本身不在本分支修改。
+  # ---------------------------------------------------------------------------
+  release-parity:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: 逃逸变量守卫
+        run: python tools/verify/env_guard.py --ci
+      - name: release.yml × ci.yml 差异断言
+        shell: pwsh
+        run: |
+          python tools/verify/release_parity.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # ---------------------------------------------------------------------------
+  # 4) ignored 探针：PR 只跑 tier=pr（便宜、确定性）。清单驱动，且清单会与源码
+  #    里真实的 #[ignore] 集合双向对账。interactive 层见 qa-interactive.yml。
+  # ---------------------------------------------------------------------------
+  probes:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 逃逸变量守卫
+        run: python tools/verify/env_guard.py --ci
+
+      - name: 清理工作区产物
+        run: cargo clean -p veil -p veil-core -p veil-ui -p veil-mermaid-offline
+
+      - name: 探针清单校验（含源码 #[ignore] 对账，只列不跑）
+        run: python tools/verify/probe_gate.py --list --tier pr
+
+      - name: ignored 探针（tier=pr）
+        shell: pwsh
+        run: |
+          python tools/verify/probe_gate.py --tier pr --report target/probe/probe-gate-pr.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 归档本 job 证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-probes-${{ github.run_id }}
+          path: target/probe/probe-gate-pr.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 5) 门禁自检：证明"门禁会变红"（清单 ±1 行 / 源码注入 ignored / 0 passed /
+  #    缺 PROBE / SKIP 折算 / 累加伪造 / 假 cargo / YAML 与 .ps1 语法）。
+  # ---------------------------------------------------------------------------
+  selftest:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@v2
+      - name: 固定 PyYAML 版本（自检不得因镜像差异改变绿/红）
+        run: |
+          python -m pip install --disable-pip-version-check "pyyaml==6.0.3"
+          python -c "import yaml, sys; print('PYYAML', yaml.__version__); sys.exit(0 if yaml.__version__ == '6.0.3' else 1)"
+      - name: 逃逸变量守卫
+        run: python tools/verify/env_guard.py --ci
+      - name: 门禁自检（严格模式：依赖缺失即失败）
+        shell: pwsh
+        run: |
+          python tools/verify/qa_gates_selftest.py --strict
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: 归档自检日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-selftest-${{ github.run_id }}
+          path: tools/verify/*.py
+          if-no-files-found: warn
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # 6) 信号汇总：把"哪些层已判定、哪些层 NOT RUN"显式打印，避免交互/性能层缺席
+  #    被读成绿。这里只做声明，不替代任何真门禁。
+  # ---------------------------------------------------------------------------
+  signal-summary:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    needs: [gate, size-budget, writes-guard, release-parity, probes, selftest]
+    if: always()
+    steps:
+      - name: 分层信号表
+        shell: pwsh
+        run: |
+          Write-Host 'QA LAYER SIGNAL'
+          Write-Host '  gate            = 由本 workflow 判定（fmt/全量测试/clippy/CommonMark/GFM；边界守卫在测试内）'
+          Write-Host '  size-budget     = 由本 workflow 判定（14 MiB 上限 + 禁用依赖标记）'
+          Write-Host '  writes-guard    = 由本 workflow 判定（工作树全量洁净）'
+          Write-Host '  release-parity  = 由本 workflow 判定（release.yml 必须同构）'
+          Write-Host '  probes(pr)      = 由本 workflow 判定（tier=pr 4 条）'
+          Write-Host '  interactive     = NOT_RUN（见 .github/workflows/qa-interactive.yml，需交互 runner）'
+          Write-Host '  perf(4 项)      = NOT_RUN（见 qa-interactive.yml，需固定规格机器）'
+          Write-Host '  tier-0 冒烟     = NOT_RUN（见 qa-interactive.yml；无交互 runner 时打印 RELEASE SMOKE NOT RUN）'
+          Write-Host '  NOTE: NOT_RUN 不等于 PASS；发布证据包缺失上述层即视为未验证。'
+          $failed = @()
+          if ('${{ needs.gate.result }}' -ne 'success') { $failed += 'gate' }
+          if ('${{ needs.size-budget.result }}' -ne 'success') { $failed += 'size-budget' }
+          if ('${{ needs.writes-guard.result }}' -ne 'success') { $failed += 'writes-guard' }
+          if ('${{ needs.release-parity.result }}' -ne 'success') { $failed += 'release-parity' }
+          if ('${{ needs.probes.result }}' -ne 'success') { $failed += 'probes' }
+          if ('${{ needs.selftest.result }}' -ne 'success') { $failed += 'selftest' }
+          if ($failed.Count -gt 0) {
+            Write-Host "QA LAYER RESULT=FAIL failed=$($failed -join ',')"
+            exit 1
+          }
+          Write-Host 'QA LAYER RESULT=PASS（interactive 层仍为 NOT_RUN，未被本表判定）'

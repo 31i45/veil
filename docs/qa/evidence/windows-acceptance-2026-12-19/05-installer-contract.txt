@@ -1,0 +1,29 @@
+PASS  iss contains: AppId={{00420A86-79F1-4485-ABB5-40BB8C2868E9}
+PASS  iss contains: PrivilegesRequired=lowest
+PASS  iss contains: PrivilegesRequiredOverridesAllowed=dialog commandline
+PASS  iss contains: DefaultDirName={autopf}\Veil
+PASS  iss contains: ArchitecturesAllowed=x64compatible
+PASS  iss contains: ArchitecturesInstallIn64BitMode=x64compatible
+PASS  iss contains: ChangesAssociations=yes
+PASS  iss contains: CloseApplications=yes
+PASS  iss contains: RestartApplications=no
+PASS  iss contains: UninstallDisplayName=Veil {#AppVersion}
+PASS  iss contains: SetupIconFile={#RepoRoot}\icons\veil.ico
+PASS  iss contains: VersionInfoOriginalFileName=veil-setup-{#AppVersion}{#ArtifactSuffix}.exe
+PASS  iss contains: Name: "associate"
+PASS  iss contains: Parameters: "/register /quiet"
+PASS  iss contains: Parameters: "/unregister /quiet"
+PASS  iss contains: Root: HKLM; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "Veil.Markdown"
+PASS  iss HKLM association entries >= 6 (got 7)
+PASS  every HKLM entry is admin-mode + association-task gated
+PASS  iss never writes UserChoice (no default-app hijack)
+PASS  iss never sets .md default value
+PASS  portable.ps1 contains: veil.portable
+PASS  portable.ps1 contains: SHA-256 mismatch
+PASS  portable.ps1 contains: Compress-Archive
+PASS  portable.ps1 contains: veil-portable-$Version.zip
+PASS  lib.rs contains: fn apply_portable_home
+PASS  lib.rs contains: fn portable_home
+PASS  lib.rs contains: veil.portable
+
+27/27 checks passed

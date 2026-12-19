@@ -1,0 +1,148 @@
+name: QA Interactive
+
+# interactive 层与 CI 分离呈现（红队 ST6 第 10 项）：本 workflow 的失败不应淹没
+# ci.yml 的普通信号，但也**不得**用 continue-on-error 伪装成绿。
+#
+# 本层承载三件在任何托管 runner 上都无法成立的门禁：
+#   1. tier-0 严格冒烟（-Mode release：窗口可见 / 标题 / 1 秒预算）
+#   2. 四项性能预算（首帧 / 击键 p99 / RSS / 全量排版）
+#   3. 全量 ignored 探针（tier=interactive，20 条）
+#
+# 就绪条件：自托管交互 Windows runner（label: self-hosted, windows, veil-interactive）。
+# 未就绪时本 workflow **显式失败**并打印 RELEASE SMOKE NOT RUN，绝不降级成绿。
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * *'
+
+concurrency:
+  group: qa-interactive
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # 自托管 job 在无 runner 时只会永远排队、永不红（红队 ST6 第 1 项）。
+  # 本预检**只保证**：仓库变量已配置、且其 JSON 标签数组与 interactive 的 runs-on
+  # 是同一个、且包含 self-hosted/windows。
+  # **不保证** runner 在线，也不保证不会排队——GitHub 没有"查 runner 在线"的公开接口。
+  # 因此"未排队"必须在发布检查单里由人确认，不能由本 workflow 声称已保证。
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: 检查交互 runner 是否已登记
+        id: check
+        shell: bash
+        run: |
+          echo "vars.VEIL_INTERACTIVE_RUNNER=${{ vars.VEIL_INTERACTIVE_RUNNER }}"
+          echo "vars.VEIL_INTERACTIVE_READY=${{ vars.VEIL_INTERACTIVE_READY }}"
+          if [ -z "${{ vars.VEIL_INTERACTIVE_RUNNER }}" ]; then
+            echo "::error::QA INTERACTIVE NOT_RUN reason=runner-label-unset"
+            echo "RELEASE SMOKE NOT RUN"
+            echo "  必需仓库变量 VEIL_INTERACTIVE_RUNNER=[\"self-hosted\",\"windows\",\"veil-interactive\"]（JSON 数组）"
+            echo "  缺失时 interactive job 会无限排队；这里直接失败，避免出现'永不红'的假象"
+            echo "  注意：本预检只校验变量与标签绑定，不校验 runner 是否在线（GitHub 无此接口）"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          # 变量必须与 runs-on: fromJSON(...) 是同一个，且必须真的指向自托管 Windows 交互机。
+          labels='${{ vars.VEIL_INTERACTIVE_RUNNER }}'
+          echo "runner labels = $labels"
+          python3 -c 'import json,sys; v=json.loads(sys.argv[1]); sys.exit(0 if isinstance(v,list) and v else 1)' "$labels" || {
+            echo "::error::QA INTERACTIVE NOT_RUN reason=runner-label-not-json-array"
+            echo "RELEASE SMOKE NOT RUN"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+          case "$labels" in
+            *self-hosted*) ;;
+            *) echo "::error::QA INTERACTIVE NOT_RUN reason=runner-label-missing-self-hosted"; echo "RELEASE SMOKE NOT RUN"; exit 1 ;;
+          esac
+          case "$labels" in
+            *windows*) ;;
+            *) echo "::error::QA INTERACTIVE NOT_RUN reason=runner-label-missing-windows"; echo "RELEASE SMOKE NOT RUN"; exit 1 ;;
+          esac
+          if [ "${{ vars.VEIL_INTERACTIVE_READY }}" != "true" ]; then
+            echo "::error::QA INTERACTIVE NOT_RUN reason=ready-flag-unset"
+            echo "RELEASE SMOKE NOT RUN"
+            echo "  必需仓库变量 VEIL_INTERACTIVE_READY=true 且 runner 在线"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+  interactive:
+    needs: preflight
+    # 标签与 preflight 校验的是同一个变量：避免"变量存在但 runner 标签不匹配 → 永久排队"。
+    runs-on: ${{ fromJSON(vars.VEIL_INTERACTIVE_RUNNER) }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 交互桌面就绪检查
+        shell: pwsh
+        run: |
+          $session = (Get-Process -Id $PID).SessionId
+          Write-Host "QA INTERACTIVE session_id=$session"
+          if ($session -eq 0) {
+            Write-Host 'RELEASE SMOKE NOT RUN reason=session-0'
+            Write-Host '  detail=Session 0 无法断言窗口/标题/1 秒预算，本层拒绝在零断言下通过'
+            Write-Host '  required=window-visible,title-match,launch-budget<=1000ms,first-frame<100ms,keystroke-p99<16ms,rss<300MB,full-layout<300ms'
+            exit 1
+          }
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 逃逸变量守卫
+        run: python tools/verify/env_guard.py --ci
+
+      - name: 清理工作区产物
+        run: cargo clean -p veil -p veil-ui -p veil-core -p veil-mermaid-offline
+
+      - name: 构建 release 产物
+        run: cargo build --release --bin veil --locked
+
+      - name: tier-0 严格冒烟（-Mode release）
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe `
+            -ExpectedTitlePattern '^veil' -MaxLaunchMs 1000 -Mode release
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host 'RELEASE SMOKE NOT RUN（或断言失败）：发布不得继续'
+            exit $LASTEXITCODE
+          }
+
+      - name: 四项性能预算（tier=interactive）
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File tools/verify/perf_gate.ps1 -Tier interactive -SkipBuild `
+            -OutFile target/perf/perf-gate-interactive.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: ignored 探针（tier=interactive）
+        shell: pwsh
+        run: |
+          python tools/verify/probe_gate.py --tier interactive --report target/probe/probe-gate-interactive.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 归档证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-interactive-${{ github.run_id }}
+          path: |
+            target/perf/perf-gate-interactive.md
+            target/probe/probe-gate-interactive.json
+          if-no-files-found: warn
+          retention-days: 90

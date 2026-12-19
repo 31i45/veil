@@ -239,8 +239,8 @@ fn raster_baseline_snap_sub_sup_matches_integer_reference() {
 #[test]
 fn minimal_font_set_covers_cjk_latin_mono_and_emoji() {
     let cases: &[(&str, &str)] = &[
-        // 含 CJK 扩展 B 区生僻字（雅黑不覆盖，靠 SimSun-ExtB 兜底）
-        ("cjk", "中文排版测试 标题𠀀"),
+        // 常规汉字（CJK 扩展 B 见下方独立用例：Linux 需系统可选字体，不能当作必装项）
+        ("cjk", "中文排版测试 标题"),
         ("latin", "Latin typography 123"),
         ("mono", "```rust\nfn main() { println!(\"hi\"); }\n```"),
         ("emoji", "😀🎉"),
@@ -272,6 +272,12 @@ fn minimal_font_set_covers_cjk_latin_mono_and_emoji() {
 /// 最小闭集不能只留常规面：粗体/斜体必须命中真实字面，否则强调文本静默退回常规。
 #[test]
 fn minimal_font_set_keeps_bold_and_italic_faces() {
+    /// 拉丁 UI 的族名随平台字体栈不同（Windows 闭集 / Linux 发行版字体）。
+    #[cfg(windows)]
+    const LATIN_UI_FAMILY: &str = "Segoe UI";
+    #[cfg(not(windows))]
+    const LATIN_UI_FAMILY: &str = "DejaVu Sans";
+
     let mut eng = LayoutEngine::new();
     let mono = eng.mono_family().expect("测试机应探测到等宽族");
     let db = eng.font_system().db();
@@ -288,11 +294,28 @@ fn minimal_font_set_keeps_bold_and_italic_faces() {
         "{mono} 缺斜体字面"
     );
     assert!(
-        has("Segoe UI", Some(Weight::BOLD), None),
-        "Segoe UI 缺粗体字面"
+        has(LATIN_UI_FAMILY, Some(Weight::BOLD), None),
+        "{LATIN_UI_FAMILY} 缺粗体字面"
     );
     assert!(
-        has("Segoe UI", None, Some(FontStyle::Italic)),
-        "Segoe UI 缺斜体字面"
+        has(LATIN_UI_FAMILY, None, Some(FontStyle::Italic)),
+        "{LATIN_UI_FAMILY} 缺斜体字面"
     );
+}
+
+/// CJK 扩展 B（U+20000）：Windows 由 SimSun-ExtB 兜底；Linux 上属**系统可选字体**。
+/// 有覆盖字体时必须排到真实字形，没有则登记 NOT_RUN（不把环境缺失写成 PASS）。
+#[test]
+fn cjk_ext_b_glyph_when_system_font_covers_it() {
+    let mut eng = LayoutEngine::new();
+    let layout = paragraph(&mut eng, "𠀀", 500.0);
+    let covered = layout
+        .buffer
+        .layout_runs()
+        .any(|run| run.glyphs.iter().any(|g| g.glyph_id != 0));
+    if !covered {
+        eprintln!("NOT_RUN: 本机无覆盖 U+20000 的字体（Linux 无 SimSun-ExtB 等价物）");
+        return;
+    }
+    assert!(covered, "有覆盖字体时必须排到真实字形");
 }

@@ -1,0 +1,9 @@
+# 基线校验
+patch: /trae/shared/agv2_9b7eb35ef559cd4d6729ab615becdaf10b50a772/veil-p1/veil-p1-integrated-r19.patch
+822141db59f6cec11af86e7e0766036ed6c1e3a41c8bc42c8fc0fb6109e751fd  /trae/shared/agv2_9b7eb35ef559cd4d6729ab615becdaf10b50a772/veil-p1/veil-p1-integrated-r19.patch
+expected: 822141db59f6cec11af86e7e0766036ed6c1e3a41c8bc42c8fc0fb6109e751fd
+apply: git apply --index（成功；仅提示 patch 末尾新增空行）
+write-tree: 18f9bdefb9aa24b0c2e4819e048a986f271c0702
+expected_write_tree: 18f9bdefb9aa24b0c2e4819e048a986f271c0702
+base_head: 7ca5f82 (docs(release): record v3.1.5 assets, gates and signing status)
+branch: trae/agent-b35c6a76c4d7ff63

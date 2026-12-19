@@ -385,6 +385,9 @@ zh_entries! {
     PrintSentPagesScreen => "已发送 {} 页到打印机（屏幕渲染）";
     PrintExportCancelled => "导出已取消";
     PrintErrStartJob => "打印失败：无法开始打印作业";
+    PrintErrCupsUnavailable => "打印失败：未找到 CUPS 打印命令 lp（请安装 cups-client）";
+    PrintErrCupsSpawn => "打印失败：无法启动 CUPS 打印命令 lp（{}）";
+    PrintErrCupsRejected => "打印失败：CUPS 拒绝打印作业（lp 退出码 {}）";
     PrintErrInterruptedPartial => "打印中断：部分页面未输出";
     PrintErrInterruptedNewPage => "打印中断：无法开始新页";
     PrintErrInterruptedEnd => "打印中断：无法结束打印作业";

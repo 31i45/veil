@@ -4,21 +4,23 @@
 use super::*;
 
 /// Callout（内置五种 + 自定义）的强调色；非 Callout 块返回 None。
-pub(super) fn callout_accent(kind: &BlockKind) -> Option<[u8; 3]> {
-    match kind {
-        BlockKind::Admonition(ty) => Some(ty.color()),
-        BlockKind::Callout(c) => Some(c.color),
-        _ => None,
-    }
+/// 自定义色在主题层量化为五色闭集，绝不把任意色带进正文视口。
+pub(super) fn callout_accent(kind: &BlockKind, theme: &crate::theme::Theme) -> Option<[u8; 3]> {
+    crate::theme::CalloutPalette::for_theme(theme).accent(kind)
 }
 
 /// Callout 图标（短文本 + 强调色）；普通引用块返回 None。
-pub(super) fn callout_icon(kind: &BlockKind) -> Option<(&str, [u8; 3])> {
-    match kind {
-        BlockKind::Admonition(ty) => Some((ty.icon(), ty.color())),
-        BlockKind::Callout(c) => Some((c.icon.as_str(), c.color)),
-        _ => None,
-    }
+pub(super) fn callout_icon<'a>(
+    kind: &'a BlockKind,
+    theme: &crate::theme::Theme,
+) -> Option<(&'a str, [u8; 3])> {
+    let color = callout_accent(kind, theme)?;
+    let icon = match kind {
+        BlockKind::Admonition(ty) => ty.icon(),
+        BlockKind::Callout(c) => c.icon.as_str(),
+        _ => return None,
+    };
+    Some((icon, color))
 }
 
 /// ▼ 箭头（尖头朝下）：等腰三角形，底在顶部。用 Frame 逐行 fill_rect 画。
@@ -57,9 +59,11 @@ pub(super) fn draw_task_box(
 ) {
     let side = side.max(3);
     let stroke = (scale.round() as i32).max(1).min(side / 2);
-    let radius = (2.0 * scale).max(1.0).min(side as f32 * 0.35);
+    let radius = (2.0 * scale)
+        .max(1.0)
+        .min(side as f32 * crate::tokens::paint::TASK_BOX_RADIUS_RATIO);
     // 描边：外框实色 + 内缩 stroke 的底色/强调色覆盖（src-over 下 stroke 挖空无效）。
-    let border = if done { theme.accent } else { theme.muted };
+    let border = if done { theme.accent_fg } else { theme.muted };
     frame.fill_rounded_rect(
         x,
         y,
@@ -83,13 +87,19 @@ pub(super) fn draw_task_box(
     }
     if done {
         // 对勾：两条斜线（粗细 = stroke），端点按方框比例取，不新增依赖也不用字形。
-        let c = [theme.accent[0], theme.accent[1], theme.accent[2], 255];
+        let c = [
+            theme.accent_fg[0],
+            theme.accent_fg[1],
+            theme.accent_fg[2],
+            255,
+        ];
         let (x0, y0) = (x as f32, y as f32);
         let s = side as f32;
         let p = |fx: f32, fy: f32| (x0 + s * fx, y0 + s * fy);
-        let (ax, ay) = p(0.27, 0.53);
-        let (bx, by) = p(0.44, 0.70);
-        let (cx, cy) = p(0.76, 0.33);
+        let path = crate::tokens::paint::CHECK_PATH;
+        let (ax, ay) = p(path[0].0, path[0].1);
+        let (bx, by) = p(path[1].0, path[1].1);
+        let (cx, cy) = p(path[2].0, path[2].1);
         fill_line(frame, ax as i32, ay as i32, bx as i32, by as i32, stroke, c);
         fill_line(frame, bx as i32, by as i32, cx as i32, cy as i32, stroke, c);
     }
@@ -159,7 +169,7 @@ pub(super) fn paint_code_header(
         b.y.round() as i32,
         b.w.max(1.0) as u32,
         b.h.max(1.0) as u32,
-        (3.0 * scale).max(1.0),
+        (crate::tokens::paint::CODE_HEADER_BUTTON_RADIUS * scale).max(1.0),
         crate::tokens::palette::surface_popup(theme),
     );
     // 1px 描边：四边各一条，避免引入新的绘制原语。
@@ -196,7 +206,7 @@ pub(super) fn paint_code_header(
     // 语言标签右对齐在按钮左侧；未知语言保留 info string 原文。
     if let Some(text) = h.label.as_deref() {
         if let Some(lab) = labels.get_or_insert(engine, text, theme.muted, scale) {
-            let gap = (8.0 * scale).round() as i32;
+            let gap = (crate::tokens::space::S * scale).round() as i32;
             let x = bx - gap - lab.w as i32;
             if x >= content_x as i32 {
                 frame.blit(
@@ -226,15 +236,17 @@ pub(super) fn paint_frontmatter_collapsed(
     h: f32,
 ) {
     let cy = (y + h / 2.0).round() as i32;
-    let ax = x.round() as i32 + (6.0 * scale).round() as i32;
-    let arrow = (7.0 * scale).round().max(5.0) as i32;
+    let ax = x.round() as i32 + (crate::tokens::paint::FM_ARROW_INSET * scale).round() as i32;
+    let arrow = (crate::tokens::paint::FM_ARROW_SIZE * scale)
+        .round()
+        .max(crate::tokens::paint::FM_ARROW_SIZE_MIN) as i32;
     draw_arrow_right(frame, ax, cy, arrow, theme.muted);
-    let tx = ax + arrow + (8.0 * scale).round() as i32;
+    let tx = ax + arrow + (crate::tokens::space::S * scale).round() as i32;
     if let Some(lab) =
         labels.get_or_insert(engine, t(Key::FrontMatterCollapsed), theme.muted, scale)
     {
         frame.blit(&lab.pixels, lab.w, lab.h, tx, cy - lab.h as i32 / 2);
-        let lx = tx + lab.w as i32 + (8.0 * scale).round() as i32;
+        let lx = tx + lab.w as i32 + (crate::tokens::space::S * scale).round() as i32;
         let lw = (x + w).round() as i32 - lx;
         if lw > 0 {
             frame.fill_rect(
@@ -287,14 +299,20 @@ impl App {
         };
         let scale = self.input_state.scale;
         let vp = self.viewport();
-        let line_h = self.engine.doc_line_height() * scale;
+        // 代码块首行按代码行高（21）锚定，不跟正文 26 错位。
+        let line_h =
+            self.engine.doc_line_height() * crate::tokens::typography::CODE_LINE_SCALE * scale;
         let line_top = vp.y + g.top - self.window_state.scroll_y;
         if line_top >= vp.y + vp.h || line_top + line_h <= vp.y {
             return None; // 首行不在视口：不绘制、不可命中
         }
         let pad_x = crate::tokens::doc::CODE_PAD_X * scale;
-        let h = (16.0 * scale).round().max(12.0);
-        let w = (40.0 * scale).round().max(28.0);
+        let h = (crate::tokens::paint::CODE_HEADER_BUTTON_H * scale)
+            .round()
+            .max(crate::tokens::paint::CODE_HEADER_BUTTON_H_MIN);
+        let w = (crate::tokens::paint::CODE_HEADER_BUTTON_W * scale)
+            .round()
+            .max(crate::tokens::paint::CODE_HEADER_BUTTON_W_MIN);
         // 锚定代码卡右上角：卡片宽度跟随最长行（与 code_bg 同源光栅宽度）；
         // 首帧无光栅时回退版心右缘，下一帧即稳定到卡片右缘。
         let base = self.base_key();
@@ -318,7 +336,7 @@ impl App {
         Some(CodeHeaderLayout {
             button: Rect {
                 x: right - w,
-                y: line_top + (line_h - h) * 0.5,
+                y: line_top + (line_h - h) * crate::tokens::paint::HALF,
                 w,
                 h,
             },
@@ -972,9 +990,9 @@ pub(super) fn mermaid_display_size(
     // px_to_pt = 72 / (96 * raster) → CSS px = 位图 px * px_to_pt * 96 / 72。
     // 非法/缺失换算比时按默认光栅倍率 2.0 还原（与 `svg_to_bitmap` 的 clamp 下限一致）。
     let css_per_bmp = if px_to_pt.is_finite() && px_to_pt > 0.0 {
-        px_to_pt * (96.0 / 72.0)
+        px_to_pt * (crate::tokens::paint::PX_PER_INCH / crate::tokens::paint::PT_PER_INCH)
     } else {
-        0.5
+        crate::tokens::paint::HALF
     };
     let ui = if ui_scale.is_finite() && ui_scale > 0.0 {
         ui_scale
@@ -1003,7 +1021,9 @@ pub(super) fn paint_mermaid_loading(
     let Some(lab) = labels.get_or_insert(engine, t(Key::MermaidLoading), theme.muted, scale) else {
         return;
     };
-    let pad_x = (6.0 * scale).round().max(2.0);
+    let pad_x = (crate::tokens::paint::MERMAID_PILL_PAD_X * scale)
+        .round()
+        .max(crate::tokens::paint::MERMAID_PILL_PAD_MIN);
     let pad_y = (2.0 * scale).round().max(1.0);
     let w = lab.w as f32 + pad_x * 2.0;
     let h = lab.h as f32 + pad_y * 2.0;
@@ -1014,7 +1034,7 @@ pub(super) fn paint_mermaid_loading(
         by,
         w.round() as u32,
         h.round() as u32,
-        (h * 0.5).min(4.0 * scale),
+        (h * crate::tokens::paint::HALF).min(crate::tokens::paint::MERMAID_PILL_RADIUS_MAX * scale),
         theme.popup_bg,
     );
     frame.blit(

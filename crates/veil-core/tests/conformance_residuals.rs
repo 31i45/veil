@@ -67,4 +67,6 @@ fn list_commonmark_b_residuals() {
     }
     println!("SUMMARY exact_fail={exact_fail} canon_fail={canon_fail}");
     println!("IDS {}", ids.join(","));
+    // 探针清单要求的机器可验证证据：证明 652 例真的扫完了，而不是提前返回。
+    println!("PROBE name=commonmark_residuals metric=exact_fail value={exact_fail} unit=count");
 }

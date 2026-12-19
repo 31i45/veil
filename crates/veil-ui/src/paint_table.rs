@@ -258,7 +258,7 @@ impl App {
         }
         let avail = (self.content_width() - t.x).max(1.0);
         let max_pan = (t.width - avail).max(0.0);
-        if max_pan <= 0.5 {
+        if max_pan <= crate::tokens::paint::SUB_PIXEL_EPS {
             if !was_wide {
                 // 不需要平移：撤掉宽表模式，按默认（收纳到版心）重新排版。
                 self.ui_state.tables.pan.remove(&id);
@@ -332,7 +332,7 @@ impl App {
         if on_thumb {
             return Some((mx - g.thumb_x, None));
         }
-        let offset = g.thumb_w * 0.5;
+        let offset = g.thumb_w * crate::tokens::paint::HALF;
         let travel = (g.track_w - g.thumb_w).max(1.0);
         let left = (mx - offset).clamp(g.track_x, g.track_x + travel);
         Some((offset, Some(((left - g.track_x) / travel) * g.max_pan)))
@@ -530,7 +530,7 @@ impl App {
         };
         let min = crate::view::table::MIN_COL_WIDTH * self.input_state.scale;
         let width = (self.content_width() - self.table_indent(g.container)).max(min);
-        t.aligns.len() as f32 * min > width + 0.5
+        t.aligns.len() as f32 * min > width + crate::tokens::paint::SUB_PIXEL_EPS
     }
 
     /// 仅排版视口内（含 overscan）的表格网格。

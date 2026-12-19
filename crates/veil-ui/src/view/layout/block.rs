@@ -182,7 +182,9 @@ fn block_subs_kind(
 ) -> Vec<Sub> {
     match kind {
         BlockKind::ListItem { task: Some(_), .. } => {
-            if node_active(block, caret) {
+            // 标记消隐只跟光标所在行：多行项（项内含围栏/多段）不因光标落在
+            // 第 3 行就把整个项打回源码。
+            if line_active(body, block, caret, 0) {
                 return Vec::new();
             }
             // 任务框不再用 `☐`/`☑` 字形（两者字面宽窄不同，勾选/换字族都会改几何）：
@@ -197,8 +199,8 @@ fn block_subs_kind(
             depth,
             task: None,
         } => {
-            // 激活（含块首闭区间）→ 显源码编号，用户可直接改写 Markdown。
-            if node_active(block, caret) {
+            // 激活（光标在标记行）→ 显源码编号，用户可直接改写 Markdown。
+            if line_active(body, block, caret, 0) {
                 return Vec::new();
             }
             // 续块（无标记）不编号：其缩进必然大于标记列（与 list_marker_of 同一判据）。
@@ -232,7 +234,7 @@ fn block_subs_kind(
             vec![Sub::fill(start, end, fill)]
         }
         BlockKind::ListItem { ordered: false, .. } => {
-            if node_active(block, caret) {
+            if line_active(body, block, caret, 0) {
                 return Vec::new();
             }
             match bullet_pos(body) {
@@ -704,18 +706,17 @@ pub(super) fn container_nested_subs(
     if !quote_like && !list_like {
         return (Vec::new(), Vec::new());
     }
-    let block_active = node_active(block, caret);
     let mut subs = Vec::new();
     let mut code = Vec::new();
     let mut off = 0usize;
     let mut in_fence: Option<u8> = None;
     for (idx, line) in body.split_inclusive('\n').enumerate() {
         let visible_end = off + line.trim_end_matches('\n').len();
-        let active = if quote_like {
-            line_active(body, block, caret, idx)
-        } else {
-            block_active
-        };
+        // 逐行 Reveal：标记消隐范围 = 光标所在行，而不是整个容器块。
+        // 列表项可以很长（真实语料里一个项装十几个围栏），块级激活会把整段
+        // 项内容连同围栏标记一起打回源码，屏幕上就是「一堆 ``` 和灰块」；
+        // 引用/提示块一直就是这个口径（`line_active`）。
+        let active = line_active(body, block, caret, idx);
         // 列表项首行标记由 `block_subs` 处理，避免重复替换。
         if list_like && idx == 0 {
             off += line.len();

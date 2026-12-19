@@ -1,0 +1,419 @@
+{
+  "schema_version": 1,
+  "description": "Veil #[ignore] 探针清单：门禁唯一事实源。新增/删除任何 #[ignore] 测试必须同步本文件，counts 门禁会失败。",
+  "expected_total": 24,
+  "expected_unique_tests": 23,
+  "expected_by_tier": {
+    "pr": 4,
+    "interactive": 20
+  },
+  "expected_pr_ids": [
+    "commonmark-residuals",
+    "pathological-eval-loop",
+    "pathological-eval-microtask",
+    "pathological-oom"
+  ],
+  "profiles": {
+    "pr": "debug",
+    "interactive": "release"
+  },
+  "tier_policy": {
+    "pr": "每个 PR / push 都跑：便宜、确定性、不依赖窗口与真实字体（4 行）。",
+    "interactive": "其余 20 行：含时序、内存、窗口与真实字体依赖，只在具备交互桌面与固定规格的 runner 上跑；pr + interactive = 24 行覆盖全部 23 个测试函数。"
+  },
+  "probes": [
+    {
+      "id": "pathological-eval-loop",
+      "test": "pathological_eval_child",
+      "package": "veil-mermaid-offline",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "child",
+      "category": "interrupt",
+      "tier": "pr",
+      "profile": "debug",
+      "timeout_s": 120,
+      "env": {
+        "VEIL_PATHOLOGICAL_EVAL": "loop"
+      },
+      "probe_pattern": "^PROBE name=pathological_eval ",
+      "reason": "QuickJS 死循环必须被 deadline 中断且运行时仍可用；由父测试拉起，门禁也直接拉一次。"
+    },
+    {
+      "id": "pathological-eval-microtask",
+      "test": "pathological_eval_child",
+      "package": "veil-mermaid-offline",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "child",
+      "category": "interrupt",
+      "tier": "pr",
+      "profile": "debug",
+      "timeout_s": 120,
+      "env": {
+        "VEIL_PATHOLOGICAL_EVAL": "microtask"
+      },
+      "probe_pattern": "^PROBE name=pathological_eval ",
+      "reason": "微任务队列死循环必须被同一 deadline 中断；与 loop 模式分开登记，禁止合并。"
+    },
+    {
+      "id": "pathological-oom",
+      "test": "pathological_oom_child",
+      "package": "veil-mermaid-offline",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "child",
+      "category": "oom",
+      "tier": "pr",
+      "profile": "debug",
+      "timeout_s": 120,
+      "env": {
+        "VEIL_PATHOLOGICAL_OOM": "1"
+      },
+      "probe_pattern": "^PROBE name=pathological_oom ",
+      "reason": "8 MiB 堆下渲染失败、恢复上限后同一 Runtime 必须自愈。"
+    },
+    {
+      "id": "commonmark-residuals",
+      "test": "list_commonmark_b_residuals",
+      "package": "veil-core",
+      "target": {
+        "kind": "test",
+        "name": "conformance_residuals"
+      },
+      "kind": "diagnostic",
+      "category": "parser",
+      "tier": "pr",
+      "profile": "debug",
+      "timeout_s": 300,
+      "env": {},
+      "probe_pattern": "^PROBE name=commonmark_residuals ",
+      "reason": "只列 B 维残余，不设 PASS/FAIL；必须输出 PROBE 以证明真的扫完了 652 例。"
+    },
+    {
+      "id": "bench-edit-reparse-history",
+      "test": "bench_edit_reparse_history_100k",
+      "package": "veil-core",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 600,
+      "env": {},
+      "probe_pattern": "^PROBE name=bench_edit_reparse_history",
+      "reason": "10 万字 50 次编辑的 reparse/edit/history 三个回归上限，debug 下无意义。"
+    },
+    {
+      "id": "pathological-inputs-matrix",
+      "test": "pathological_inputs_matrix",
+      "package": "veil-core",
+      "target": {
+        "kind": "test",
+        "name": "pathological"
+      },
+      "kind": "pathological",
+      "category": "parser",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "10 类病态输入（10MB 单行、12 万块、5 千层括号）要求不 panic、不挂起、往返一致；debug 慢且吃内存。"
+    },
+    {
+      "id": "long-roundtrip-matrix",
+      "test": "long_roundtrip_matrix",
+      "package": "veil-core",
+      "target": {
+        "kind": "test",
+        "name": "fuzz_roundtrip"
+      },
+      "kind": "fuzz",
+      "category": "parser",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 3600,
+      "env": {},
+      "probe_pattern": "^PROBE name=long_roundtrip ",
+      "reason": "2000 seeds × 200 edits 长跑；PR 只跑 200×50 的短跑。"
+    },
+    {
+      "id": "perf-50mb-long-doc",
+      "test": "perf_50mb_long_doc",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "memory",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 1800,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "50 MB 中文长文；内存分配失败按 SKIP 处理（allow_skip=true），不得记 PASS。"
+    },
+    {
+      "id": "perf-20k-blocks",
+      "test": "perf_20k_blocks",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "21k 块 300 次真实击键，零丢字 + 保存字节一致 + p95 ≤ 3.5 ms。"
+    },
+    {
+      "id": "perf-keystroke-path",
+      "test": "perf_keystroke_path",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "真实视图全路径（apply + after_edit + paint）p95 ≤ 2.5 ms。"
+    },
+    {
+      "id": "perf-keystroke-attribution",
+      "test": "perf_keystroke_attribution",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE name=perf_keystroke_attribution ",
+      "reason": "分段归因；不设时间上限，只断言结构不变量。"
+    },
+    {
+      "id": "perf-index-subsegments",
+      "test": "perf_index_subsegments",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "refresh_index 4 子段 × 5 档规模；断言子段和为正。"
+    },
+    {
+      "id": "perf-cold-first-edit",
+      "test": "perf_cold_first_edit",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "冷启动构造 + 首编辑 3 次 p50 ≤ 160 ms。"
+    },
+    {
+      "id": "perf-cold-first-edit-prewarmed",
+      "test": "perf_cold_first_edit_prewarmed",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "预热字形后的首编辑对照，p50 ≤ 80 ms；与上一条同口径。"
+    },
+    {
+      "id": "perf-first-edit-after-first-frame",
+      "test": "perf_first_edit_after_first_frame",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "真实生命周期：首帧 p50 ≤ 100 ms、首键 p50 ≤ 3 ms。"
+    },
+    {
+      "id": "perf-huge-scroll",
+      "test": "perf_huge_scroll",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "pathological",
+      "category": "memory",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 1200,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "10 MB 单块连续滚轮 300 格，滚到底仍有内容（nonbg > 1000）。"
+    },
+    {
+      "id": "perf-huge-block",
+      "test": "perf_huge_block",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "pathological",
+      "category": "memory",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 1200,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "1/2/10 MB 单块只排前缀；首键/文末插入 p95 ≤ 70/80/200 ms。"
+    },
+    {
+      "id": "perf-peak-breakdown",
+      "test": "perf_peak_breakdown",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "500 帧峰值定位，断言 apply+after+paint 之和等于峰值帧总耗时。"
+    },
+    {
+      "id": "perf-after-edit-breakdown",
+      "test": "perf_after_edit_breakdown",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 900,
+      "env": {},
+      "probe_pattern": "^PROBE name=perf_after_edit_breakdown ",
+      "reason": "after_edit 6 子步骤拆分，断言子步骤之和等于峰值帧总耗时。"
+    },
+    {
+      "id": "perf-5000-headings",
+      "test": "perf_5000_headings",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 1200,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "5000 标题文档打开 p50 ≤ 200 ms、滚动 p95 ≤ 2.5 ms。"
+    },
+    {
+      "id": "perf-history-5000",
+      "test": "perf_history_5000",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 1200,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "5000 快照版本历史面板打开/关闭 p50 ≤ 25 / 1.2 ms、滚动 p95 ≤ 7 ms。"
+    },
+    {
+      "id": "perf-mixed-media-scroll",
+      "test": "perf_mixed_media_scroll",
+      "package": "veil-ui",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 1200,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "1320 块混合媒体：open ≤400 ms、scroll p95 ≤16.7 ms、jump ≤50 ms、type p95 ≤16.7 ms、RSS <300 MB。"
+    },
+    {
+      "id": "perf-mermaid-cold-warm",
+      "test": "perf_mermaid_cold_warm",
+      "package": "veil",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "perf",
+      "category": "timing",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 1200,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "22 图首次 ≤5000 ms、warm p50 ≤100 ms 且 < 0.5×cold、cache_hits=22。"
+    },
+    {
+      "id": "generate-wave4-sample-pdf",
+      "test": "generate_wave4_sample_pdf",
+      "package": "veil",
+      "target": {
+        "kind": "lib"
+      },
+      "kind": "evidence",
+      "category": "pdf",
+      "tier": "interactive",
+      "profile": "release",
+      "timeout_s": 600,
+      "env": {},
+      "probe_pattern": "^PROBE ",
+      "reason": "需要真实 CJK 字体；缺字体按 SKIP（allow_skip=true）并写明原因，绝不记 PASS。"
+    }
+  ]
+}

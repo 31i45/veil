@@ -205,7 +205,20 @@ pub(crate) mod test_support {
             muted: [160, 160, 160],
             link: [127, 180, 245],
             code_bg: [40, 40, 40],
-            border: [60, 64, 70],
+            // `Theme::dark().chrome_border`（已按 §7 浮层底 1.4 门禁提到 [70,74,80]）。
+            border: [70, 74, 80],
+            // `Theme::dark()` 的 table_head_bg / grid（屏幕表格同源）。
+            table_head: [42, 42, 42],
+            grid: [112, 116, 122],
+            // `CalloutPalette::for_theme(&Theme::dark())`：五色锚点在深底上按门禁
+            // 提亮到 ≥4.5:1（派生关系由 veil-ui 的 callouts 测试钉死，此处只消费结果）。
+            callouts: [
+                [57, 134, 225],
+                [66, 149, 90],
+                [152, 110, 229],
+                [169, 126, 38],
+                [219, 91, 100],
+            ],
             // `Theme::dark()` 的 mark_bg 与 bg 合成后的呈现色（[122,96,0,179] over [30,30,30]）
             mark_bg: [95, 76, 9],
             danger: [255, 130, 130],
@@ -422,17 +435,20 @@ mod tests {
     #[test]
     fn gfm_alert_exports_typed_callout_div() {
         let body = body_of("> [!NOTE]\n> 注意事项\n");
+        // 视觉 wave 1：内置五类的强调色交给导出 CSS（`.callout-note`），
+        // HTML 只带语义类名——深色/HC 因此能拿到按主题提亮的色值。
         assert!(
-            body.starts_with("<div class=\"callout callout-note\" style=\""),
+            body.starts_with("<div class=\"callout callout-note\">"),
             "实际输出: {body}"
         );
-        assert!(body.contains("border-left:4px solid #0969da"), "{body}");
-        assert!(body.contains("background:rgba(9,105,218,0.10)"), "{body}");
         assert!(
-            body.contains("<p class=\"callout-title\" style=\"color:#0969da;"),
-            "{body}"
+            !body.contains("border-left:4px"),
+            "竖条几何必须归 CSS（rail = 3px），不得再内联: {body}"
         );
-        assert!(body.contains("i Note"), "图标 + 标签: {body}");
+        assert!(
+            body.contains("<p class=\"callout-title\">i Note</p>"),
+            "标题只带语义类名: {body}"
+        );
         assert!(body.contains("注意事项"), "{body}");
         assert!(!body.contains("[!NOTE]"), "不得露出标记: {body}");
         assert!(
@@ -443,19 +459,20 @@ mod tests {
 
     #[test]
     fn all_five_alert_types_have_own_class_and_color() {
-        for (ty, class, color) in [
-            ("NOTE", "note", "#0969da"),
-            ("TIP", "tip", "#1a7f37"),
-            ("IMPORTANT", "important", "#8250df"),
-            ("WARNING", "warning", "#9a6700"),
-            ("CAUTION", "caution", "#cf222e"),
+        for (ty, class) in [
+            ("NOTE", "note"),
+            ("TIP", "tip"),
+            ("IMPORTANT", "important"),
+            ("WARNING", "warning"),
+            ("CAUTION", "caution"),
         ] {
             let body = body_of(&format!("> [!{ty}]\n> x\n"));
-            assert!(body.contains(&format!("callout-{class}\"")), "{ty}: {body}");
             assert!(
-                body.contains(&format!("border-left:4px solid {color}")),
+                body.starts_with(&format!("<div class=\"callout callout-{class}\">")),
                 "{ty}: {body}"
             );
+            // 颜色不再内联（否则深色导出会保留浅色锚点）；类名即颜色入口。
+            assert!(!body.contains("style="), "{ty}: 不得内联色值: {body}");
         }
     }
 
@@ -471,7 +488,11 @@ mod tests {
             body.contains("<div class=\"callout callout-fixme\""),
             "{body}"
         );
-        assert!(body.contains("border-left:4px solid #cc0000"), "{body}");
+        // 自定义色无法预置在主题 CSS 里：以内联 `--cal` + 10% tint 下发。
+        assert!(
+            body.contains("style=\"--cal:#cc0000;background:rgba(204,0,0,0.10)\""),
+            "{body}"
+        );
         assert!(body.contains("! 待修复"), "{body}");
         assert!(body.contains("内容"), "{body}");
         assert!(!body.contains("[!FIXME]"), "{body}");
@@ -770,7 +791,9 @@ mod tests {
     #[test]
     fn block_html_keeps_whitelisted_tags_with_safe_attrs() {
         // 块级白名单标签保留语义；on* 与危险 style 声明被剥除。
-        let body = body_of("<pre class=\"x\" onclick=\"alert(1)\" style=\"color:red;position:fixed\">a < b</pre>\n");
+        let body = body_of(
+            "<pre class=\"x\" onclick=\"alert(1)\" style=\"color:red;position:fixed\">a < b</pre>\n",
+        );
         assert!(
             body.contains("<pre class=\"x\" style=\"color:red\">"),
             "{body}"

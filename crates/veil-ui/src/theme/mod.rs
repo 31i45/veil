@@ -13,7 +13,7 @@
 //! export_toc = true
 //! doc_font_family = "system"  # system | sans | serif | mono
 //! doc_font_size = 16     # 正文基准字号（物理像素），夹取 10..=32
-//! doc_line_height = 22   # 正文基准行高（物理像素），夹取 字号..=字号×3
+//! doc_line_height = 26   # 正文基准行高（物理像素），夹取 字号..=字号×3
 //! allow_remote_images = false  # 默认阻止普通远程图片；true = 用户显式允许
 //! tab_width = 4          # 制表符宽度（2 或 4），默认 4
 //! # 图片缓存字节上限固化为常量 DEFAULT_IMAGE_CACHE_LIMIT_MB（200 MiB），不再可配置
@@ -25,9 +25,14 @@
 //! ```
 //! 历史格式的 `[theme]` 段标题行仍被接受但直接跳过，便于旧配置无损升级。
 
+mod callouts;
 mod config;
 mod detect;
 mod parse;
+// 语义 token 层（视觉 wave 1）：内部模块，暂不进 `veil-ui` 公共面（ADR-009 收窄面）。
+// 消费方是本 crate 的测试与后续批次的绘制/导出接线，故豁免「未使用」告警。
+#[allow(dead_code)]
+mod semantic;
 mod tokens;
 
 pub use config::{
@@ -48,8 +53,13 @@ pub use detect::{NativeWindow, SystemTheme, ThemeEnv, WindowEffects};
 pub use parse::{decode_config, parse_config, ui_language_from_config_bytes, ConfigParse};
 #[allow(unused_imports)]
 pub use tokens::{ExportStyle, SurfaceLevel, SyntaxColors, Theme};
+// 语义 token 层（视觉 wave 1）：四入口 + 角色映射。消费方目前在测试与后续批次，
+// 非测试构建下按 `unused_imports` 豁免，避免「已定义未接线」被当成死代码。
+#[allow(unused_imports)]
+pub use semantic::{BorderRole, Semantic, SurfaceRole, TextRole, ThemeFlavor};
 
 pub(crate) use crate::tokens::surface;
+pub(crate) use callouts::CalloutPalette;
 
 #[cfg(test)]
 pub(crate) mod test_support {

@@ -641,6 +641,12 @@ pub enum PrintError {
     ReplaceTarget { detail: String },
     /// 启动打印作业（`StartDocW`）失败。
     StartJob,
+    /// Linux：系统没有 CUPS 打印命令 `lp`（未安装 `cups-client`）。
+    CupsUnavailable,
+    /// Linux：`lp` 进程无法启动（权限、资源等 IO 失败）。
+    CupsSpawn { source: std::io::Error },
+    /// Linux：CUPS 拒绝作业；`exit_code` 为 `lp` 的退出码。
+    CupsRejected { exit_code: i32 },
     /// 打印过程中新起一页（`StartPage`）失败。
     InterruptedNewPage,
     /// 打印页面中途失败（贴帧或 `EndPage`）。
@@ -674,6 +680,13 @@ impl fmt::Display for PrintError {
                 f.write_str(&tf(Key::PrintErrReplaceTarget, &[detail]))
             }
             PrintError::StartJob => f.write_str(t(Key::PrintErrStartJob)),
+            PrintError::CupsUnavailable => f.write_str(t(Key::PrintErrCupsUnavailable)),
+            PrintError::CupsSpawn { source } => {
+                f.write_str(&tf(Key::PrintErrCupsSpawn, &[&source.to_string()]))
+            }
+            PrintError::CupsRejected { exit_code } => {
+                f.write_str(&tf(Key::PrintErrCupsRejected, &[&exit_code.to_string()]))
+            }
             PrintError::InterruptedNewPage => f.write_str(t(Key::PrintErrInterruptedNewPage)),
             PrintError::InterruptedPartial => f.write_str(t(Key::PrintErrInterruptedPartial)),
             PrintError::InterruptedEnd => f.write_str(t(Key::PrintErrInterruptedEnd)),
@@ -687,7 +700,8 @@ impl std::error::Error for PrintError {
         match self {
             PrintError::BackupOld { source }
             | PrintError::WriteTarget { source }
-            | PrintError::WriteTemp { source } => Some(source),
+            | PrintError::WriteTemp { source }
+            | PrintError::CupsSpawn { source } => Some(source),
             PrintError::Pdf(e) => Some(e),
             _ => None,
         }

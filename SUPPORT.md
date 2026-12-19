@@ -21,7 +21,7 @@ if ($actual -ne $expected) { throw "SHA-256 不匹配：预期 $expected，实�
 "SHA-256 核验通过：$actual"
 ```
 
-不要拿其他 Release 的侧车文件核验当前产物。当前发布产物为 **UNSIGNED（未签名）**：发布流水线未配置生产证书，workflow 日志会明确记录 `UNSIGNED`。历史自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`，NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用，**不是跨机或生产信任锚**。可信生产签名与真实 SmartScreen 验证仍为 **NOT RUN**。SHA-256 一致只证明字节完整，不代表发布者信誉。
+不要拿其他 Release 的侧车文件核验当前产物。`v3.1.5` 发布产物为 **UNSIGNED（未签名）**。fail-closed 门禁由 `release-signing` **同批**提供：两个 patch 都合入后，未配置证书会在构建前 `exit 1`，发布前校验 Authenticode；单独应用本 docs patch 时，`release.yml` 仍是旧行为（打印 `UNSIGNED`、`exit 0`、发布前不验签），不能把 fail-closed 当作已生效事实。`ALLOW_UNSIGNED_BETA` 不是绕过开关：它只构建测试用 UNSIGNED-BETA 工件，不发布，最终仍以 `exit 1` 结束。历史自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`，NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用，**不是跨机或生产信任锚**。可信生产签名与真实 SmartScreen 验证仍为 **NOT RUN**。SHA-256 一致只证明字节完整，不代表发布者信誉。
 
 ## 便携升级与移除
 

@@ -25,9 +25,9 @@ use std::hash::{Hash, Hasher};
 pub use block::{list_signature, set_image_alt_fallback, split_row as split_table_row, task_span};
 pub(crate) use model::Block;
 pub use model::{
-    sanitize_style, should_strip_html, AdmonitionType, BlockContainer, BlockId, BlockKind, Callout,
-    CellAlign, HtmlAttrs, HtmlStyle, HtmlTag, ImageAlign, InlineKind, InlineNode, Table, TableCell,
-    HTML_INLINE_WHITELIST,
+    block_html_tag_allowed, sanitize_style, should_strip_html, AdmonitionType, BlockContainer,
+    BlockId, BlockKind, Callout, CellAlign, HtmlAttrs, HtmlStyle, HtmlTag, ImageAlign, InlineKind,
+    InlineNode, Table, TableCell, HTML_BLOCK_TAGS, HTML_INLINE_WHITELIST,
 };
 
 pub(crate) use helpers::parse_inline_fragment;
@@ -51,11 +51,19 @@ pub(crate) struct Syntax {
     blocks: Vec<Block>,
     next_id: u64,
     /// 文档级链接引用表（0c P0-1）：规范化 label → (dest, title) 绝对区间。
-    /// 派生数据：new/reparse 后由 LinkRefDef 块全量重建，不持久化、不进撤销栈。
+    /// 派生数据：new/reparse 后由 LinkRefDef 块按需重建，不持久化、不进撤销栈。
+    /// 重建条件见 `reparse`：只有定义本身被编辑、或被增删/平移时才重建（区间必须
+    /// 跟随字节位移）；纯定义之后的编辑不触碰本表。
     refs: RefMap,
-    /// 派生脚注编号表：id → 编号（1 起）。重建时机与 `refs` 相同——new/reparse 后
-    /// 全量重算，不持久化、不进撤销栈；视图侧以 `footnote_epoch` 摘要参与布局缓存键，
-    /// 保证文首新增引用后文末脚注块编号失效重排。
+    /// 引用表语义代次：规范化 label → dest/title **文本** 的确定性哈希，与定义所在
+    /// 字节区间无关。行内解析（`[x][r]` / shortcut `[r]` / 图片引用）与表格单元格
+    /// 解析都以 `refs` 为输入，故定义内容变化会改变这些块的渲染结果，即使它们的
+    /// 块结构与 BlockId 完全不变。视图层把本代次纳入布局基础键，保证「改定义 →
+    /// 依赖它的块全部重排」，不依赖 `dirty_blocks`（后者只承诺块结构）。
+    ref_epoch: u64,
+    /// 派生脚注编号表：id → 编号（1 起）。new/reparse 后按需全量重算（出现 `[^`
+    /// 或已有脚注时），不持久化、不进撤销栈；视图侧以 `footnote_epoch` 摘要参与
+    /// 布局缓存键，保证文首新增引用后文末脚注块编号失效重排。
     footnote_numbers: std::collections::HashMap<String, usize>,
     /// 编号顺序的 id 列表（下标 + 1 = 编号），供视图按序渲染脚注区。
     footnote_ids: Vec<String>,
@@ -74,6 +82,45 @@ pub(crate) struct Syntax {
     callouts: CalloutRegistry,
 }
 
+/// 引用表语义代次：逐条哈希「规范化 label + dest 文本 + title 文本」，再按条目
+/// XOR 折叠（与 `HashMap` 迭代顺序无关）；空表为 0，非空表避免折叠为 0。
+///
+/// 为什么不含字节区间：在定义之前插入任何字符都会平移区间，但解析语义不变；
+/// 若区间参与代次，定义上方的每次击键都会让全文布局失配（退化为全量重排）。
+/// 反之，label 集合或 dest/title 文本变化（新增/删除定义、改 URL/title）会改变
+/// 行内解析结果，代次必须变化。
+fn refs_epoch(refs: &RefMap, buf: &Buffer) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+
+    fn feed(mut h: u64, s: &str) -> u64 {
+        for b in s.as_bytes() {
+            h = (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    }
+
+    let mut acc = 0u64;
+    for (label, (dest, title)) in refs {
+        let mut h = feed(OFFSET, label);
+        // label/dest 边界与 dest/title 存在性都要编码，避免拼接歧义
+        h = (h ^ 0xFF).wrapping_mul(PRIME);
+        h = feed(h, &buf.slice(dest.start, dest.end));
+        if let Some(t) = title {
+            h = (h ^ 0x01).wrapping_mul(PRIME);
+            h = feed(h, &buf.slice(t.start, t.end));
+        } else {
+            h = h.wrapping_mul(PRIME);
+        }
+        acc ^= h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+    if acc == 0 && !refs.is_empty() {
+        1
+    } else {
+        acc
+    }
+}
+
 impl Syntax {
     pub fn new(buf: &Buffer) -> Self {
         Self::new_with_callouts(buf, &CalloutRegistry::default())
@@ -85,6 +132,7 @@ impl Syntax {
             blocks: Vec::new(),
             next_id: 0,
             refs: RefMap::new(),
+            ref_epoch: 0,
             footnote_numbers: std::collections::HashMap::new(),
             footnote_ids: Vec::new(),
             footnote_epoch: 0,
@@ -152,6 +200,13 @@ impl Syntax {
             let label = normalize_label(&buf.slice(ast.label.start, ast.label.end));
             self.refs.entry(label).or_insert((ast.dest, ast.title));
         }
+        self.ref_epoch = refs_epoch(&self.refs, buf);
+    }
+
+    /// 链接引用表语义代次（label 集合与 dest/title 文本的确定性哈希）；空表为 0。
+    /// 仅当解析语义可能变化时改变，字节区间平移不改变它。
+    pub fn ref_epoch(&self) -> u64 {
+        self.ref_epoch
     }
 
     /// 重建脚注派生表（与 `build_refs` 同点位、同生命周期）：
@@ -645,7 +700,20 @@ impl Syntax {
         let mut new_blocks = std::mem::take(&mut self.blocks);
         let rest = new_blocks.split_off(bi);
         let replaced_count = suffix_start.map_or(rest.len(), |k| k - bi);
-        let replaced_ids: Vec<BlockId> = rest.iter().take(replaced_count).map(|b| b.id).collect();
+        // 引用表只在「定义可能变化/平移」时重建：
+        // - 被替换区含 LinkRefDef/BlockQuote（定义增删改、或引用块内定义受影响）；
+        // - 被平移保留的后缀含 LinkRefDef/BlockQuote（定义区间必须跟随字节位移，
+        //   否则之后新进入视口的块会按旧区间切出错误的 dest/title）。
+        // 纯定义之后的编辑两项都为 false——引用表的每击键全量重建由此消除。
+        // 两个标志在既有的 id 收集/平移循环里顺带算出，不额外扫描块表。
+        let mut replaced_has_ref_source = false;
+        let mut replaced_ids: Vec<BlockId> = Vec::with_capacity(replaced_count);
+        for b in rest.iter().take(replaced_count) {
+            replaced_ids.push(b.id);
+            replaced_has_ref_source |=
+                matches!(b.kind, BlockKind::LinkRefDef | BlockKind::BlockQuote);
+        }
+        let mut shifted_has_ref_source = false;
         let produced_count = produced.len();
         let mut produced_footnote_marker = false;
         let mut produced_ref_definition = false;
@@ -703,6 +771,8 @@ impl Syntax {
                 buf.offset_of_line(shifted_start_line) as isize - first.range.start as isize;
             for b in rest.into_iter().skip(rel) {
                 // 已对齐块 shifted >= 0；其后块起始行更大，平移后必然非负
+                shifted_has_ref_source |=
+                    matches!(b.kind, BlockKind::LinkRefDef | BlockKind::BlockQuote);
                 new_blocks.push(Block {
                     id: b.id,
                     kind: b.kind,
@@ -737,7 +807,9 @@ impl Syntax {
             }
         }
         self.blocks = new_blocks;
-        if produced_ref_definition || !self.refs.is_empty() {
+        // 重建条件见上方 `replaced_has_ref_source` 注释：定义内容或区间可能已变。
+        // 仅凭 `!self.refs.is_empty()` 会在每个击键上全量重扫定义表，已移除。
+        if produced_ref_definition || replaced_has_ref_source || shifted_has_ref_source {
             self.build_refs(buf);
         }
         // 同上：编号表经 `inlines` 查块，须在 id 索引重建之后。

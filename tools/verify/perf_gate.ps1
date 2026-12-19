@@ -1,9 +1,15 @@
 # Veil 性能门禁：逐条核对四项指标并写证据表。
 #
 # 用法：
-#   pwsh -NoProfile -File tools/verify/perf_gate.ps1                 # 完整门禁（含真实进程内存采样）
-#   pwsh -NoProfile -File tools/verify/perf_gate.ps1 -WithProbe      # 额外跑既有全路径击键探针
-#   pwsh -NoProfile -File tools/verify/perf_gate.ps1 -SkipGui        # 只跑进程内基准与体积
+#   pwsh -NoProfile -File tools/verify/perf_gate.ps1 -Tier pr              # PR 分层：只判体积
+#   pwsh -NoProfile -File tools/verify/perf_gate.ps1 -Tier interactive      # 全量五项（默认）
+#   pwsh -NoProfile -File tools/verify/perf_gate.ps1 -WithProbe             # 额外跑既有全路径击键探针
+#   pwsh -NoProfile -File tools/verify/perf_gate.ps1 -SkipGui               # 只跑进程内基准与体积
+#
+# 分层（对应 P0 审计 P1-04）：
+#   -Tier pr          任何机器都能测的项：二进制体积。其余四项显式记 NOT_RUN，不判失败。
+#   -Tier interactive 全部五项；需要交互桌面 + 固定规格机器。**任何 UNMEASURED 均判失败**，
+#                     不允许把"没测到"当 PASS（旧版行为保留，但不再可被误解为绿）。
 #
 # 门禁（阈值写死；任何变更必须记录理由与口径，不允许静默放宽）：
 #   1. 10 万字文档（5005 块）全量排版 < 300 ms（后台/导出回归护栏，非首帧）
@@ -30,6 +36,8 @@
 
 [CmdletBinding()]
 param(
+    [ValidateSet('pr', 'interactive')]
+    [string]$Tier = 'interactive',
     [switch]$SkipGui,
     [switch]$WithProbe,
     [switch]$SkipBuild,
@@ -112,7 +120,28 @@ if (-not (Test-Path -LiteralPath $exePath)) {
     throw "找不到 $exePath，请先运行 cargo build --release --bin veil"
 }
 
+# ---------- 分层开关 ----------
+# pr：只判"任何机器都能测"的体积项；四项性能预算显式记 NOT_RUN（不判失败、也不判 PASS）。
+# interactive：全跑，且任何 UNMEASURED 都让门禁失败。
+$heavyTier = ($Tier -eq 'interactive')
+if ($heavyTier) {
+    Write-Host '--- Tier=interactive：体积 + 四项性能预算（需要交互桌面与固定规格机器）---'
+} else {
+    Write-Host '--- Tier=pr：只判二进制体积；四项性能预算记 NOT_RUN ---'
+    foreach ($deferred in @(
+            @{ Item = '10 万字文档（5005 块）全量排版（后台/导出护栏）'; Threshold = '< 300 ms' },
+            @{ Item = '击键 p99'; Threshold = '< 16 ms' },
+            @{ Item = '端到端首帧（进程启动 → 首次 present）'; Threshold = '< 100 ms' },
+            @{ Item = '常驻内存（峰值 RSS）'; Threshold = '< 300 MB' }
+        )) {
+        Add-Check -Item $deferred['Item'] -Measured '未测量' -Threshold $deferred['Threshold'] `
+            -Scope '仅 tier=interactive 判定（需交互桌面 + 固定规格机器）' -Pass $false `
+            -Delta 'NOT_RUN：本分层不判定，也不得折算为 PASS' -Status 'NOT_RUN'
+    }
+}
+
 # ---------- 1/2. 进程内基准 ----------
+if ($heavyTier) {
 Write-Host '--- 运行 bench/run_bench.ps1（既有基准 + 击键 p99）---'
 $benchArgs = @('-NoProfile', '-File', (Join-Path $repoRoot 'bench\run_bench.ps1'), '-SkipBuild')
 if ($WithProbe) { $benchArgs += '-WithProbe' }
@@ -317,6 +346,8 @@ if ($SkipGui) {
     }
 }
 
+}  # end if ($heavyTier)
+
 # ---------- 4. 二进制体积 ----------
 $sizeBytes = (Get-Item -LiteralPath $exePath).Length
 $sizePass = $sizeBytes -le $sizeLimit
@@ -332,11 +363,37 @@ Add-Check -Item '二进制体积' -Measured "$sizeBytes B" -Threshold '≤ 14,68
 Write-Host ''
 $allPass = $true
 foreach ($c in $checks) {
-    if (-not $c.Pass -and $c.Status -ne 'INFO') { $allPass = $false }
+    # 只有 FAIL / UNMEASURED 阻断。INFO（参考值）与 NOT_RUN（分层外）不参与判定，
+    # 但 NOT_RUN 会逐条写进证据，避免"没测"被读成"通过"。
+    if ($c.Status -in @('FAIL', 'UNMEASURED')) { $allPass = $false }
     Write-Host ("[{0}] {1}：实测 {2} / 阈值 {3} / {4}" -f $c.Status, $c.Item, $c.Measured, $c.Threshold, $c.Delta)
 }
 Write-Host ''
-Write-Host $(if ($allPass) { '门禁结果：PASS' } else { '门禁结果：FAIL' })
+Write-Host $(if ($allPass) { '门禁初判：无 FAIL/UNMEASURED（最终结论见 PERF VERDICT）' } else { '门禁结果：FAIL' })
+
+# 结论只能由逐项实测状态产生（红队 ST6 第 5、9 项）：
+#   FAIL    = 有 FAIL 或有 UNMEASURED（"测不到"一律不算通过）
+#   PARTIAL = tier=pr 下部分项按设计不判定（不得读成"全部达标"）
+#   PASS    = 本分层内所有项都真实测量且达标
+$measuredCount = @($checks | Where-Object { $_.Status -in @('PASS', 'FAIL') }).Count
+$unmeasuredCount = @($checks | Where-Object { $_.Status -eq 'UNMEASURED' }).Count
+$notRunCount = @($checks | Where-Object { $_.Status -eq 'NOT_RUN' }).Count
+$failCount = @($checks | Where-Object { $_.Status -eq 'FAIL' }).Count
+$itemText = ($checks | ForEach-Object { '{0}={1}' -f $_.Item, $_.Status }) -join '，'
+if ($failCount -gt 0 -or $unmeasuredCount -gt 0) {
+    $verdict = 'FAIL'
+}
+elseif ($notRunCount -gt 0) {
+    $verdict = if ($Tier -eq 'interactive') { 'FAIL' } else { 'PARTIAL' }
+}
+else {
+    $verdict = 'PASS'
+}
+$verdictText = switch ($verdict) {
+    'PASS' { '**PASS**（本分层内全部项均为实测达标）' }
+    'PARTIAL' { "**PARTIAL**（$notRunCount 项按分层设计未判定，不得读成达标）" }
+    default { '**FAIL**（见上表 FAIL / 不可测项）' }
+}
 
 # ---------- 写证据 ----------
 $machine = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
@@ -351,7 +408,7 @@ $profileText = (($profileLines -split "`n") | Where-Object { $_ -match '^\s*(lto
 
 $stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss zzz')
 $rows = foreach ($c in $checks) {
-    $verdict = switch ($c.Status) { 'INFO' { '参考' } 'UNMEASURED' { '**不可测**' } 'FAIL' { '**FAIL**' } default { 'PASS' } }
+    $verdict = switch ($c.Status) { 'INFO' { '参考' } 'UNMEASURED' { '**不可测**' } 'NOT_RUN' { '**NOT RUN**' } 'FAIL' { '**FAIL**' } default { 'PASS' } }
     "| $($c.Item) | $($c.Measured) | $($c.Threshold) | $($c.Scope) | $verdict | $($c.Delta) |"
 }
 $extrasText = ($extras | ForEach-Object { $_ }) -join "`n"
@@ -403,8 +460,10 @@ $unmeasuredText
 
 ### 本次判定
 
-- 结果：$(if ($allPass) { '**PASS**（四项全部达标或参考项已标注）' } else { '**FAIL**（见上表 FAIL/不可测项）' })
-- 脚本退出码：$(if ($allPass) { 0 } else { 1 })
+- 逐项状态（由实测生成）：$itemText
+- 结论：$verdictText
+- 计数：measured=$measuredCount unmeasured=$unmeasuredCount not_run=$notRunCount failed=$failCount tier=$Tier
+- 脚本退出码：$(if ($verdict -eq 'FAIL') { 1 } else { 0 })
 <!-- perf-gate:end -->
 "@
 
@@ -423,4 +482,11 @@ if (Test-Path -LiteralPath $OutFile) {
 }
 Write-Host "证据已写入：$OutFile"
 
-if ($allPass) { exit 0 } else { exit 1 }
+foreach ($c in $checks) {
+    Write-Host ("PERF ITEM status={0} item={1} measured={2} threshold={3}" -f $c.Status, $c.Item, $c.Measured, $c.Threshold)
+}
+Write-Host ("PERF VERDICT={0} tier={1} measured={2} unmeasured={3} not_run={4} failed={5}" -f `
+    $verdict, $Tier, $measuredCount, $unmeasuredCount, $notRunCount, $failCount)
+
+if ($verdict -eq 'FAIL') { exit 1 }
+exit 0

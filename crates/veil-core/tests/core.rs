@@ -1,5 +1,6 @@
 //! Session 级集成测试：INSTANCE §3 不变量 + 定义文档反例的回归锚点。
 
+use veil_core::html::{render_body, NoAssets, Options};
 use veil_core::{
     task_span, Bias, BlockId, BlockKind, Edit, EditError, InlineKind, InlineNode, Range, Session,
 };
@@ -1307,6 +1308,249 @@ fn session_list_marker_change_still_exports_as_two_lists() {
     let bs = s.blocks();
     assert_eq!(bs.len(), 4);
     assert!(matches!(bs[3].1, BlockKind::Paragraph));
+}
+
+// ---- P1：链接引用表失效代次（ref_epoch） ----
+//
+// 契约：`dirty_blocks` 只承诺块结构；改 `[r]: url` 时依赖该定义的块 BlockId 不变，
+// 它们不在脏块列表里，派生渲染必须靠 `Session::ref_epoch` 变化来失效。
+
+/// 收集块内全部 Link 节点（仅取引用式/行内链接的可见文本与 URL 文本）。
+fn link_texts(s: &Session, block: BlockId) -> Vec<(String, Option<String>)> {
+    fn walk(s: &Session, nodes: &[InlineNode], out: &mut Vec<(String, Option<String>)>) {
+        for n in nodes {
+            if n.kind == InlineKind::Link {
+                let text = s.text_slice(n.content).unwrap_or_default();
+                let url = n.url.and_then(|r| s.text_slice(r));
+                out.push((text, url));
+            }
+            walk(s, &n.children, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(s, &s.block_inlines(block).unwrap_or_default(), &mut out);
+    out
+}
+
+#[test]
+fn editing_ref_definition_url_bumps_epoch_and_keeps_reference_id() {
+    let mut s = Session::open("see [r] and [r][]\n\n[r]: /a \"t\"\n");
+    let epoch0 = s.ref_epoch();
+    let ref_id = s.blocks()[0].0;
+    assert_eq!(
+        link_texts(&s, ref_id),
+        vec![
+            ("r".into(), Some("/a".into())),
+            ("r".into(), Some("/a".into()))
+        ],
+        "两种引用式链接都应解析到定义"
+    );
+
+    let at = s.serialize().find("/a").unwrap();
+    let ev = s.apply(replace(at, at + 2, "/b")).unwrap();
+    assert_ne!(s.ref_epoch(), epoch0, "定义 URL 变化必须改变引用代次");
+    assert_eq!(s.blocks()[0].0, ref_id, "引用块结构不变，BlockId 必须保留");
+    assert!(
+        !ev.dirty_blocks.contains(&ref_id),
+        "dirty_blocks 只承诺块结构：依赖块不得被谎报为结构脏块"
+    );
+    assert_eq!(ev.dirty_blocks.len(), 1, "仅定义块自身结构变化");
+    assert_eq!(
+        link_texts(&s, ref_id),
+        vec![
+            ("r".into(), Some("/b".into())),
+            ("r".into(), Some("/b".into()))
+        ],
+        "派生渲染必须按新定义解析"
+    );
+    let html = render_body(&s, Options::commonmark(), &NoAssets);
+    assert_eq!(
+        html.matches("href=\"/b\"").count(),
+        2,
+        "导出渲染必须使用新定义：{html}"
+    );
+}
+
+#[test]
+fn adding_ref_definition_resolves_existing_reference_and_bumps_epoch() {
+    let mut s = Session::open("see [r]\n");
+    let epoch0 = s.ref_epoch();
+    let ref_id = s.blocks()[0].0;
+    assert!(
+        link_texts(&s, ref_id).is_empty(),
+        "未定义时 `[r]` 是纯文本，不产生链接节点"
+    );
+
+    let end = s.text_len();
+    let ev = s.apply(insert(end, "\n[r]: /u\n")).unwrap();
+    assert_ne!(s.ref_epoch(), epoch0, "新增定义必须改变引用代次");
+    assert_eq!(s.blocks()[0].0, ref_id, "引用块 BlockId 必须保留");
+    assert!(!ev.dirty_blocks.contains(&ref_id));
+    assert_eq!(
+        link_texts(&s, ref_id),
+        vec![("r".into(), Some("/u".into()))],
+        "新增定义后既有引用必须解析为链接"
+    );
+}
+
+#[test]
+fn removing_ref_definition_drops_resolution_and_bumps_epoch() {
+    let mut s = Session::open("see [r]\n\n[r]: /u\n");
+    let epoch0 = s.ref_epoch();
+    let ref_id = s.blocks()[0].0;
+    assert_eq!(
+        link_texts(&s, ref_id),
+        vec![("r".into(), Some("/u".into()))]
+    );
+
+    let start = s.serialize().find("[r]: /u\n").unwrap();
+    let ev = s
+        .apply(replace(start, start + "[r]: /u\n".len(), ""))
+        .unwrap();
+    assert_ne!(s.ref_epoch(), epoch0, "删除定义必须改变引用代次");
+    assert_eq!(s.blocks()[0].0, ref_id);
+    assert!(!ev.dirty_blocks.contains(&ref_id));
+    assert!(
+        link_texts(&s, ref_id).is_empty(),
+        "定义删除后引用必须退回纯文本"
+    );
+}
+
+#[test]
+fn definition_before_reference_updates_all_dependents_without_dirtying_them() {
+    let mut s = Session::open("[r]: /a\n\n# [r] head\n\nsee [r]\n");
+    let epoch0 = s.ref_epoch();
+    let ids: Vec<BlockId> = s.blocks().iter().map(|b| b.0).collect();
+    assert_eq!(ids.len(), 3);
+
+    let at = s.serialize().find("/a").unwrap();
+    let ev = s.apply(replace(at, at + 2, "/z")).unwrap();
+    assert_ne!(s.ref_epoch(), epoch0);
+    let after: Vec<BlockId> = s.blocks().iter().map(|b| b.0).collect();
+    assert_eq!(after[1], ids[1], "标题块结构未变");
+    assert_eq!(after[2], ids[2], "段落块结构未变");
+    assert!(!ev.dirty_blocks.contains(&ids[1]));
+    assert!(!ev.dirty_blocks.contains(&ids[2]));
+    assert_eq!(
+        link_texts(&s, after[1]),
+        vec![("r".into(), Some("/z".into()))],
+        "标题内的引用必须按新定义解析（大纲/TOC 同源）"
+    );
+    assert_eq!(
+        link_texts(&s, after[2]),
+        vec![("r".into(), Some("/z".into()))]
+    );
+    assert_eq!(
+        s.heading(after[1]),
+        Some((1, "r head".into())),
+        "标题可见文本随引用解析更新"
+    );
+}
+
+#[test]
+fn editing_after_definitions_keeps_ref_epoch_stable() {
+    let mut s = Session::open("[r]: /a\n\nsee [r]\n");
+    let epoch0 = s.ref_epoch();
+    let end = s.text_len();
+    s.apply(insert(end, "tail\n")).unwrap();
+    assert_eq!(
+        s.ref_epoch(),
+        epoch0,
+        "定义未受影响时不得改变代次（避免每次击键全文失配）"
+    );
+    let blocks = s.blocks();
+    assert_eq!(
+        link_texts(&s, blocks[1].0),
+        vec![("r".into(), Some("/a".into()))]
+    );
+}
+
+#[test]
+fn inserting_before_definition_refreshes_ranges_but_keeps_epoch() {
+    let mut s = Session::open("see [r]\n\n[r]: /a\n");
+    let epoch0 = s.ref_epoch();
+    s.apply(insert(0, "intro\n\n")).unwrap();
+    assert_eq!(
+        s.ref_epoch(),
+        epoch0,
+        "仅定义区间平移、解析语义未变：代次必须稳定"
+    );
+    let blocks = s.blocks();
+    assert_eq!(
+        link_texts(&s, blocks[1].0),
+        vec![("r".into(), Some("/a".into()))],
+        "定义平移后 dest 绝对区间必须刷新"
+    );
+}
+
+#[test]
+fn blockquote_ref_definition_shift_refreshes_dest_range() {
+    // 引用块内的定义对全文可见（CommonMark Example 218）。在引用块之前做无换行编辑
+    // 会整体平移定义区间，但引用块本身仍在保留后缀里；若重建条件漏掉 BlockQuote，
+    // 引用表会保留旧绝对区间。此处旧区间在新文本里正好切出 `": `（QA C15b）。
+    let mut s = Session::open("preface\n\n> [r]: /quote-target\n\nsee [r]\n");
+    let epoch0 = s.ref_epoch();
+    let ids: Vec<BlockId> = s.blocks().iter().map(|b| b.0).collect();
+    assert_eq!(ids.len(), 3, "段落 / 引用块 / 引用段落");
+    assert_eq!(
+        link_texts(&s, ids[2]),
+        vec![("r".into(), Some("/quote-target".into()))],
+        "引用块内定义必须对全文可见"
+    );
+
+    // 行内插入 2 字节、不增删行：引用块与引用段落留在平移后缀，BlockId 不变。
+    let ev = s.apply(insert(0, "XY")).unwrap();
+    assert_eq!(s.ref_epoch(), epoch0, "仅平移定义区间，语义代次不变");
+    let after: Vec<BlockId> = s.blocks().iter().map(|b| b.0).collect();
+    assert_eq!(after[2], ids[2], "引用段落 BlockId 必须保留");
+    assert!(
+        !ev.dirty_blocks.contains(&ids[2]),
+        "结构未变的依赖块不进脏块"
+    );
+    assert_eq!(
+        link_texts(&s, after[2]),
+        vec![("r".into(), Some("/quote-target".into()))],
+        "引用块内定义平移后 dest 绝对区间必须刷新，不得切出陈旧片段"
+    );
+}
+
+#[test]
+fn ref_and_footnote_epochs_are_independent() {
+    let doc = "note[^n] and [r]\n\n[r]: /a\n\n[^n]: N\n\n[^m]: M\n";
+    let mut s = Session::open(doc);
+    let (ref0, fn0) = (s.ref_epoch(), s.footnote_epoch());
+
+    let at = s.serialize().find("/a").unwrap();
+    s.apply(replace(at, at + 2, "/b")).unwrap();
+    assert_ne!(s.ref_epoch(), ref0, "改定义必须改变引用代次");
+    assert_eq!(s.footnote_epoch(), fn0, "改链接定义不得改变脚注编号代次");
+
+    let (ref1, fn1) = (s.ref_epoch(), s.footnote_epoch());
+    s.apply(insert(0, "[^m] ")).unwrap();
+    assert_eq!(s.ref_epoch(), ref1, "脚注引用不改变链接引用表");
+    assert_ne!(
+        s.footnote_epoch(),
+        fn1,
+        "文首新增引用改变脚注编号顺序，代次必须变化"
+    );
+}
+
+#[test]
+fn shadowed_duplicate_definition_change_keeps_epoch() {
+    // first wins：被遮蔽的第二个定义不参与解析，其文本变化不改变语义。
+    let mut s = Session::open("[r]: /a\n[r]: /b\n\nsee [r]\n");
+    let epoch0 = s.ref_epoch();
+    let at = s.serialize().rfind("/b").unwrap();
+    s.apply(replace(at, at + 2, "/c")).unwrap();
+    assert_eq!(
+        s.ref_epoch(),
+        epoch0,
+        "被 first-wins 遮蔽的定义不改变解析语义，代次不得变化"
+    );
+    assert_eq!(
+        link_texts(&s, s.blocks()[2].0),
+        vec![("r".into(), Some("/a".into()))]
+    );
 }
 
 #[test]

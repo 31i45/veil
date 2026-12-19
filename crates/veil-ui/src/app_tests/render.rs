@@ -60,9 +60,11 @@ fn oversized_block_tail_is_painted_after_scroll() {
     let store = MemStore::default();
     let mut a = app(&text, None, false, &store);
     a.ensure_layouts_visible();
-    // 复刻真实滚轮路径：每个事件都走 on_wheel + 重绘，验证多次滚动后不出现「空白」
+    // 复刻真实滚轮路径：每个事件都走 on_wheel + 重绘，验证多次滚动后不出现「空白」。
+    // 步数由文档高/步长算出（正文行高改变后固定 300 步不再保证触底）。
     let step = -3.0 * BASE_LINE_HEIGHT * a.input_state.scale;
-    for _ in 0..300 {
+    let steps = (a.doc_height() / step.abs()).ceil() as usize + 2;
+    for _ in 0..steps {
         a.on_wheel(step);
         let _ = a.render();
     }
@@ -288,14 +290,14 @@ fn caret_before_commit_anchors_where_text_will_land() {
         "软换行光标须在同段下一行起始"
     );
 
-    // 段落分隔（Enter×2）：新段顶边 = 块底 + 段距 + 1 个空行行高（B5）
+    // 段落分隔（Enter×2）：新段顶边 = 块底 + 段距 + 空行高 8px（B5）
     a.route_key(Key::Enter);
     let (cx2, cy2, _) = a.caret_screen();
     assert_eq!(
         (cx2, cy2),
         (
             margin,
-            vp_y + top1 + h1 + (PARA_GAP + BASE_LINE_HEIGHT) * a.input_state.scale
+            vp_y + top1 + h1 + (PARA_GAP + crate::tokens::doc::BLANK_LINE_H) * a.input_state.scale
         ),
         "新段光标须在段落将出现的位置"
     );

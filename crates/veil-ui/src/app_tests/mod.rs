@@ -1895,7 +1895,6 @@ fn expected_doc_height(a: &App) -> f32 {
                 g.range,
                 g.container,
                 blank,
-                line_h,
             ) * scale;
         }
         y += g.height;
@@ -1907,10 +1906,8 @@ fn expected_doc_height(a: &App) -> f32 {
     let len = a.editor.session().text_len();
     let tail_blank = a.blank_lines_in_gap(last.range, Range::new(len, len));
     let tail = gap_after(&last.kind)
-        + (tail_blank as f32
-            + crate::tokens::doc::BLANK_LINE_LINES
-            + crate::tokens::doc::BOTTOM_PAD_LINES)
-            * line_h;
+        + tail_blank as f32 * crate::tokens::doc::BLANK_LINE_H
+        + (crate::tokens::doc::BLANK_LINE_LINES + crate::tokens::doc::BOTTOM_PAD_LINES) * line_h;
     y + tail * scale
 }
 

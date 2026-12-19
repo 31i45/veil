@@ -35,7 +35,7 @@ if ($actual -ne $expected) { throw "SHA-256 不匹配：预期 $expected，实�
 "SHA-256 核验通过：$actual"
 ```
 
-不得拿其他 Release 的侧车文件核验当前产物。当前 `v3.1.5` 发布为 **UNSIGNED（未签名）**：发布流水线未配置任何生产签名证书，自 v3.1.1 起的各次发布同样未签名。自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`；NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用过，其信任仅限该开发机的当前用户根证书存储，**不构成跨机或生产信任锚**。未签名构建可能触发 SmartScreen。SHA-256 一致只能证明文件字节完整，不能代表发布者信誉。若 Windows 出现警告，请核对官方来源、摘要和发布者信息；有任何不一致就停止运行。不要关闭 SmartScreen 或其他 Windows 安全功能。生产签名计划见[可信发布者与外部验证状态](#可信发布者与外部验证状态)。
+不得拿其他 Release 的侧车文件核验当前产物。当前 `v3.1.5` 发布为 **UNSIGNED（未签名）**。fail-closed 发布门禁由 `release-signing` 变更**同批**提供：两个 patch 都合入后，未配置签名证书会在构建前 `exit 1`，发布前校验 Authenticode。单独应用本 docs patch 时，`release.yml` 仍是旧行为（打印 `UNSIGNED`、`exit 0`、发布前不验签），因此 **fail-closed 尚未生效，不能当作既成事实**。`ALLOW_UNSIGNED_BETA` 不是绕过开关：它只构建测试用 UNSIGNED-BETA 工件，不发布，最终仍以 `exit 1` 结束。v3.1.1 至 v3.1.5 的各次发布均为未签名。自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`；NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用过，其信任仅限该开发机的当前用户根证书存储，**不构成跨机或生产信任锚**。未签名构建可能触发 SmartScreen。SHA-256 一致只能证明文件字节完整，不能代表发布者信誉。若 Windows 出现警告，请核对官方来源、摘要和发布者信息；有任何不一致就停止运行。不要关闭 SmartScreen 或其他 Windows 安全功能。生产签名计划见[可信发布者与外部验证状态](#可信发布者与外部验证状态)。
 
 ### 便携 exe
 
@@ -126,7 +126,7 @@ veil.exe /unregister   # 只撤销 /register 创建、且当前值仍属于自�
 ## 非目标（仍未纳入）
 
 - wgpu/GPU 渲染视图（裁决见 ADR-011：v1 不做，仅在触发条件满足时立项）
-- 协作编辑 / CRDT（**永久排除 — Veil 单机单用户定位**）
+- 协作编辑 / CRDT（**当前版本不做 — Veil 单机单用户定位；非永久排除**）
 - 拼写检查
 - 插件系统
 - 移动端 / PWA（仅桌面 exe）
@@ -152,7 +152,7 @@ Veil 不宣称所有 Markdown / Mermaid 语法在渲染模式、源码模式、H
 
 除渲染与导出外，本节同时记录未验证项与既定产品决策：
 
-- **人工项（assisted 流程，用户只做物理动作）**：两项必测（DPI、真机 IME）已于 2026-11-28 执行，一项可选冒烟（实体打印）保留；三条流程统一为「一条命令启动、分步提示、自动截图/落盘、自动生成判定表」，脚本在 `tools/verify/assisted/{dpi,print,ime}.ps1`，说明见 `tools/verify/assisted/README.md`。当前状态：系统 DPI 100/125/150/200 四档**首帧 PASS**，逐档点按/拖选命中经用户人工执行并确认 **PASS（2026-11-28，未落盘 jsonl）**；实体打印机出纸**不做**（用户决定：PDF 就是打印产物，Print-to-PDF 已覆盖分页）；真机微软拼音六步 **PASS**；微软五笔**不做**（用户决定）。未执行项一律不构成 PASS。其余未验证项：真实断网抓包归因；无 CJK 字体的系统与只读导出目标。v3.1.1 tag 的远端 GitHub Actions run `46159504267` 已 **PASS**（`core-linux` + `release`），Release 含预期四件资产；v3.1.3 tag 的 run `46242745123` 同样 **PASS** 并发布同样的四件资产。高对比度已有一次真实系统切换 PASS（228 ms）与强制高对比度复验截图（见 `docs/qa/release-facts-2026-11-27.md`），但极端主题的实际观感仍需人工确认。无障碍支持已移除，见下方「无障碍」章节。
+- **人工项（assisted 流程，用户只做物理动作）**：两项必测（DPI、真机 IME）已于 2026-11-28 执行，一项可选冒烟（实体打印）保留；三条流程统一为「一条命令启动、分步提示、自动截图/落盘、自动生成判定表」，脚本在 `tools/verify/assisted/{dpi,print,ime}.ps1`，说明见 `tools/verify/assisted/README.md`。当前状态：系统 DPI 100/125/150/200 四档**首帧 PASS**（机器可核对：`docs/qa/evidence/assisted-2026-11-27/dpi.jsonl` 四行 PASS + 四张截图），逐档点按/拖选命中为 **ATTESTED**（2026-11-28 用户人工执行确认，未落盘 jsonl）；实体打印机出纸为 **NOT_RUN**（用户决定：PDF 就是打印产物，Print-to-PDF 已覆盖分页，因此不设实体打印门禁）；真机微软拼音六步为 **ATTESTED**（2026-11-28，截图 + `ime-result.md`）；微软五笔为 **NOT_RUN**（未安装；用户决定）。未执行项一律不构成 PASS。统一状态表见 [docs/facts/status.md](docs/facts/status.md)。其余未验证项：真实断网抓包归因；无 CJK 字体的系统与只读导出目标。v3.1.1 tag 的远端 GitHub Actions run `46159504267` 已 **PASS**（`core-linux` + `release`），Release 含预期四件资产；v3.1.3 tag 的 run `46242745123` 同样 **PASS** 并发布同样的四件资产。高对比度已有一次真实系统切换 PASS（228 ms）与强制高对比度复验截图（见 `docs/qa/release-facts-2026-11-27.md`），但极端主题的实际观感仍需人工确认。无障碍支持已移除，见下方「无障碍」章节。
 - **断行依赖：`unicode-linebreak` 结论为 NO-GO（决策记录，不是待办）**：现有断行逻辑已覆盖 99%+ 的真实文本，评估后不引入 `unicode-linebreak`——收益不足以抵消新增依赖。这是已记录的决策，请勿理解为「即将支持」。
 - **字体来自系统，仓库不内嵌**：正文按 `fontdb` 枚举出的已安装字体排版；仓库与产物都不内嵌任何字体文件，因此字族选择不会改变 `veil.exe` 的体积。可在「设置 → 正文字体族」中选择任意已安装字族；所选字族缺少某个字形时（例如只含拉丁字形的字族用于中文），自动回退到系统 CJK 字体，不出现方块。
 - **源码模式的两种排版**：源码模式对同一份字节提供两种排版。默认是「纯文本行视图」：每个物理行（含空行）都是可寻址行，↑/↓ 会停在空行上；超出版心的长物理行在版心内软换行（按 UAX #14 断行机会；超宽单词回退逐字形断行），不再越过右缘，且一个物理行仍是一个可寻址行。关闭「设置 → 源码模式：纯文本行视图」后回到「块布局 + 显示标记」：块间空行不是独立可寻址行，按 ↑/↓ 会直接跳到相邻块（空行仍可删除：在下一段开头按 Backspace 删掉一个换行，`Ctrl+Z` 可恢复）。两种排版的保存字节完全相同。
@@ -203,7 +203,9 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 
 出窗预算是 **1 秒**：`-MaxLaunchMs`（默认 1000）测量「进程启动 → 通过 Win32 `EnumWindows` / `GetWindowText` 找到带标题的顶层窗口」，超限即 `stage=launch-too-slow` 判 FAIL——即使窗口最终出现、标题正确、退出码为 0 也不例外。脚本不使用 `Process.MainWindowHandle` 推断窗口或桌面是否可用。`-TimeoutSeconds`（默认 5 秒）只决定探测时长，用于区分「慢启动」与「压根没出窗」，绝不放宽 1 秒预算。脚本还会校验标题非空（给出 `-ExpectedTitlePattern` 时还需匹配），即使窗口已出现，只要 stderr 含 `panicked at` / `buffer_mut` / `Must set size of surface` 也判失败；随后发送 `WM_CLOSE` 并检查退出码。失败时非零退出，并打印结构化 `SMOKE FAIL ... stage=process-exited|window-timeout|launch-too-slow|stderr-panic|...` 行；每个结果都记录 `launch_ms`、`max_ms`、`session`、`target_session`、`user_interactive`、`desktop` 与窗口探测来源。子进程始终使用新建临时 `VEIL_HOME`，且不传文档参数，因此不会恢复真实用户文档。启动前若已有同名 `veil` 进程，脚本会明确失败并要求先手动关闭，绝不杀它未启动的进程。
 
-**冒烟失败一律不得发布**，单元测试、clippy、体积门禁、截图都不能替代，且发布前必须在本地对最终产物完成交互桌面全量冒烟。CI 在测试/边界门禁之后、上传之前执行同一脚本，且不得使用 `continue-on-error`。在 Session 0 或 `UserInteractive=false` 时，唯一可接受的降级结果是显式 `stage=pass-degraded`：进程在稳定观察期内存活、stderr 无 panic 特征、本进程顶层窗口接受 `WM_CLOSE` 且退出码为 0。该结果明确**不断言**窗口可见性、标题或 1 秒预算，权威视觉启动证据仍来自本机。找不到可关闭窗口、关闭超时、非零退出或 panic 仍使 job 失败；失败后的强制清理绝不算正常退出。
+**冒烟失败一律不得发布**，单元测试、clippy、体积门禁、截图都不能替代，且发布前必须在本地对最终产物完成交互桌面全量冒烟。CI 在测试/边界门禁之后、上传之前执行同一脚本，且不得使用 `continue-on-error`。
+
+`-Mode release`（默认）才是发布门禁：在 Session 0 或 `UserInteractive=false` 时脚本仍检查进程存活与 `WM_CLOSE` 优雅退出，但结论是 `stage=not-run-non-interactive` 且**退出码 1** —— 窗口、标题、1 秒预算三项断言一条都没执行，因此不存在 PASS。`-Mode diagnostic` 保留存活检查并以退出码 0 结束，但同时打印 `NOT_RUN` 结论与 `DIAGNOSTIC ONLY` 横幅，仅供排障；该结果绝不允许作为 PASS 写入发布证据包。找不到可关闭窗口、关闭超时、非零退出或 panic 在两种模式下都失败；失败后的强制清理绝不算正常退出。权威的视觉启动证据仍来自真实交互桌面。
 
 ## 历史测量（目标值与结果）
 
@@ -285,7 +287,7 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 
 ## 文档状态与措辞对照
 
-本轮措辞纠偏的状态基线：**源码版本 3.1.5，2026-12-14**。本表用于防止把历史证据误读为当前验收。
+本轮措辞纠偏的状态基线：**源码版本 3.1.5，2026-12-14**。本表用于防止把历史证据误读为当前验收。版本、依赖数、advisory 豁免与证据状态的单一事实源为 [docs/facts/status.md](docs/facts/status.md) 与 [docs/facts/dependencies.md](docs/facts/dependencies.md)；本 README 的数字必须与之一致，机械可核对部分由 `docs_policy` 门禁。
 
 | 材料 | 状态与允许的解读 |
 |---|---|
@@ -293,7 +295,7 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 | `docs/commercial/LANDING.md` / `LANDING.zh-CN.md` | 当前公开摘要，不使用未复测的体积或性能数字；能力限制链接回双 README。 |
 | `docs/commercial/RELEASE-ARTICLE-3.0.zh-CN.md` | v3.0.1 历史快照（2026-11-23），不是当前发布证据。 |
 | `PRIVACY.md` / `SUPPORT.md` | 当前数据与支持边界：本地报告不自动上传、远程图片开关持久保存、检查更新仅打开 Release 页。 |
-| `SECURITY.md` | 安全策略由并行安全工作负责；本轮措辞纠偏未修改。 |
+| `SECURITY.md` | 安全策略。依赖数与 advisory 条数以 [docs/facts/dependencies.md](docs/facts/dependencies.md) 为准，不在本文重复维护。 |
 | `docs/review/evaluation/EVALUATION-FINAL-v3.0.md` | 仅是 v3.0.1 历史工程门禁评价；不证明审美、声望、采用度、营收或市场地位。 |
 | `docs/review/evaluation/EVALUATION-v3.1.0.md` | 面向 v3.1.1 的评价：逐维度评级、未闭合项与本版不得宣称的内容。 |
 | `docs/review/external-matters.md` | 发布阻塞项、生产签名状态、证书续期计划与 P1/P2/P3 待办分层。 |
@@ -303,6 +305,9 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 
 ## 文档导航
 
+- `docs/facts/status.md` — 版本、测试口径与证据状态的单一事实源（PASS / ATTESTED / NOT_RUN）
+- `docs/facts/dependencies.md` — 直接依赖与 advisory 豁免的单一事实源
+- `docs/facts/README.md` — 事实源更新规则、状态词表与复核命令
 - `docs/review/v1-2-implementation-log.md` — v1.2 实施记录：实测数字、探针、不做项裁定
 - `docs/review/keystroke-attribution.md` — 击键到提交的延迟归因
 - `docs/qa/ignored-tests-2026-11-27.md` — 全部 `#[ignore]` 探针：文件、类型、为何忽略、判定方式、门禁覆盖
@@ -342,7 +347,7 @@ pwsh -File tools/smoke_launch.ps1 -ExePath target/release/veil.exe -ExpectedTitl
 
 ## 隐私、安全与支持
 
-Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后台更新检查**。**帮助 → 检查更新**只用系统浏览器打开官方 Release 页，不在进程内发起更新请求。远程图片默认关闭，开关状态持久保存：开启后，之后打开含远程图片的文档可按需发起请求，不再逐次提示。外部链接与 mermaid.live 需要用户显式操作。崩溃与诊断报告在本地生成、不自动上传；只有你主动提交时才离开本机。可信生产签名与真实 SmartScreen 仍为 **NOT RUN**；v3.1.5 发布为 **UNSIGNED**。v3.1.1 tag 的 GitHub Actions run `46159504267` 已 PASS；v3.1.3 tag 的 run `46242745123` 与 v3.1.4 tag 的 run `47964556386` 同样 PASS 并发布预期四件资产，均为 **UNSIGNED**；v3.1.5 tag 的 run `49245120083` 同样 PASS。历史本机范围受限抓包记录见 [PRIVACY.md](PRIVACY.md)，不代表全场景零出站已验证。
+Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后台更新检查**。**帮助 → 检查更新**只用系统浏览器打开官方 Release 页，不在进程内发起更新请求。远程图片默认关闭，开关状态持久保存：开启后，之后打开含远程图片的文档可按需发起请求，不再逐次提示。外部链接与 mermaid.live 需要用户显式操作。崩溃与诊断报告在本地生成、不自动上传；只有你主动提交时才离开本机。可信生产签名与真实 SmartScreen 仍为 **NOT RUN**；v3.1.5 发布为 **UNSIGNED**。现行发布流水线**不是 fail-closed**：未配置证书时记录 `UNSIGNED` 后继续，发布步骤不校验 Authenticode。无证书即失败、发布前验签的门禁登记为 **ST9**，**尚未实现**，本 docs-only patch 未修改 workflow。v3.1.1 tag 的 GitHub Actions run `46159504267` 已 PASS；v3.1.3 tag 的 run `46242745123` 与 v3.1.4 tag 的 run `47964556386` 同样 PASS 并发布预期四件资产，均为 **UNSIGNED**；v3.1.5 tag 的 run `49245120083` 同样 PASS。历史本机范围受限抓包记录见 [PRIVACY.md](PRIVACY.md)，不代表全场景零出站已验证。
 
 - [PRIVACY.md](PRIVACY.md) — 收集与不收集什么、本地文件位置、网络能力与默认值、远程图片、诊断报告、如何删除数据
 - [SECURITY.md](SECURITY.md) — 支持版本（3.x）、私密漏洞报告渠道、报告内容与范围
@@ -351,7 +356,7 @@ Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后�
 
 ## 可信发布者与外部验证状态
 
-当前 `v3.1.5` 发布为 **UNSIGNED（未签名）**，自 v3.1.1 起的各次发布同样未签名。发布流水线未配置任何生产或开发签名证书；workflow 日志会明确记录 `UNSIGNED`，不会静默替换成其它签名。自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`；NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用，且仅在该开发机上被信任。其他机器会显示未知发布者，SmartScreen 也可能警告或拦截。
+当前 `v3.1.5` 发布为 **UNSIGNED（未签名）**，自 v3.1.1 至 v3.1.5 的各次发布同样未签名。现行发布流水线**不是 fail-closed**：未配置生产或开发签名证书时，签名步骤打印 `UNSIGNED` 并 `exit 0`，发布步骤不校验 Authenticode。无证书即失败、发布前验签的门禁登记为 **ST9**，**尚未实现**，本 docs-only patch 未修改 workflow。自签名开发证书 `CN=Veil Development (Long-term)`（SHA-1 指纹 `86C8793A44EF01EE1633BCF769244894326B4526`；NotAfter `2031-11-23T05:06:11Z`）只在 2026-11-23 的本机流水线验证中使用，且仅在该开发机上被信任。其他机器会显示未知发布者，SmartScreen 也可能警告或拦截。
 
 以下外部验证均保持 **NOT RUN** — 它们需要超出本仓库的操作：
 

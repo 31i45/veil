@@ -108,6 +108,7 @@ struct Memo<V> { key: CacheKey, value: V }
 1. **`Revs` 代次承载**：`BlockId` 仅会话内单调、跨会话复用，故主题/会话/图片基准三类外部输入各自单调递增为 `Revs { theme, session, image_base }`。基础键 = `{ width_q, scale_q, theme_rev, session_rev, image_base }`；行内公式按 `{ scale_q, theme_rev }`，图片按 `image_base`。
 2. **Reveal 由 bool 改为 64 位激活指纹**：直接以 caret 作键会在块内同点移动时过度重排（引用块同行移动）。改为对引用块行号、列表/分隔线块内激活布尔、每个行内节点的激活位做 FNV 折叠；指纹相等 ⇔ 排版依赖的激活状态相同，命中路径零分配、零 session 调用。
 3. **布局键含 `theme_rev` 属缺陷修正**：布局内嵌语法高亮色，旧 `clear_themed` 不清布局会在主题切换后留下陈旧围栏代码色。此项是行为修正而非功能变化。
+4. **全文派生代次属于 `BaseKey`，不属于 `dirty_blocks`**（P1 链接引用缓存补记）：`Events::dirty_blocks` 只承诺块结构/身份变化；未列出的块渲染仍可能因全文派生量变化而改变。脚注编号（`footnote_epoch`）与链接引用表语义（`ref_epoch`）各自以确定性哈希进入 `BaseKey`：定义内容变化即失配重排，而定义所在字节区间平移不改变代次（避免在定义上方击键触发全文重排）。新增同类派生输入时必须新增代次，不得把依赖块塞进 `dirty_blocks`（那会破坏增量索引的 id 稳定性）。
 
 各缓存的内容因果键：
 

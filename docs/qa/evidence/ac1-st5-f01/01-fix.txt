@@ -43,3 +43,16 @@ AC-1 ST5 回退修复 · F-01 启动态指针判定（01）
   （R-25 标注 S-6 走查 NOT_RUN）；R-24 阈值 ≤120 ms → ≤500 ms。
 - `crates/veil-ui/src/paint/mod.rs` 压暗注释：55% → 48%。
 - `docs/pipeline/ac-1-aesthetic-cycle.md` §1 焦点压暗事实行与 §4 EP-3 阈值（120 → 500 ms）。
+
+## 6. ST6 复核（首轮 FAIL）后的门禁补强（提交 6c2c9a1 系列）
+ST6 判定产品行为成立（M1 可红），但证据链有两处盲区，退回 ST5 补强：
+
+| ST6 发现 | 补强 |
+|---|---|
+| V1/V2：`startup_gate_registers_deadline_in_next_wake` 因 chrome 离场期限与守卫期限同为 t0+1 s 而恒绿 | 改为「指针已知且在带内」使 chrome 无期限，1 s 守卫成为唯一候选；M3（删 next_wake 守卫登记）已本地验证变红 |
+| V3：删 `CursorMoved` 的 `pointer_known = true`（M2）无门禁可抓 | 新增 `tests/probe_raster_events.rs::real_cursor_moved_reveals_chrome_from_retreat`，用真实 `WindowEvent::CursorMoved`；M2 已本地验证变红（`left: Hidden, right: Revealed`） |
+| V5：参照树/`.trae/specs` 残留 55% 与失效 `FOCUS_DIM_ALPHA` 指针 | 参照树 3 处与规格档案 3 处同步为 48%/`focus_dim_alpha`（`.trae` 不入库） |
+
+补强后门禁（HEAD 同批）：fmt 0、clippy 0、`veil-ui --lib` 1565/0、probe_pixel 10/0、
+probe_raster 9/0、`docs_policy` 17/0。
+

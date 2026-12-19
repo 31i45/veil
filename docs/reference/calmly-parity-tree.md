@@ -273,8 +273,8 @@ Calmly Writer（同一内核 × 三种交付）
 - **Calmly 做法**：`Ctrl+M` 切换；除当前段外全部淡出，透明度 0.2 为默认（`--focusmodeopacity: 0.2`），设置里有滑块"from barely dimmed to almost invisible"；淡化过渡 0.25 s，当前块恢复 0.1 s（W：`focus-mode-and-full-screen`；R：L1–3、L973–982、L1049–1057）。
 - **意图**：焦点模式的作用是"把页面缩到一句话"，因此允许**极低**的可读性；被淡出的内容不是给人读的，是"还在那里的证据"。
 - **可借鉴**：① 强度可调（滑块）而不是布尔开关；② 当前块的恢复速度快于背景淡化（0.1 s vs 0.25 s），让"跟着光标走"的感觉更跟手。
-- **不该照搬**：0.2 的透明度合成后只有 1.4–1.8:1，违反 Veil 契约 §5 规则 4（压暗正文 ≥3:1）；且 Veil 是整块矩形遮罩（`paint/mod.rs` 的 `FOCUS_DIM_ALPHA`），机制不同，照搬数值没有可比性。
-- **Veil 落点**：`paint/mod.rs` 的 `FOCUS_DIM_ALPHA`（[paint/mod.rs](../../crates/veil-ui/src/paint/mod.rs#L36)）与契约 §5 规则 4。只借"强度可调"，档位限定在契约 alpha 阶梯（28% / 40% / 55%），默认 40%。
+- **不该照搬**：0.2 的透明度合成后只有 1.4–1.8:1，违反 Veil 契约 §5 规则 4（压暗正文 ≥3:1）；且 Veil 是整块矩形遮罩（`paint/mod.rs` 的 `focus_dim_alpha`），机制不同，照搬数值没有可比性。
+- **Veil 落点**：`paint/mod.rs` 的 `focus_dim_alpha(config.focus_dim_percent)` 与契约 §5 规则 4。只借"强度可调"，档位限定在契约 alpha 阶梯（28% / 40% / 48%；v4.1 K4 将 55% 收窄为 48%），默认 40%。
 
 #### D2｜打字机滚动：恒开、无设置
 - **Calmly 做法**：帮助页原文："The text always scrolls so that the line you are writing stays around the middle of the window… **There is no setting for it.**"（W）
@@ -686,7 +686,7 @@ Calmly Writer（同一内核 × 三种交付）
 | **V-C6** | 静止态可见按钮预算 ≤ 2 | 未悬停/未选中/未打字时，可点击控件数 ≤2（Veil 建议：菜单按钮 + 状态栏统计各 1） | Calmly 2 个；Veil 需保留可发现性，取同等预算 | `chrome/mod.rs`、`app/frame.rs` |
 | **V-C7** | 动效时长只允许两档：120 ms（交互）与 250 ms（大面积淡化） | `motion::FAST=120ms`；新增 `motion::DIM=250ms` 仅用于焦点/沉浸模式的全屏 alpha 变化；关闭动画后两者都退化为 0 | Calmly 0.25 s 用于焦点淡化；Veil 单值 120 ms 对全屏淡化偏硬（I） | `tokens::motion`、`anim.rs` |
 | **V-C8** | 离场延迟、入场即时 | 顶部条/状态栏若做自动隐藏：离场 `delay 1s + 120 ms`，入场 ≤120 ms 无延迟；隐藏后可见按钮数回落到 V-C6 的预算内 | Calmly `0.25s ease-out 1s` 离场、无延迟入场 | `anim.rs`、`chrome/paint.rs` |
-| **V-C9** | 压暗态 ≥3:1，且档位来自 alpha 阶梯 | `FOCUS_DIM_ALPHA ∈ {28, 40, 55}%`，默认 40%；压暗文字对底 ≥3.0 | 契约 §5 规则 4（已有）+ Calmly 0.2 的反例 | `paint/mod.rs`、`theme_matrix_tests.rs` |
+| **V-C9** | 压暗态 ≥3:1，且档位来自 alpha 阶梯 | `focus_dim_alpha(percent) ∈ {28, 40, 48}%`，默认 40%（v4.1 K4：55% 收窄为 48%）；压暗文字对底 ≥3.0 | 契约 §5 规则 4（已有）+ Calmly 0.2 的反例 | `tokens.rs`、`paint/mod.rs`、`theme_matrix_tests.rs` |
 
 ### 4.3 不能写进合同的三类
 
@@ -711,7 +711,7 @@ Calmly Writer（同一内核 × 三种交付）
 | V-C6 | R-07 | 未落地：无静止态控件预算断言 |
 | V-C7 | R-06 | 未落地：`motion` 只有 `FAST=120ms`，无 `DIM=250ms` |
 | V-C8 | R-08 | 未落地：无顶/底栏延迟淡出 |
-| V-C9 | R-09 | 默认值已落地（`FOCUS_DIM_ALPHA = alpha::SCRIM` = 40%），`{28,40,55}` 可调阶梯未实现 |
+| V-C9 | R-09 | 默认值已落地（`focus_dim_alpha`，默认 40%），`{28,40,48}` 可调阶梯已实现（v4.1 K4 收窄） |
 
 ## 5. 不该照搬的十条（附理由与风险）
 

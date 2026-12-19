@@ -1442,9 +1442,10 @@ fn startup_gate_registers_deadline_in_next_wake() {
     a.window_state.visible = false;
     let t0 = Instant::now();
     a.window_state.startup = Some(StartupGate::new(t0));
-    // chrome 离场延迟的起算点与守卫同源：否则构造时刻早于 t0 会让离场期限
-    // 抢在 1 s 守卫之前，本用例的精确相等断言失去意义（F-01 修复后 chrome 启动即排期离场）。
-    a.ui_state.chrome.reveal.note_input(t0);
+    // 指针已进入且停在命中带内：chrome 目标态为显示、无离场期限，
+    // 1 s 保护时限成为唯一候选，断言才能区分唤醒来源（ST6 V1/V2）。
+    a.input_state.pointer_known = true;
+    a.input_state.mouse = winit::dpi::PhysicalPosition::new(400.0, 5.0);
     let next = a
         .next_wake()
         .expect("首帧隐藏阶段必须登记兜底唤醒，否则窗口可能永久不可见");

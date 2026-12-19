@@ -9,8 +9,10 @@
 //! 不改动任何产品行为。事件类型直接用 winit 枚举（产品的真实事件入口），
 //! `DeviceId::dummy()` 是 winit 官方为单测提供的公开构造器。
 
+use std::time::{Duration, Instant};
+
 use veil_core::BlockKind;
-use veil_ui::qa::QaApp;
+use veil_ui::qa::{QaApp, QaChromeState};
 use winit::dpi::PhysicalPosition;
 use winit::event::{
     DeviceId, ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
@@ -316,6 +318,34 @@ fn ime_preedit_pixels_stay_on_caret_line() {
             .iter()
             .all(|r| (*r as f32) >= top && (*r as f32) < bottom),
         "组合串像素必须只影响光标所在行：diff={diff_rows:?} 行带=[{top},{bottom})"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// F-01 回归：真实 CursorMoved 必须让 chrome 从退场态恢复
+// ---------------------------------------------------------------------------
+
+/// ST6 V3：`qa::set_pointer` 绕过真实事件入口，需用 `WindowEvent::CursorMoved`
+/// 证明 `pointer_known` 的接线；删掉该赋值时本用例必须变红。
+#[test]
+fn real_cursor_moved_reveals_chrome_from_retreat() {
+    let mut app = QaApp::new("# t\n\n正文\n");
+    let t0 = Instant::now();
+    app.tick(t0);
+    app.tick(t0 + Duration::from_millis(1000));
+    app.tick(t0 + Duration::from_millis(1140));
+    app.render();
+    assert_eq!(app.chrome_state(), QaChromeState::Hidden, "启动态先离场");
+
+    cursor_moved(&mut app, 400.0, 5.0); // 真实 winit 事件，不经过 qa::set_pointer
+    app.tick(t0 + Duration::from_millis(1150));
+    app.tick(t0 + Duration::from_millis(1166));
+    app.tick(t0 + Duration::from_millis(1280));
+    app.render();
+    assert_eq!(
+        app.chrome_state(),
+        QaChromeState::Revealed,
+        "真实指针进入命中带必须召回 chrome"
     );
 }
 

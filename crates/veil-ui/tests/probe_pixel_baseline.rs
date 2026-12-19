@@ -670,8 +670,9 @@ fn focus_mode_off_leaves_no_alpha_residue() {
 
 #[test]
 fn focus_dim_is_single_layer_under_scrim() {
-    // 空文档：底层内容不随焦点切换变化，逐像素比较才只反映「遮罩层数」。
-    let mut app = QaApp::new("");
+    // 必须有非光标块（空文档没有可压暗区域，断言会空跑）：用正文段落，
+    // 且清空状态栏提示，逐像素差异才只反映「遮罩层数」。
+    let mut app = QaApp::new(PARAS);
     app.open_about_modal();
     app.render(); // 预热模态首帧
     app.clear_notice();

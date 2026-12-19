@@ -63,7 +63,7 @@
 | P3-20 | HTML 块 | `CASE-BLK-028/029/041..044`、`CASE-SEC-006..009/013`、`ADJN` HtmlBlock 单元 | 支持·断言（类型 1–7 子集） |
 | P3-21 | YAML Front Matter | `CASE-BLK-030/031`、`CASE-ADV-006` | 支持·断言（YAML + TOML） |
 | P3-22 | Front Matter 作为每文件配置 | — | 不实现（登记 R-14） |
-| P3-23 | 脚注 | `CASE-EXT-013/014/015`、`CASE-ADV-004`、`CASE-EXT-022` | 部分支持·断言（`[^id]` 支持；`^[...]` 行内脚注**未实现**：Typora 是否支持 **NOT_RUN**（本机未实测），故不据此扩展语法） |
+| P3-23 | 脚注 | `CASE-EXT-013/014/015`、`CASE-ADV-004`、`CASE-EXT-022` | 部分支持·断言（`[^id]` 支持；`^[...]` 行内脚注**不实现**：2026-12-19 本机 Typora 实测无此语法——偏好设置「Markdown → 语法支持」无对应开关，正文按字面原样显示，见 [`evidence/typora-empirical-2026-12-19.md`](evidence/typora-empirical-2026-12-19.md)） |
 | P3-24 | TOC 块 | `CASE-BLK-032/033` | 支持·断言（`[TOC]` / `[[TOC]]`） |
 | P3-25 | TOC 层级与自动编号 | `CASE-BLK-032` 导出断言 | 部分支持（嵌套有序列表；章节自动编号不实现） |
 | P3-26 | Mermaid | `CASE-EXT-001..009`、`CASE-ADV-011` | 支持·断言 |
@@ -71,7 +71,7 @@
 | P3-28 | 强调（粗/斜/粗斜） | `CASE-INL-001..004/017/023`、652 例官方语料 | 支持·断言 |
 | P3-29 | 删除线 | `CASE-INL-005` | 支持·断言 |
 | P3-30 | 高亮 | `CASE-INL-006` | 支持·断言 |
-| P3-31 | 上标/下标 | `CASE-INL-010/011`、`CASE-EXT-019`、`ADJI`/`ADJI2` 的 Superscript/Subscript 单元 | 支持·断言（`^x^`/`~x~` 简写与 `<sup>/<sub>` 同一条渲染路径） |
+| P3-31 | 上标/下标 | `CASE-INL-010/011`、`CASE-EXT-019`、`ADJI`/`ADJI2` 的 Superscript/Subscript 单元 | 支持·断言（`^x^`/`~x~` 简写与 `<sup>/<sub>` 同一条渲染路径；Typora 侧为**默认关闭的可选项**「偏好设置→Markdown→语法支持→下标/上标」，Veil 默认开启） |
 | P3-32 | 行内代码 | `CASE-INL-007/018/020/024` | 支持·断言 |
 | P3-33 | 链接（内联/引用/自动） | `CASE-LNK-001..006/009/010` | 支持·断言 |
 | P3-34 | 内部链接（标题/文件） | `CASE-LNK-007/008` | 支持·断言（页内锚点 + 相对路径） |
@@ -79,7 +79,7 @@
 | P3-36 | 图片尺寸/对齐 | `syntax/inline/tests.rs::html_img_explicit_size_parsed`、`CASE-IMG-012` | 部分支持·断言（`<img width height>` 支持；`=WxH` 简写字面回退——Typora 官方文档只承诺 `<img>`；对齐不实现） |
 | P3-37 | 图片上传图床 | — | 不实现（离线定位，R8） |
 | P3-38 | 图片文件操作 | — | 不实现 |
-| P3-39 | 行内公式 | `CASE-INL-014/015/016`、`CASE-EXT-012/021` | 支持·断言（`$…$` 与别名 `\(…\)`；渲染依赖注入的公式后端） |
+| P3-39 | 行内公式 | `CASE-INL-014/015/016`、`CASE-EXT-012/021` | 支持·断言（`$…$` 与别名 `\(…\)`；Typora 侧内联公式同为默认关闭的可选项且只认 `$…$`，`\(…\)` 未出现在其文档与开关示例中） |
 | P3-40 | Emoji 语法与补全 | `CASE-EXT-019`、`CASE-EDGE-015`、`CASE-ADV-009` | 不支持短代码·断言（Unicode emoji 正常） |
 | P3-41 | 转义与 HTML 实体 | `CASE-INL-008/009/022`、652 例官方语料 | 支持·断言 |
 | P3-42 | 下划线 | `CASE-INL-021`（`<u>`） | 部分支持·断言（仅 HTML 形式） |
@@ -114,7 +114,7 @@
 | B-21 | Mermaid | `CASE-EXT-001..009` | 支持·断言 |
 | B-22 | 其他图表引擎 | — | 不实现（离线/依赖冲突） |
 | B-23 | 脚注 | `CASE-EXT-013/014/015` | 支持·断言 |
-| B-24 | Front matter（YAML/TOML/JSON） | `CASE-BLK-030/031`、`CASE-EXT-020` | 支持·断言（`---`/`+++`/`;;;`；`;;;` 要求 body 为 JSON 对象/数组，否则不吞正文） |
+| B-24 | Front matter（YAML/TOML/JSON） | `CASE-BLK-030/031`、`CASE-EXT-020` | 支持·断言（`---`/`+++`/`;;;`；`;;;` 要求 body 为 JSON 对象/数组，否则不吞正文；Typora 实测不识别 `;;;`，按三行正文原样显示） |
 | B-25 | GitHub Alerts | `CASE-BLK-017/018/019`、`CASE-EXT-016` | 支持·断言 |
 | B-26 | Emoji 短代码 | `CASE-EXT-019` | 不支持·断言（字面回退） |
 | B-27 | 高亮 `==…==` | `CASE-INL-006` | 支持·断言 |

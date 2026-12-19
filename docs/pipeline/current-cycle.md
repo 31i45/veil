@@ -1,5 +1,7 @@
 # 当前周期 · 2026-12-18 P1
 
+> **周期切换（2026-12-19）**：审美周期 **AC-1** 已从 **ST0** 重入，章程见 [01-define-design.md §C](../01-define-design.md)（「AC-1 审美周期章程」节）。AC-1 的阶段状态、WIP 与门禁结论以 `docs/pipeline/ac-1-aesthetic-cycle.md` 为准（该文件由 ST1 建立）。**本文件以下内容保留为 P1 历史留档**，不再作为当前队列。
+
 > 状态：**ST6 / ST7 / ST8 已完成，停在 ST9 门口**（ST9 未进入，release fail-closed）。
 > 基线：`main` `7ca5f82`（v3.1.5）。
 > 集成树：**R23（本机同步提交 `d795979`）**，由云端 R23 交接包（2390 文件 / 33,815,413 B）落库得到，含渲染 P0 三处修复、Calmly/MarkText 参照树与 `linux-port-*`。**完整树号 / files / tree_files / diffstat 一律以 `bash tools/ci/final_state.sh 7ca5f82 HEAD` 的原文输出为准**（见 [`FINAL-STATE.md`](./FINAL-STATE.md) §0），本文件不再手写 40 位哈希，也不再维护轮次表。

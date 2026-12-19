@@ -11,13 +11,14 @@
 | 项 | 值 |
 |---|---|
 | 周期 | **AC-1 审美周期**（Calmly Writer + Script + Online 参照） |
-| 当前阶段 | **ST3 完成，待进 ST4** |
+| 当前阶段 | **ST4 完成，待进 ST5** |
 | ST0 出口 | 已冻结（提交 `03fba42`，章程 §C） |
 | ST1 出口 | 已产出基线（本文 §1）；像素基线 v0 已实测（§1.3），覆盖缺口见 §1.4 |
 | ST2 出口 | 已冻结登记（R-07 / R-08 / R-24 / R-25 可排期；R-26 判 `参照保留`），见 §3 |
 | ST3 出口 | 已冻结 5 个工作包与发布列车（§4），WIP 满员 |
+| ST4 出口 | 已冻结三件产物：契约 **v4**（§十一 8 条 + §十二 5 条）、[`ADR-016`](../adr/ADR-016-chrome-auto-retreat.md)、[`ac-1-test-plan.md`](../design/ac-1-test-plan.md) |
 | ST5 WIP | **0 / 5（已分配：EP-1 / EP-2 / EP-3 / WP-4 / DP-1）** |
-| 下一条队列 | **ST4 设计冻结**（契约 v4 + ADR + 测试计划） |
+| 下一条队列 | **ST5 实现窗**（按 `WP-4 → EP-1 → EP-3 → EP-2 → DP-1` 起） |
 | 基线 HEAD（测量时） | `03fba42`（2026-12-19，ST0 章程提交；ST1 文档提交后 HEAD 前进一格属预期） |
 | 工具链 | cargo / rustc `1.99.1`（本机，Windows 11） |
 | 参照树版本 | `docs/reference/calmly-parity-tree.md`（R24：新增 Script 枝 §3.O，Online 复验见「文首之二」） |

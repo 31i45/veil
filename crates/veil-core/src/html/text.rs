@@ -249,8 +249,8 @@ fn render_text_gap_lines(
     let last = segments.len().saturating_sub(1);
     for (idx, seg) in segments.iter().enumerate() {
         let has_nl = seg.ends_with('\n');
-        let content = if has_nl {
-            // CRLF 与 LF 等价：行尾 `\r` 不进入正文。
+        // CRLF 与 LF 等价：行尾 `\r` 不进入正文，也不参与行尾硬换行判定。
+        let raw_line = if has_nl {
             seg[..seg.len() - 1]
                 .strip_suffix('\r')
                 .unwrap_or(&seg[..seg.len() - 1])
@@ -259,9 +259,9 @@ fn render_text_gap_lines(
         };
         let strip_leading = idx > 0 || at_line_start;
         let mut content = if strip_leading {
-            content.trim_start_matches([' ', '\t'])
+            raw_line.trim_start_matches([' ', '\t'])
         } else {
-            content
+            raw_line
         };
         // 仅行尾换行或区域末尾剥除尾随空白；行中紧邻行内节点前的空格必须保留。
         if has_nl || at_region_end {
@@ -275,8 +275,7 @@ fn render_text_gap_lines(
                 (&content[..content.len() - 1], true)
             } else {
                 // 2+ 尾随空格在 trim 前已被移除，需回看原始行尾
-                let raw = &seg[..seg.len() - 1];
-                let spaces = raw.len() - raw.trim_end_matches([' ', '\t']).len();
+                let spaces = raw_line.len() - raw_line.trim_end_matches([' ', '\t']).len();
                 (content, spaces >= 2)
             };
             out.push_str(&render_text_segment(

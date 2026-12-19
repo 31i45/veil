@@ -675,6 +675,18 @@ mod tests {
     }
 
     #[test]
+    fn crlf_two_space_hard_break_renders_br() {
+        let lf = render("甲  \n乙\n");
+        let crlf = render("甲  \r\n乙\r\n");
+        assert!(lf.contains("<br />"), "LF 两空格硬换行应输出 br: {lf:?}");
+        assert!(
+            crlf.contains("<br />"),
+            "CRLF 两空格硬换行应与 LF 等价（回归：行尾 `\\r` 曾使硬换行判定失效）: {crlf:?}"
+        );
+        assert!(!crlf.contains('\r'), "正文不得残留回车符: {crlf:?}");
+    }
+
+    #[test]
     fn crossline_invalid_title_falls_back_to_definition() {
         let session = Session::open("[foo]: /url\n\"title\" ok\n");
         let kinds: Vec<_> = session.blocks().into_iter().map(|(_, k, _)| k).collect();

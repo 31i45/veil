@@ -11,7 +11,7 @@
 | 项 | 值 |
 |---|---|
 | 周期 | **AC-1 审美周期**（Calmly Writer + Script + Online 参照） |
-| 当前阶段 | **ST7 复集成 PASS（全绿 + 冒烟 PASS），待 ST8 红队复验** |
+| 当前阶段 | **ST8 红队复验：放行（附条件：G-01 版本号 bump）→ 待 ST9 发布门** |
 | ST0 出口 | 已冻结（提交 `03fba42`，章程 §C） |
 | ST1 出口 | 已产出基线（本文 §1）；像素基线 v0 已实测（§1.3），覆盖缺口见 §1.4 |
 | ST2 出口 | 已冻结登记（R-07 / R-08 / R-24 / R-25 可排期；R-26 判 `参照保留`），见 §3 |
@@ -21,8 +21,8 @@
 | ST5 WIP | **5 / 5（EP-1 / EP-2 / EP-3 / WP-4 / DP-1 全部完成）** |
 | ST6 出口 | **独立验证 PASS**（三轮：FAIL → FAIL → PASS，13 条条款追溯全过，4 组突变全部可红）；报告 [`05-st6-report.md`](../qa/evidence/ac1-st6/05-st6-report.md) |
 | ST7 出口 | **集成回归 PASS**（core → visual → qa → docs 顺序合入；全量测试除既有环境红外全绿；体积 14,562,304 B、启动 190 ms 达标）；冒烟 `NOT_RUN`（环境注入 `Character("0")`，pre-AC-1 同样失败）；报告 [`05-st7-report.md`](../qa/evidence/ac1-st7/05-st7-report.md) |
-| ST8 出口 | **红队否决，不放行**：F-01 启动态指针 `(0,0)` 被当命中带 ⇒ chrome 常驻（S-1 证据盲区）；F-02 章程 S-3 仍写 55%；发布记录 failed、无回滚包。结论与风险登记见 [`03-verdict.md`](../qa/evidence/ac1-st8/03-verdict.md) |
-| 下一条队列 | **ST8 红队复验（同一 checklist 关闭 F-01/F-02 + 发布链）** |
+| ST8 出口 | **首轮否决 → 复验放行（附条件）**：F-01（启动态指针 `(0,0)` 被当命中带）已修复并经 ST6/ST7 复核；F-02 档位与登记表已同步；RC `2ef0cd3`（`b82144500030e8aa`）record/smoke/archive/checksum/SBOM 全 passed，unsigned-beta、`release_ready=false`。条件 G-01：ST9 前 bump 版本号并重出 SBOM/record。结论见 [`04-st8-verdict.md`](../qa/evidence/ac1-st8/04-st8-verdict.md) |
+| 下一条队列 | **ST9 发布门**（先 bump 版本号 + 重出 SBOM/record；无证书则 fail-closed） |
 | 基线 HEAD（测量时） | `03fba42`（2026-12-19，ST0 章程提交；ST1 文档提交后 HEAD 前进一格属预期） |
 | 工具链 | cargo / rustc `1.99.1`（本机，Windows 11） |
 | 参照树版本 | `docs/reference/calmly-parity-tree.md`（R24：新增 Script 枝 §3.O，Online 复验见「文首之二」） |
@@ -210,4 +210,5 @@ ST4 设计冻结 → ST5 实现窗（5/5）→ ST6 独立验证 → ST7 集成�
 | ST5 回退修复 F-01（启动态指针判定） | [`01-fix.txt`](../qa/evidence/ac1-st5-f01/01-fix.txt) |
 | ST6 复核 F-01（首轮 FAIL → PASS） | [`01-st6-verification.md`](../qa/evidence/ac1-st6-f01/01-st6-verification.md) |
 | ST7 复集成 PASS（全量 + 冒烟） | [`04-st7-report.md`](../qa/evidence/ac1-st7-f01/04-st7-report.md)、[`02-gates.txt`](../qa/evidence/ac1-st7-f01/02-gates.txt)、[`03-smoke.txt`](../qa/evidence/ac1-st7-f01/03-smoke.txt) |
+| ST8 复验：放行（附条件） | [`04-st8-verdict.md`](../qa/evidence/ac1-st8/04-st8-verdict.md)、[`01-rc-candidate.txt` §六](../qa/evidence/ac1-st8/01-rc-candidate.txt) |
 | 参照树 | [`docs/reference/calmly-parity-tree.md`](../reference/calmly-parity-tree.md) |

@@ -10,9 +10,9 @@
 
 | 项 | 值 |
 |---|---|
-| 当前项目阶段 | **ST9 fail-closed（未发布；内部 RC 3.1.5-rc.1），待用户裁定结案/重入** |
+| 当前项目阶段 | **AC-1 已结案（ST10 复盘）：内部候选 v3.1.5-rc.1，fail-closed 未发布** |
 | 当前周期工作包 | 5 个 P1 工作包，全部「实现完成 + ST6 验证通过」 |
-| 5 个工作包状态 | ST5 实现完成；ST6 验证 PASS；ST7 集成 PASS；ST8 复验放行；**ST9 fail-closed：内部 unsigned-beta RC 3.1.5-rc.1 已归档，签名/安装门 NOT_RUN，未发布** |
+| 5 个工作包状态 | ST5 实现完成；ST6 验证 PASS；ST7 集成 PASS；ST8 复验放行；ST9 fail-closed；**ST10 复盘结案（内部 RC，未发布）**。复盘见 `docs/qa/evidence/ac1-st10/01-retrospective.md` |
 | ST5 WIP | 5 / 5（已关闭） |
 | TPT 角色 | 阶段 2 的冻结参照；不映射叶子状态 |
 | TPT 参照版本 | `docs/parity/typora-parity-tree.md`，p0 commit `cb1d2f7` |

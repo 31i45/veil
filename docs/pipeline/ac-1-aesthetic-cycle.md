@@ -11,7 +11,7 @@
 | 项 | 值 |
 |---|---|
 | 周期 | **AC-1 审美周期**（Calmly Writer + Script + Online 参照） |
-| 当前阶段 | **ST9 fail-closed（未发布）：内部 unsigned-beta RC `3.1.5-rc.1` 已产出，待用户裁定结案/重入** |
+| 当前阶段 | **ST10 复盘结案：内部候选 v3.1.5-rc.1（fail-closed，未发布）** |
 | ST0 出口 | 已冻结（提交 `03fba42`，章程 §C） |
 | ST1 出口 | 已产出基线（本文 §1）；像素基线 v0 已实测（§1.3），覆盖缺口见 §1.4 |
 | ST2 出口 | 已冻结登记（R-07 / R-08 / R-24 / R-25 可排期；R-26 判 `参照保留`），见 §3 |
@@ -22,7 +22,7 @@
 | ST6 出口 | **独立验证 PASS**（三轮：FAIL → FAIL → PASS，13 条条款追溯全过，4 组突变全部可红）；报告 [`05-st6-report.md`](../qa/evidence/ac1-st6/05-st6-report.md) |
 | ST7 出口 | **集成回归 PASS**（core → visual → qa → docs 顺序合入；全量测试除既有环境红外全绿；体积 14,562,304 B、启动 190 ms 达标）；冒烟 `NOT_RUN`（环境注入 `Character("0")`，pre-AC-1 同样失败）；报告 [`05-st7-report.md`](../qa/evidence/ac1-st7/05-st7-report.md) |
 | ST8 出口 | **首轮否决 → 复验放行（附条件）**：F-01（启动态指针 `(0,0)` 被当命中带）已修复并经 ST6/ST7 复核；F-02 档位与登记表已同步；RC `2ef0cd3`（`b82144500030e8aa`）record/smoke/archive/checksum/SBOM 全 passed，unsigned-beta、`release_ready=false`。条件 G-01：ST9 前 bump 版本号并重出 SBOM/record。结论见 [`04-st8-verdict.md`](../qa/evidence/ac1-st8/04-st8-verdict.md) |
-| 下一条队列 | **ST10 复盘（以「内部候选 + fail-closed」结案）或补证书后重入 ST9** |
+| 下一条队列 | **周期已结案**；重入 ST9 需：证书+时间戳 → 安装/卸载 smoke → `release_ready=true`。周期外待办：S-6 走查、真机 DPI/Mica 取证 |
 | 基线 HEAD（测量时） | `03fba42`（2026-12-19，ST0 章程提交；ST1 文档提交后 HEAD 前进一格属预期） |
 | 工具链 | cargo / rustc `1.99.1`（本机，Windows 11） |
 | 参照树版本 | `docs/reference/calmly-parity-tree.md`（R24：新增 Script 枝 §3.O，Online 复验见「文首之二」） |
@@ -212,4 +212,5 @@ ST4 设计冻结 → ST5 实现窗（5/5）→ ST6 独立验证 → ST7 集成�
 | ST7 复集成 PASS（全量 + 冒烟） | [`04-st7-report.md`](../qa/evidence/ac1-st7-f01/04-st7-report.md)、[`02-gates.txt`](../qa/evidence/ac1-st7-f01/02-gates.txt)、[`03-smoke.txt`](../qa/evidence/ac1-st7-f01/03-smoke.txt) |
 | ST8 复验：放行（附条件） | [`04-st8-verdict.md`](../qa/evidence/ac1-st8/04-st8-verdict.md)、[`01-rc-candidate.txt` §六](../qa/evidence/ac1-st8/01-rc-candidate.txt) |
 | ST9 fail-closed（内部 RC 3.1.5-rc.1） | [`03-st9-report.md`](../qa/evidence/ac1-st9/03-st9-report.md)、[`01-failclosed.txt`](../qa/evidence/ac1-st9/01-failclosed.txt)、[`02-rc-build.txt`](../qa/evidence/ac1-st9/02-rc-build.txt) |
+| ST10 复盘结案 | [`01-retrospective.md`](../qa/evidence/ac1-st10/01-retrospective.md) |
 | 参照树 | [`docs/reference/calmly-parity-tree.md`](../reference/calmly-parity-tree.md) |

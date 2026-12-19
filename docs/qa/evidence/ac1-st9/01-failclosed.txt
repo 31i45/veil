@@ -1,0 +1,49 @@
+Working directory: D:\VSCode\Veil
+Veil Release v3.1.5-rc.1
+
+== Step 1 (pre-flight checks) ==
+  WARN git status not clean: 4 line(s) not committed
+  WARN tag v3.1.5-rc.1 not found
+  OK  Rust 1.99.1 [ge] 1.75
+
+== Step 2 (supply chain: third-party notices + dependency audit) ==
+OK: THIRD-PARTY-LICENSES.md is up to date (362 packages, 40 without local full text, 204 deduplicated texts)
+  OK  THIRD-PARTY-LICENSES.md is up to date
+  OK  cargo deny check passed (cargo-deny 0.22.0)
+  SKIP cargo test (release record: skipped)
+  SKIP cargo clippy (release record: skipped)
+
+== Step 5 (clean + release build) ==
+[1m[92m     Removed[0m 365 files, 1.4GiB total
+  Cleaned veil/veil-ui/veil-core/veil-mermaid-offline artifacts
+[1m[92m   Compiling[0m veil-ui v3.1.5-rc.1 (D:\VSCode\Veil\crates\veil-ui)
+[1m[92m   Compiling[0m veil v3.1.5-rc.1 (D:\VSCode\Veil\crates\veil)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 2m 03s
+  OK  Release build done: 14562304 bytes, commit 31101c8-dirty, build time 12/19/2026 23:56:08
+
+== Step 6 (verify artifact) ==
+  OK  FileVersion = 3.1.5-rc.1
+  OK  ProductVersion = 3.1.5-rc.1
+  OK  FileDescription = Veil Markdown ±à¼­Æ÷
+  OK  single veil.exe = 1 exe file(s) in target/release
+  OK  Size <= 14 MiB = 13.89 MiB
+  OK  offline binary markers = found=QuickJS,linkedom,mermaid; missing=
+  OK  icons/veil.ico = 46708
+  OK  LICENSE = MIT License
+  OK  CHANGELOG.md = v3.0.0 present
+
+== Step 6b (static CRT + Windows version resources) ==
+PASS: PE contract ok (D:\VSCode\Veil\target\release\veil.exe)
+  machine: AMD64, format: PE32+, sections: 7
+  imports (14): ADVAPI32.dll, api-ms-win-core-synch-l1-2-0.dll, bcryptprimitives.dll, COMDLG32.dll, dwmapi.dll, GDI32.dll, IMM32.dll, KERNEL32.dll, ntdll.dll, ole32.dll, shell32.dll, USER32.dll, uxtheme.dll, WINHTTP.dll
+  resource types: 3, 14, 16 (RT_ICON=3, RT_VERSION=16)
+  expected version: 3.1.5-rc.1; VersionInfo fields checked: True
+  OK  static CRT and Windows version resources verified
+
+== Step 7 (smoke launch veil.exe) ==
+SMOKE PASS exe=D:\VSCode\Veil\target\release\veil.exe stage=pass mode=release launch_ms=202 max_ms=1000 hwnd=0x3A0BA2 title="veil ¡ª veil-isolation-input.md" exit_code=0 (0x00000000) panic=false timeout_s=5 session=1 target_session=1 user_interactive=true desktop=true probe=enum veil_home=isolated
+SMOKE ISOLATION PASS config=veil_home session=veil_home recovery=cleared_in_veil_home appdata_sentinels=unchanged workdir_sentinels=unchanged documents=unchanged fingerprint=path+kind+length+last_write_utc+sha256 read_audit=not-covered
+  OK  smoke launch passed
+
+== Step 8 (Authenticode + RFC3161 signing (fail-closed)) ==
+  FAIL SIGNING REQUIRED: no signing certificate supplied. Pass -CertificatePath/-CertificateThumbprint, or set ALLOW_UNSIGNED_BETA=1 for an explicitly unsigned beta build.

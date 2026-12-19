@@ -10,9 +10,9 @@
 
 | 项 | 值 |
 |---|---|
-| 当前项目阶段 | **ST8 红队复验放行（附条件 G-01），待 ST9 发布门** |
+| 当前项目阶段 | **ST9 fail-closed（未发布；内部 RC 3.1.5-rc.1），待用户裁定结案/重入** |
 | 当前周期工作包 | 5 个 P1 工作包，全部「实现完成 + ST6 验证通过」 |
-| 5 个工作包状态 | ST5 实现完成；ST6 验证 PASS；ST7 集成 PASS；ST8 首轮否决（F-01/F-02）→ F-01 修复 → ST6 复核 PASS → ST7 复集成 PASS → **ST8 复验放行（附条件 G-01）** |
+| 5 个工作包状态 | ST5 实现完成；ST6 验证 PASS；ST7 集成 PASS；ST8 复验放行；**ST9 fail-closed：内部 unsigned-beta RC 3.1.5-rc.1 已归档，签名/安装门 NOT_RUN，未发布** |
 | ST5 WIP | 5 / 5（已关闭） |
 | TPT 角色 | 阶段 2 的冻结参照；不映射叶子状态 |
 | TPT 参照版本 | `docs/parity/typora-parity-tree.md`，p0 commit `cb1d2f7` |
@@ -186,7 +186,7 @@ ST0 章程与边界
 
 - **入口**：RC 红队放行。
 - **出口**：已发布产物：签名 exe、SBOM、安装包、发布说明、回滚包、归档记录。
-- **check**：`signtool verify /pa /all /v`；RFC3161 时间戳；SBOM 与 `Cargo.lock` 一致；安装/卸载/升级 smoke；SHA 侧车。**当前 `NOT RUN`**。
+- **check**：`signtool verify /pa /all /v`；RFC3161 时间戳；SBOM 与 `Cargo.lock` 一致；安装/卸载/升级 smoke；SHA 侧车。**已执行（2026-12-19）：fail-closed —— 无证书，`SIGNING REQUIRED` exit 1；内部 unsigned-beta RC `3.1.5-rc.1`（`782cc2bce4fc5b8d`）含 SBOM 362/记录全 passed，signing/安装门 NOT_RUN；未发布、未动 tag。见 `docs/qa/evidence/ac1-st9/03-st9-report.md`**。
 - **产物**：签名产物、SBOM、release notes、安装验证、归档索引。
 - **负责人**：发布 + 安全 + 文档。
 - **WIP**：1 个发布候选。

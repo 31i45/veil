@@ -1,0 +1,98 @@
+Working directory: D:\VSCode\Veil
+Veil Release v3.1.5-rc.1
+
+== Step 1 (pre-flight checks) ==
+  OK  git status clean
+  WARN tag v3.1.5-rc.1 not found
+  OK  Rust 1.99.1 [ge] 1.75
+
+== Step 2 (supply chain: third-party notices + dependency audit) ==
+OK: THIRD-PARTY-LICENSES.md is up to date (362 packages, 40 without local full text, 204 deduplicated texts)
+  OK  THIRD-PARTY-LICENSES.md is up to date
+  OK  cargo deny check passed (cargo-deny 0.22.0)
+  SKIP cargo test (release record: skipped)
+  SKIP cargo clippy (release record: skipped)
+
+== Step 5 (clean + release build) ==
+[1m[92m     Removed[0m 0 files
+  Cleaned veil/veil-ui/veil-core/veil-mermaid-offline artifacts
+[1m[92m   Compiling[0m veil-ui v3.1.5-rc.1 (D:\VSCode\Veil\crates\veil-ui)
+[1m[92m   Compiling[0m veil v3.1.5-rc.1 (D:\VSCode\Veil\crates\veil)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 2m 04s
+  OK  Release build done: 14562304 bytes, commit 398b89b, build time 12/20/2026 00:05:46
+
+== Step 6 (verify artifact) ==
+  OK  FileVersion = 3.1.5-rc.1
+  OK  ProductVersion = 3.1.5-rc.1
+  OK  FileDescription = Veil Markdown ±à¼­Æ÷
+  OK  single veil.exe = 1 exe file(s) in target/release
+  OK  Size <= 14 MiB = 13.89 MiB
+  OK  offline binary markers = found=QuickJS,linkedom,mermaid; missing=
+  OK  icons/veil.ico = 46708
+  OK  LICENSE = MIT License
+  OK  CHANGELOG.md = v3.0.0 present
+
+== Step 6b (static CRT + Windows version resources) ==
+PASS: PE contract ok (D:\VSCode\Veil\target\release\veil.exe)
+  machine: AMD64, format: PE32+, sections: 7
+  imports (14): ADVAPI32.dll, api-ms-win-core-synch-l1-2-0.dll, bcryptprimitives.dll, COMDLG32.dll, dwmapi.dll, GDI32.dll, IMM32.dll, KERNEL32.dll, ntdll.dll, ole32.dll, shell32.dll, USER32.dll, uxtheme.dll, WINHTTP.dll
+  resource types: 3, 14, 16 (RT_ICON=3, RT_VERSION=16)
+  expected version: 3.1.5-rc.1; VersionInfo fields checked: True
+  OK  static CRT and Windows version resources verified
+
+== Step 7 (smoke launch veil.exe) ==
+SMOKE PASS exe=D:\VSCode\Veil\target\release\veil.exe stage=pass mode=release launch_ms=201 max_ms=1000 hwnd=0x9107E4 title="veil ¡ª veil-isolation-input.md" exit_code=0 (0x00000000) panic=false timeout_s=5 session=1 target_session=1 user_interactive=true desktop=true probe=enum veil_home=isolated
+SMOKE ISOLATION PASS config=veil_home session=veil_home recovery=cleared_in_veil_home appdata_sentinels=unchanged workdir_sentinels=unchanged documents=unchanged fingerprint=path+kind+length+last_write_utc+sha256 read_audit=not-covered
+  OK  smoke launch passed
+
+== Step 8 (Authenticode + RFC3161 signing (fail-closed)) ==
+  WARN UNSIGNED BETA: ALLOW_UNSIGNED_BETA is active; this build is not release_ready and must not be published
+
+== Step 8b (final size gate on the exact release bytes) ==
+  OK  final artifact size: 14562304 bytes (13.89 MiB), margin 117760 bytes
+
+== Step 9 (generate CycloneDX SBOM) ==
+Wrote D:\VSCode\Veil\target\release\veil-v3.1.5-rc.1.cdx.json
+  components: 362 (Cargo.lock packages: 362)
+  dependencies: 362 (hashes included: 358)
+  artifact SHA-256: 782cc2bce4fc5b8d432867cb52d74eb57516ab2066eeea803f88e66fd927e110
+  SHA-256: 5ce128746eba1565d04f70916e59ae3a598d676cd450a38ad7f39f7b1c4983d1
+  OK  SBOM written: veil-v3.1.5-rc.1.cdx.json (SHA-256 5ce128746eba1565d04f70916e59ae3a598d676cd450a38ad7f39f7b1c4983d1)
+
+== Step 10 (generate SHA-256) ==
+  OK  veil.exe.sha256 = 782cc2bce4fc5b8d432867cb52d74eb57516ab2066eeea803f88e66fd927e110  veil.exe
+
+== Step 11 (archive release-bundle) ==
+  OK  compliance docs bundled
+  OK  Bundle archived at D:\VSCode\Veil\release-bundle\veil-v3.1.5-rc.1 (12 files before release record)
+  OK  post-archive SHA-256 unchanged for target and bundled veil.exe
+  OK  Release record written: D:\VSCode\Veil\target\release\release-record.json
+
+=====================================================
+  Veil v3.1.5-rc.1 Release Summary
+=====================================================
+  Version     : 3.1.5-rc.1
+  Build commit: 398b89b
+  Size        : 13.89 MiB (14562304 bytes)
+  Size Margin : 117760 bytes to 14 MiB
+  SHA-256     : 782cc2bce4fc5b8d432867cb52d74eb57516ab2066eeea803f88e66fd927e110
+  FileDescr   : Veil Markdown ±à¼­Æ÷
+  Build Time  : 12/20/2026 00:05:46
+  Elapsed     : 165 s
+  Size gate   : passed
+  Feature gate: passed (QuickJS/linkedom/mermaid)
+  Smoke       : passed
+  Artifact    : unsigned-beta
+  Signing     : unsigned-beta; signature=not_signed; timestamp=not_applicable
+  Tests       : skipped
+  Clippy      : skipped
+  Notices     : pass
+  SBOM        : veil-v3.1.5-rc.1.cdx.json
+  Audit       : PASS
+  Checksum    : passed; post-archive=passed
+  Bundle      : release-bundle\veil-v3.1.5-rc.1\
+  Record      : target\release\release-record.json
+  Overall     : skipped; release_ready=False
+=====================================================
+
+  WARN UNSIGNED BETA build finished; release_ready=false and the artifacts must not be published (overall=skipped)

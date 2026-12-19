@@ -8,12 +8,12 @@
 
 对于 SPDX OR 表达式，本项目选择白名单内的宽松许可；未选择的许可不构成适用条款。
 
-- Rust 包（含 workspace 成员）：362
+- Rust 包（含 workspace 成员）：363
 - 内嵌第三方资产：3（Mermaid、linkedom、QuickJS）
 - 包根目录找到许可证全文的包：317
 - 仅在子目录（递归至 3 层）找到全文的包：1
 - 由 manifest license_file 指定的全文：0
-- 由 workspace 根 LICENSE 覆盖的包：4
+- 由 workspace 根 LICENSE 覆盖的包：5
 - 无独立许可证文件的包（按 SPDX 标准全文与元数据归属补全）：40
 - 许可证全文条目（本地文件按内容 SHA-256 去重）：204
 - 按 SPDX 标准全文补全的许可证组：3
@@ -371,6 +371,7 @@
 | xkbcommon-dl | 0.4.2 | MIT | https://github.com/rust-windowing/xkbcommon-dl |
 | xkeysym | 0.2.1 | MIT OR Apache-2.0 OR Zlib | https://github.com/notgull/xkeysym |
 | xmlwriter | 0.1.0 | MIT | https://github.com/RazrFalcon/xmlwriter |
+| xtask | 3.1.6 | MIT (workspace) | - |
 | xxhash-rust | 0.8.21 | BSL-1.0 | https://github.com/DoumanAsh/xxhash-rust |
 | yazi | 0.2.2 | Apache-2.0 OR MIT | https://github.com/dfrg/yazi |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
@@ -3417,6 +3418,7 @@ SOFTWARE.
 - `veil-core` 3.1.6 (`LICENSE (workspace root)`)
 - `veil-mermaid-offline` 3.1.6 (`LICENSE (workspace root)`)
 - `veil-ui` 3.1.6 (`LICENSE (workspace root)`)
+- `xtask` 3.1.6 (`LICENSE (workspace root)`)
 
 ~~~text
 MIT License

@@ -24,9 +24,29 @@ $LicenseNamePattern = '^(?i)(LICENSE|LICENCE|COPYING|NOTICE|UNLICENSE)([-._][A-Z
 $SourceFilePattern = '\.(?i)(rs|c|h|cc|cpp|cxx|hpp|hh|js|mjs|cjs|ts|tsx|py|go|java|kt|rb|php|cs|swift|scala|sh|ps1|bat|cmd|toml|json|yml|yaml|lock|in|cfg)$'
 
 function Invoke-CargoMetadata {
-  $raw = & cargo metadata --locked --format-version 1 --manifest-path $ManifestPath 2>$null | Out-String
-  if ($LASTEXITCODE -ne 0) { throw "cargo metadata --locked failed with exit $LASTEXITCODE" }
-  return ($raw | ConvertFrom-Json)
+  # 必须显式按 UTF-8 读取：PowerShell 对原生命令输出的默认解码跟随控制台代码页，
+  # 中文 description 会被按 cp936 等代码页误解码，产生非法 JSON（且不同终端表现不同）。
+  # 这里用 Process + StandardOutputEncoding 固定为 UTF-8，避免任何代码页依赖。
+  $psi = [System.Diagnostics.ProcessStartInfo]::new()
+  $psi.FileName = 'cargo'
+  $psi.ArgumentList.Add('metadata')
+  $psi.ArgumentList.Add('--locked')
+  $psi.ArgumentList.Add('--format-version')
+  $psi.ArgumentList.Add('1')
+  $psi.ArgumentList.Add('--manifest-path')
+  $psi.ArgumentList.Add($ManifestPath)
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.UseShellExecute = $false
+  $psi.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
+  $process = [System.Diagnostics.Process]::Start($psi)
+  $stdout = $process.StandardOutput.ReadToEnd()
+  $stderr = $process.StandardError.ReadToEnd()
+  $process.WaitForExit()
+  if ($process.ExitCode -ne 0) {
+    throw "cargo metadata --locked failed with exit $($process.ExitCode): $($stderr.Trim())"
+  }
+  return ($stdout | ConvertFrom-Json)
 }
 
 function Sort-Packages {

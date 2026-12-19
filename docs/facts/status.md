@@ -24,6 +24,11 @@
 - `cargo fmt --all -- --check`：通过。
 - **待对账**：仓库内曾出现 `2404` / `2414` 的候选计数，尚未用 `cargo test --list` 完成逐项对账，
   不作为事实引用。对账完成后先更新本页，再更新 README 与发布事实。
+- **R23 本机 Windows 运行（2026-12-19）**：`veil-core --lib` 393 passed / 0 failed；`veil-ui --lib`
+  1554 passed / 0 failed / 15 ignored；`cargo fmt --check` 通过；`clippy -D warnings` **失败**（2 项，见
+  `docs/qa/evidence/windows-2026-12-19/02-windows-build-test.txt` D-1/D-2）；`cargo test --workspace`
+  因 `-p veil --test syntax_matrix` 失败中断（D-3），**未产出可信聚合数**，故上表的 2391 仍是
+  2026-12-14 基线，不是 R23 口径。修复 D-1/D-2/D-3 后再回填本页与 README。
 - **R19 信息底座补丁**：`docs_policy` 增加 4 条 40 位哈希解析负向用例；本沙箱无 cargo/rustc，
   未重跑，故上面的 `2391 passed` 仍是 2026-12-14 基线，不是补丁后的计数。重跑后先更新本页。
 

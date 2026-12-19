@@ -1,0 +1,46 @@
+# Win11 真机证据 — 01 基线
+# 采集时间: 2026-12-19
+# 目的: 证明本机工作树 = 云端 R23 交接包内容，并给出 R23 树号
+
+## 1. 交接包完整性
+
+$ sha256sum Temp/veil-r23-src.zip
+5333f257321c8c097473446af49a05a34fbf42712bf03583c0003ef5e503bfcd  Temp/veil-r23-src.zip
+# 与 Temp/SHA256SUMS 及 veil-r23-src.manifest.txt 的 zip SHA256 一致
+
+$ unzip 条目数 = 2390        # 与 manifest「zip 文件数 = 2390」一致
+$ git ls-files | wc -l = 2390
+# 双向 1:1：repo 无缺失、无多余（comm 双向输出为空）
+
+## 2. 内容逐字节一致（不是「看起来一样」）
+
+$ git ls-files -z | xargs -0 stat -c %s | awk '{s+=$1; n++} END{print "files="n, "bytes="s}'
+files=2390 bytes=33815413
+# 33815413 == manifest「zip 解压后字节 = 33815413」
+
+$ git ls-files -s | cut -c1-6 | sort | uniq -c
+   2390 100644
+# 全部 100644 ⇒ 本机索引不含 POSIX 可执行位
+
+## 3. 树号（脚本原文，勿手改）
+
+$ bash tools/ci/final_state.sh 7ca5f82 HEAD
+base:       7ca5f824dc7f62829a9e8332b724ba79eb3f0a91
+revision:   d795979
+rev:        HEAD
+tree:       14dd74f3f7f39e39baf956308dd4f6bbfb6a2973
+tree_short: 14dd74f3
+files:      481
+tree_files: 2390
+diffstat:   +34467 / -6819
+deb:        NOT_FOUND（dist/veil_3.1.5_amd64.deb；可用 VEIL_DEB 指定）
+
+## 4. 为什么与云端树号 e3594a0c 不同
+
+云端 manifest 记录 `zip 内容树 = e3594a0c`。本机复算 14dd74f3。三条证据（§1/§2 与下条）已把
+差异限定到 mode 位：
+
+- 文件清单 1:1、字节总量相等 ⇒ 内容相同；
+- 本机索引 2390 项全为 100644 ⇒ Windows checkout 无法表达云端树里的可执行位。
+
+结论：树号差异只可能来自 mode 位；引用时必须写明「云端 Linux 树 / 本机 Windows 树」，不得混用。

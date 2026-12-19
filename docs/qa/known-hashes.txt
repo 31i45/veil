@@ -28,3 +28,4 @@ fe3bdd5f09172c7264a040ec7528654dbd38d40a  phase-0 证据记录的提交（历史
 9b7eb35ef559cd4d6729ab615becdaf10b50a772  共享盘目录 ID（`/trae/shared/agv2_*/veil-p1` 补丁来源路径；**非 git 对象**，cat-file 不存在时跳过复核）
 86c8793a44ef01ee1633bcf769244894326b4526  自签名开发证书 SHA-1 指纹（`docs/review/external-matters.md`；**非 git 对象**，仅登记含义）
 b35418715b83cc1f83b66014a1d12c52886966fb  MarkText 参照提交（`github.com/marktext/marktext`，`docs/reference/marktext-parity-tree.md` 的对照输入；**外部对象**，不在本仓库）
+14dd74f3f7f39e39baf956308dd4f6bbfb6a2973  R23 本机集成树（`bash tools/ci/final_state.sh 7ca5f82 HEAD` 实测；481 files / +34467 / −6819 / tree_files 2390。内容 = 云端 R23 交接包，树号差异仅来自 Windows 无法表达 POSIX 可执行位，见 `docs/pipeline/FINAL-STATE.md` §0.1）

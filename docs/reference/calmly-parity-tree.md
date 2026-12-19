@@ -615,6 +615,23 @@ Calmly Writer（同一内核 × 三种交付）
 
 ---
 
+### 4.4 落地状态（R23 复核）
+
+> 状态**不写在这里**，单一事实源是 [`docs/pipeline/requirements-register.md`](../../docs/pipeline/requirements-register.md) 的 G1/G2 行。
+> 本表只做编号映射，避免「参照树里说自己已落地」的分裂。
+
+| 合同 | 登记号 | R23 复核的一句话结论 |
+|---|---|---|
+| V-C1 | R-01 | `typography::BODY_LINE_HEIGHT = 26.0`，段距单源（`PARA_GAP` 派生 `HEADING_GAP`） |
+| V-C2 | R-02 | `SCREEN_HEADING_CAP = [2.0, 1.625, 1.375, 1.1875, 1.0, 1.0]`，H5/H6 已归并 |
+| V-C3 | R-03 | `theme/tokens.rs` 已有 `accent_fg`，与 `accent` 分工冻结在契约 §七 |
+| V-C4 | R-04 | 未落地：只有 `CORNER_RADIUS=6` / `DIALOG_RADIUS=8`，无 `RADIUS_CONTROL` 与 `RADIUS_SEGMENT` |
+| V-C5 | R-05 | 未落地为可断言条款：阴影是 `SHADOW_LAYERS` 五层 / High 七层，无 `SHADOW_FLOAT`/`SHADOW_WINDOW` 白名单 |
+| V-C6 | R-07 | 未落地：无静止态控件预算断言 |
+| V-C7 | R-06 | 未落地：`motion` 只有 `FAST=120ms`，无 `DIM=250ms` |
+| V-C8 | R-08 | 未落地：无顶/底栏延迟淡出 |
+| V-C9 | R-09 | 默认值已落地（`FOCUS_DIM_ALPHA = alpha::SCRIM` = 40%），`{28,40,55}` 可调阶梯未实现 |
+
 ## 5. 不该照搬的十条（附理由与风险）
 
 | # | 不照搬项 | 理由 | 若照搬的风险 |

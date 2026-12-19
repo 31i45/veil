@@ -1,0 +1,23 @@
+# Win11 真机证据 — 00 环境
+# 采集时间: 2026-12-19 (Asia/Shanghai)
+# 采集方式: 本机 (非云端沙箱) 命令行实测，命令与原文一并记录
+
+host_os        = Microsoft Windows 11 企业版, build 26300
+cpu            = Intel(R) Core(TM) i9-14900HX
+rustc          = rustc 1.99.1 (58cf8f9c3 2026-10-13)
+host_triple    = x86_64-pc-windows-msvc
+cargo          = cargo 1.99.1 (5f94df478 2026-08-27)
+installed_targets = aarch64-pc-windows-msvc, x86_64-pc-windows-msvc
+msvc_linker    = 可用（cargo build --release 实测链接成功，见 02-windows-build-test.txt）
+wsl            = 未安装（`wsl --status` 返回「未安装适用于 Linux 的 Windows 子系统 (WSL)」）
+                 ⇒ Linux 构建/打包在本机为 NOT_RUN；Linux P2-0 仍以云端 R16 重出包为事实
+
+# 与云端沙箱的差异（决定证据归属）
+cloud_sandbox  = Linux，无 MSVC / 无 Windows SDK ⇒ 一切 Windows 侧结论为 NOT_RUN
+this_host      = Win11 + MSVC ⇒ Windows 侧结论以本目录为准
+
+# 复现命令
+$ powershell -NoProfile -Command "(Get-CimInstance Win32_OperatingSystem).Caption"
+$ rustc -Vv
+$ rustup target list --installed
+$ wsl --status

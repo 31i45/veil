@@ -1,0 +1,80 @@
+# Win11 真机证据 — 02 构建与测试
+# 采集时间: 2026-12-19
+# 命令与原文一并记录；结论按实测写，未跑的一律 NOT_RUN
+
+## 1. 构建
+
+$ cargo build -p veil --release
+    Finished `release` profile [optimized] target(s) in 3m 35s
+EXIT_BUILD=0
+
+产物: target/release/veil.exe
+字节: 14536192
+SHA-256: 84d5e33ceb7c771915838a01f4571f775e58df677cc3c25fac7635e698f18d82
+
+对照: v3.1.5 Release 资产 14,280,192 B（docs/facts/status.md）。R23 本机构建 +256,000 B（+1.79%），
+差异来源未逐项归因（新增 Linux 平台模块、语义 token 层、文档不参与编译），记为待解释项而非结论。
+
+## 2. 库级测试（本机，Windows）
+
+$ cargo test -p veil-core --lib
+test result: ok. 393 passed; 0 failed; 1 ignored
+EXIT_CORE=0
+
+$ cargo test -p veil-ui --lib
+test result: ok. 1554 passed; 0 failed; 15 ignored
+EXIT_UI=0
+
+对照云端 Linux 基线（Temp/SYNC-README.md）：veil-ui 1536 passed / 7 failed，7 条被判定为
+「Windows 路径语义、只读目录、字体面」。本机 Windows 实测 1554 passed / 0 failed ⇒
+那 7 条在 Windows 上不再失败，且用例总数 +18。**结论：Linux 侧的 7 红不是 R23 引入，
+但「Windows 上全绿」是本轮新增证据，此前为 NOT_RUN。**
+
+## 3. 样式与静态检查
+
+$ cargo fmt --all -- --check
+EXIT_FMT=0                                    ⇒ 通过
+
+$ cargo clippy --workspace --all-targets -- -D warnings
+EXIT_CLIPPY=101                               ⇒ 失败（2 项，见 §4）
+
+## 4. 本轮发现的真实缺陷（Windows 侧首见）
+
+### D-1 · clippy 失败：Linux 专用变体在 Windows 上未构造
+error: variants `CupsUnavailable`, `CupsSpawn`, and `CupsRejected` are never constructed
+  --> crates\veil\src\error.rs:645:5   (`enum PrintError`, 623)
+note: `-D dead-code` implied by `-D warnings`
+
+判定：真实缺陷。项目对外声明「`clippy -D warnings` 0 warnings」，该声明在 Windows 上不成立。
+根因：Linux 打印错误变体没有按 target 门控（既未 `#[cfg(target_os = "linux")]`，也未在非 Linux 上
+`#[allow(dead_code)]`），而 Windows 构建不会构造它们。属「跨平台代码未分环境」而非业务逻辑错误。
+
+### D-2 · clippy 失败：`write!` 以单换行结尾
+error: using `write!()` with a format string that ends in a single newline
+  --> crates\veil\src\export\head.rs:82:17   (`clippy::write_with_newline`)
+
+判定：真实缺陷，但与平台无关（Linux 上同样应报）。修复方式是改用 `writeln!` 或去掉格式串末尾的 `\n`。
+未修：本轮约束为不改业务代码。
+
+### D-3 · 测试失败：`-p veil --test syntax_matrix`
+$ cargo test -p veil --test syntax_matrix
+test result: FAILED. 4 passed; 1 failed; 0 ignored; finished in 358.07s
+
+失败用例: syntax_matrix_surfaces
+失败现象（原文摘录，重复 300+ 次）:
+  行内公式渲染失败（降级为源码显示）: qa matherer: 未注入公式渲染器
+
+判定：**待分诊**，不写 PASS 也不写 FAIL 之外的推断。已知事实：
+- `crates/veil-ui/src/qa.rs:188` 的 `QaMath::render` 恒定返回 `port_unsupported("qa matherer", ...)`，
+  即 QA 测试夹具从未注入真实公式渲染器；
+- 该用例同时断言公式结构标记 `class="math`，因此当渲染器缺失、导出降级为源码时断言失败；
+- 该失败与 D-1/D-2 无因果关系；是否 R23 引入需在 Linux 侧对同一 tree 复跑一次对照，
+  本轮无 Linux 环境（本机无 WSL），故记 `NOT_RUN`（对照）而非「回归」。
+
+## 5. 未执行的检查（明确 NOT_RUN）
+
+| 检查 | 原因 |
+|---|---|
+| `cargo test --workspace` 聚合口径 | 因 D-3 中断，未产出可信聚合数；不拿分项相加冒充 |
+| Linux 目标构建/打包 | 本机无 WSL，见 00-environment.txt |
+| 生产签名 / SmartScreen / 安装-卸载 | 无证书、需提权与跨机环境 |

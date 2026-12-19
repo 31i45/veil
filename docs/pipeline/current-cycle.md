@@ -2,7 +2,7 @@
 
 > 状态：**ST6 / ST7 / ST8 已完成，停在 ST9 门口**（ST9 未进入，release fail-closed）。
 > 基线：`main` `7ca5f82`（v3.1.5）。
-> 集成树：**`db5f89fe`（R14 当前树）= R13 `d4836202`（426 files / +21625 / −4440）+ R8 硬化（7 文件 / +193 / −32）**；轮次 **R14**。构成为「R11 `fcc754c8`（416 / +20803 / −4440）+ LW-03/02 代码（9 文件：打包脚本/desktop/metainfo/spec/deps/基线与 workflow）+ 合并 docs（5 文件，含安装态截图）+ R8 硬化 N30–N38」。重建链：`7ca5f82` → R9 `570c82cf` → `LW-01` → r10-tree-docs → V-1 → LW-03/02 code → merged-docs → R14 硬化。**完整树号 / files / tree_files / diffstat 一律以 `bash tools/ci/final_state.sh 7ca5f82 db5f89fe` 的原文输出为准**（见 [`FINAL-STATE.md`](./FINAL-STATE.md) §0），本文件不再手写 40 位哈希。
+> 集成树：**R23（本机同步提交 `d795979`）**，由云端 R23 交接包（2390 文件 / 33,815,413 B）落库得到，含渲染 P0 三处修复、Calmly/MarkText 参照树与 `linux-port-*`。**完整树号 / files / tree_files / diffstat 一律以 `bash tools/ci/final_state.sh 7ca5f82 HEAD` 的原文输出为准**（见 [`FINAL-STATE.md`](./FINAL-STATE.md) §0），本文件不再手写 40 位哈希，也不再维护轮次表。
 > **数字单一事实源**：[`FINAL-STATE.md`](./FINAL-STATE.md)（树号/轮次/规模只在那里改；本文件与 Linux 各阶段文档只引用）。
 > 依据：`docs/pipeline/icm-project-pipeline.md`（项目阶段机）。
 > 本文只记项目级工作包，不映射 TPT 叶子，不用 Typora 覆盖数决定节奏。
@@ -13,10 +13,11 @@
 | 项 | 值 |
 |---|---|
 | 周期 | 2026-12-18 P1（Win11 首发线） |
-| 当前阶段 | **ST8 复核完成（R4 的唯一发现是本文件数据陈旧，本版修复待复核）→ ST9 open** |
+| 当前阶段 | **ST9 open**（R23 已入库；ST6/ST7/ST8 已关闭，release fail-closed） |
+| 当前最终树 | 见 [`FINAL-STATE.md`](./FINAL-STATE.md) §0（`bash tools/ci/final_state.sh 7ca5f82 HEAD` 实测；本文件不手写） |
 | ST5 占用 | **0 / 5**（五包已全部退出 ST5） |
 | ST6 已进入 | 是（五包全部通过） |
-| ST7 已进入 | 是（按 `core → visual → qa → docs → signing` 集成完毕，产物为集成树 `d4836202`） |
+| ST7 已进入 | 是（按 `core → visual → qa → docs → signing` 集成完毕，产物已并入 R23） |
 | ST8 已进入 | 是（R4 复核完成；1 项文档缺陷，无代码否决） |
 | ST9 已进入 | **否**（release fail-closed；签名/时间戳/SBOM/回滚包均未验证） |
 | RC 候选 | 无（§5 六项未全绿，不切候选） |
@@ -24,7 +25,7 @@
 | 下一条队列 | **ST9 发布门**（无新实现包；Linux P2-0 走 §7 例外） |
 | TPT 参照 | `docs/parity/typora-parity-tree.md`，blob `9a5e8d4fb40bdfa9c3346b72f51d073c31293648`（仅阶段 2 输入） |
 
-**结论**：五个工作包已通过 ST6 验证、ST7 集成、ST8 复核，落在集成树 `d4836202`；本周期唯一剩余入口是 **ST9 发布门**。ST9 未过之前：不切 RC、不发布、不宣称 P1 完成，Linux P2-0 仅按 §7 例外推进。
+**结论**：五个工作包已通过 ST6 验证、ST7 集成、ST8 复核，并随云端 R23 交接包落进本机树；本周期唯一剩余入口是 **ST9 发布门**。ST9 未过之前：不切 RC、不发布、不宣称 P1 完成，Linux P2-0 仅按 §7 例外推进。
 
 ## 1. 工作包总表（全部已过 ST6/ST7/ST8，停 ST9）
 
@@ -41,17 +42,9 @@
 | 口径 | 含义 | 来源 |
 |---|---|---|
 | 上游分支 diff | `git diff 7ca5f82 origin/p1/<包>`，本机可复算；反映**分支自身**在 2026-12-19 的状态 | 本机实测（`git fetch origin` + `git diff --shortstat`） |
-| 集成树归属 | 合入最终树 `d4836202` 后按路径归属到该包的增量；**与分支 diff 不同**（集成期有跨包合并、331 个 golden 重建与修正） | ST8 R4 复核报告（树已可按 R9 补丁重建） |
+| 集成树归属 | 合入 R13 树 `d4836202` 后按路径归属到该包的增量；**与分支 diff 不同**（集成期有跨包合并、331 个 golden 重建与修正） | ST8 R4 复核报告（历史口径） |
 
-**合计对齐**：当前最终树 `db5f89fe`（R14）= **427 files / +21786 / −4440**（`bash tools/ci/final_state.sh 7ca5f82 db5f89fe` 实测；上一轮 R13 `d4836202` = 426 files / +21625 / −4440）。树的演进链（同一口径，便于审计，**不可混用**）：
-
-| 轮次 | 树 | files | +/− | 相对上一轮的变化 | 时点 |
-|---|---|---|---:|---|---|
-| R4 | `b1dcd366` | 414 | +20511 / −4434 | P1 五包合入 | 2026-12-19 早先（更早历史） |
-| R10 | `34159bd2` | 416 | +20751 / −4438 | + `LW-01` 代码（+3/−4）、Linux 文档、qa 增量 | 2026-12-19 04:15 |
-| R11 | `fcc754c8` | 416 | +20803 / −4440 | + V-1 断言修正（`head.rs` −4，仅删测试断言） | 2026-12-19 |
-| R13 | `d4836202` | 426 | +21625 / −4440 | + LW-03/02 代码（9 文件）+ 合并 docs（5 文件，含安装态截图） | 2026-12-19 |
-| **R14** | **`db5f89fe`** | **427** | **+21786 / −4440** | + R8 硬化 N30–N38（clippy 独立 job、spec 13 条、`final_state.sh`、`known-hashes.txt`） | 2026-12-19 当前 |
+**合计对齐**：本轮起本文件**不再维护轮次表**。当前树与逐轮数字只写在 [`FINAL-STATE.md`](./FINAL-STATE.md) §0 与「历史树」；本文件只保留下面这条审计链的**结论**，不复制数字。
 
 > **数字单一事实源**：树号/轮次/规模的权威表在 [`FINAL-STATE.md`](./FINAL-STATE.md)。本文件只保留审计链，**下一轮请先改 `FINAL-STATE.md`**，再回到本文件同步引用，避免两边各写一套导致再次漂移（N30）。
 
@@ -78,6 +71,7 @@ git diff --numstat 7ca5f82 d4836202 -- <该包路径集> | awk '{a+=$1; d+=$2; n
 | 4 | 回滚包与发布说明 | 回滚包可安装；说明覆盖视觉契约 v2、体积、限制、签名状态 | 未产出 |
 | 5 | SmartScreen 表现记录 | 首发机记录 | `NOT_RUN`（云端 VM 不可判） |
 | 6 | README/CHANGELOG 与最终树一致 | 版本号、体积、限制、签名状态一致 | 待随 RC 核对 |
+| 7 | **Windows 侧门禁红（R23 本机首见）** | `clippy --workspace --all-targets -- -D warnings` 0 warnings；`cargo test --workspace` 绿 | **`FAIL`**：D-1/D-2（clippy 2 项）、D-3（`syntax_matrix_surfaces` 失败）；证据 `docs/qa/evidence/windows-2026-12-19/02-windows-build-test.txt`，分诊与修复口径见 `requirements-register.md` §5 |
 
 ### 2.1 core-linkrefs
 
@@ -136,17 +130,18 @@ git diff --numstat 7ca5f82 d4836202 -- <该包路径集> | awk '{a+=$1; d+=$2; n
 
 ## 3. 共同缺口（跨工作包）
 
-1. **无 Windows 工具链**：本沙箱有 rustc/cargo 1.99.1（2026-12-19 实测，Linux 目标可 `cargo build`），但**没有 MSVC 链接器与 Windows SDK**，ST6/ST7 的 Windows 侧运行证据必须由 Windows CI 或真机产出。
-2. **无 Windows 签名环境**：`signtool`、证书、时间戳服务未在本环境验证。
-3. **无 Typora 实机**：审美/手感不能作为 ST6 证据；TPT 仍是 DOC 级参照。
-4. **无 RC 产物**：尚未切候选（§5 未全绿），ST9 没有对象。
-5. **P1 无正式需求登记表**：ST2 尚未为 P1 建立字段完整的 register；当前 5 个包来自 P1 计划，不是 TPT 叶子。（Linux 线已有 `linux-port-st2.md`，两者不可互相顶替。）
+1. **Windows 工具链分环境**：云端沙箱只有 rustc/cargo 1.99.1（Linux 目标可 `cargo build`），**没有 MSVC 链接器与 Windows SDK**；本机 Win11 有 `x86_64-pc-windows-msvc`，Windows 侧 ST6 证据改由本机产出（见 `docs/qa/evidence/windows-2026-12-19/`）。
+2. **本机无 WSL**：Linux 构建/打包在本机为 `NOT_RUN`；Linux P2-0 的事实继续以云端 R16 重出包为准，不在本机重做。
+3. **无 Windows 签名环境**：`signtool`、证书、时间戳服务未验证（本机与云端均未配置）。
+4. **无 Typora 实机证据的量化记录**：本机已装 Typora / MarkText 可做对照，但 TPT 的 `HANDS-ON` / `SCREENSHOT` 证据仍为 0；审美/手感不作为 ST6 证据。
+5. **无 RC 产物**：尚未切候选（§5 未全绿），ST9 没有对象。
+6. **P1 无正式需求登记表**：ST2 尚未为 P1 建立字段完整的 register；当前 5 个包来自 P1 计划，不是 TPT 叶子。（Linux 线已有 `linux-port-st2.md`，两者不可互相顶替。本轮以 `docs/pipeline/requirements-register.md` 补齐 P1 侧。）
 
 ## 4. 下一段入口（**ST9 发布门**，不并行开新实现）
 
 ### 4.1 唯一入口
 
-**ST9：对集成树 `d4836202` 的产物盖章。** 五包已过 ST6/ST7/ST8，没有「先送某包进 ST6」这一步。
+**ST9：对 R23 树的产物盖章。** 五包已过 ST6/ST7/ST8，没有「先送某包进 ST6」这一步。
 
 理由：
 
@@ -250,3 +245,4 @@ ST6 最多 3 个包同时验证；建议前两包串行建立验证基线，再�
 | 2026-12-19 | 树号更新到 R13 `d4836202`（R8 硬化） | R13 树（= R11 + LW-03/02 代码 + 合并 docs）成为当前最终树 | 当前最终树改为 **`d4836202` = 426 files / +21625 / −4440**（`git write-tree` 复算一致）；`fcc754c8` = 416 / +20803 / −4440 降为 **R11 历史**；`34159bd2`（R10）、`b1dcd366`（R4）继续作历史；数字以 `FINAL-STATE.md` 为单一事实源 |
 | 2026-12-19 | 树号更新到 R11 `fcc754c8`（R12 收口，历史） | R11 树（= R10 + V-1 `6704c669`）为当时最终树 | 当时最终树 **`fcc754c8` = 416 files / +20803 / −4440**；本行为 R11 历史值 |
 | 2026-12-19 | 树号更新到 R14 `db5f89fe`，并停写 40 位哈希 | R9 复核 B1/文档冻结项 | 当前最终树 **`db5f89fe` = 427 files / +21786 / −4440**（`bash tools/ci/final_state.sh 7ca5f82 db5f89fe` 实测）；`d4836202`（R13）降为历史；此后树号/规模一律引用脚本输出与 `FINAL-STATE.md`，docs 内 40 位哈希由 `docs/qa/known-hashes.txt` + `docs_policy` 第 13 条断言守护 |
+| 2026-12-19 | 树号更新到 R23（本机 `d795979`），停写轮次表 | 云端 R23 交接包落库，项目以本机树为新起点 | 集成树改为 **R23**：`bash tools/ci/final_state.sh 7ca5f82 HEAD` 原文见 `FINAL-STATE.md` §0（481 files / +34467 / −6819 / tree_files 2390）；本文件删除 R14 轮次表，改为一律引用 `FINAL-STATE.md`；§3 缺口按「云端无 MSVC / 本机无 WSL」分环境改写；§4.1 目标树改 R23 |

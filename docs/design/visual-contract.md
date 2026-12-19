@@ -424,3 +424,13 @@ cap = [2.0, 1.625, 1.375, 1.1875, 1.0, 1.0]（H1..H6）
 5. **线宽只取 §四 三档**：默认 hairline（1.0，`tokens::stroke::HAIRLINE`）；需要强调笔画时最多 caret（2.0，`surface::CARET_WIDTH`）；rail（3.0）不得用于图标。禁止为图标新增自由线宽。
 6. **图标不得驱动布局**：徽标尺寸与间距只允许 `surface::DIALOG_ICON_SIZE` 与 `surface::DIALOG_ICON_GAP` 两个令牌；不得用图标宽度决定行高、按钮宽或栅格，图标必须装入其所在行/控件的既有几何。
 
+## 十、主题闭集
+
+文首「显示模式只有四种」的可执行条款。决策依据见 [`docs/adr/ADR-015-theme-mode-closed-set.md`](../adr/ADR-015-theme-mode-closed-set.md)，
+需求登记见 [`docs/pipeline/requirements-register.md`](../pipeline/requirements-register.md) R-10 / R-11。
+
+1. **入口闭集**：`ThemeFlavor` 只允许 `System` / `Light` / `Dark` / `HighContrast` 四项（`crates/veil-ui/src/theme/semantic.rs`）。`System` 不是第五套色板，而是按系统外观解析到 Light 或 Dark；因此实际色板恒为 **3 套**。新增第五项即视为改契约，必须先修订本文与 ADR。
+2. **不做皮肤**：不得内置第二套皮肤、不得提供用户 CSS 主题入口、不得提供主题插件或主题包加载。理由不是成本，而是 §七 的对比度矩阵只在有限色板下可判定。
+3. **新增颜色的准入**：任何新颜色只能作为「同一套语义 token 的第四种约束解」进入，且必须同时满足 §七 全部行与 §八 冻结量，并补齐 16 张截图基线（4 尺寸 × 4 DPI）。未登记的三主题实测值不得进入代码。
+4. **导出/打印共用 token**：导出（HTML/PDF）与打印使用与屏幕相同的语义 token；屏幕与纸面的差异必须逐条写成断言，不得各自演化。差异清单尚未冻结，登记为需求 R-12（`已规格·未实现`）。
+5. **反例不可引用**：Calmly 的 `h1..h6 margin: 0`、焦点模式 0.2 opacity（合成后 1.38–1.78:1）、主按钮 3.68:1 三处已判定不进本契约；MarkText 的 33 套主题在 §七 口径下 81/192 配对失败，作为「不做皮肤」的量化反证。

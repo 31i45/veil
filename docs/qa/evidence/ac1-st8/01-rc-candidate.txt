@@ -1,0 +1,47 @@
+AC-1 ST8 · RC 候选冻结记录（01）
+==================================
+冻结日期：2026-12-19（Asia/Shanghai）
+状态：**已冻结字节，但 RC 未成立**（红队否决，见 03-verdict.md）
+
+一、源码指纹
+------------
+HEAD:            26a340c（main，未 push）
+工作树:          `git status --porcelain` 为空（唯一历史未跟踪目录 Temp/ 已整体移至
+                 C:/Users/31i45/AppData/Local/Temp/veil-st8-scratch，保留可回溯）
+版本:            3.1.5（Cargo.toml workspace）
+Cargo.lock:      28c4a0196e4b21f0（sha256 前 16 位）
+依赖变化:        `git diff --stat 1c616a8..26a340c -- Cargo.lock Cargo.toml crates/*/Cargo.toml` 为空（零新依赖）
+
+二、产物指纹
+------------
+路径:            target/release/veil.exe
+字节:            14,562,304 B（13.89 MiB；预算 14 MiB = 14,680,064 B，余量 117,760 B）
+SHA-256 前 16:   25bf898371fb508b
+构建:            cargo build --release -p veil（干净树，2m 03s）
+内嵌 commit:     26a340c（无 -dirty 后缀）
+
+三、发布脚本（tools/release.ps1 -AllowUnsignedBeta -SkipTest -SkipClippy）
+--------------------------------------------------------------------------
+结果：**失败于 Step 7 启动冒烟**（stage=close-timeout，环境注入按键，见
+`../ac1-st7/02-smoke-not-run.txt`），归档与 release-record 未完成。
+
+release-record.json 关键字段（实测）：
+- status = failed
+- artifact_class = pending
+- build.commit = 26a340c-dirty（该次运行发生在 Temp/ 迁移前）
+- tests / clippy = skipped（-SkipTest / -SkipClippy）
+- smoke = failed（exit 1）
+- signing = pending（certificate_source = none）
+- archive / checksum = skipped（not reached）
+- error = "smoke launch failed with exit 1"
+
+说明：
+1) 上表 record 对应的二进制是迁移前构建；迁移后已重新构建（SHA-256 前 16 = 25bf898371fb508b，
+   内嵌 commit 无 -dirty）。两份字节不同，均不得作为 RC 切 tag。
+2) `release-bundle/` 不存在；`target/release` 无 `.sha256` 侧车。
+3) 依 §C5 第 5 条，无证书环境只允许内部构建，不得切正式发布；本次连内部构建的门禁也未闭合。
+
+四、结论
+--------
+字节可复算、体积与内嵌 commit 可核，但「RC 候选」的成立条件是完整门禁（测试+冒烟+记录+归档）
+闭合；当前冒烟被环境阻塞且红队已否决。**不切 RC、不打 tag、不进 ST9。**

@@ -1,0 +1,164 @@
+# AC-1 ST6 门禁复跑（03，第三轮）
+# clone: C:/Users/31i45/AppData/Local/Temp/veil-st6（git clone --shared --branch main）
+# CARGO_TARGET_DIR=D:/VSCode/Veil/target（仅复用依赖缓存）
+# HEAD: fe27e29（三轮：53cd087 → af09e51 → fe27e29）
+# status(PORCELAIN): []
+# rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
+# cargo: cargo 1.99.1 (5f94df478 2026-08-27)
+# date: 2026-12-19T21:05:53+08:00
+
+## clippy
+$ cargo clippy --workspace --all-targets -- -D warnings
+exit=0  elapsed=12.14s
+--- 结果行 / 失败断言 ---
+--- tail ---
+[1m[92m   Compiling[0m veil-ui v3.1.5 (C:\Users\31i45\AppData\Local\Temp\veil-st6\crates\veil-ui)
+[1m[92m   Compiling[0m veil-mermaid-offline v3.1.5 (C:\Users\31i45\AppData\Local\Temp\veil-st6\crates\veil-mermaid-offline)
+[1m[92m   Compiling[0m veil v3.1.5 (C:\Users\31i45\AppData\Local\Temp\veil-st6\crates\veil)
+[1m[92m    Checking[0m veil-core v3.1.5 (C:\Users\31i45\AppData\Local\Temp\veil-st6\crates\veil-core)
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 11.68s
+
+## veilui_lib_run1
+$ cargo test -p veil-ui --lib
+exit=101  elapsed=29.18s
+--- 结果行 / 失败断言 ---
+failures:
+thread 'shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt' (17776) panicked at crates\veil-ui\src\shell.rs:696:13:
+failures:
+failures:
+    shell::tests::real_event_loop::second_window_failure_event_loop_child
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1579 filtered out; finished in 1.05s
+thread 'shell::tests::real_event_loop::second_window_failure_event_loop_child' (12700) panicked at crates\veil-ui\src\shell.rs:633:17:
+assertion `left == right` failed
+  left: "0# 原始文档\n\n第二窗口失败后这段文字必须保留。"
+ right: "# 原始文档\n\n第二窗口失败后这段文字必须保留。"
+failures:
+    shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt
+test result: FAILED. 1564 passed; 1 failed; 15 ignored; 0 measured; 0 filtered out; finished in 8.66s
+--- tail ---
+failures:
+    shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt
+
+test result: FAILED. 1564 passed; 1 failed; 15 ignored; 0 measured; 0 filtered out; finished in 8.66s
+
+[1m[91merror[0m: test failed, to rerun pass `-p veil-ui --lib`
+
+## veilui_lib_run2
+$ cargo test -p veil-ui --lib
+exit=101  elapsed=8.95s
+--- 结果行 / 失败断言 ---
+failures:
+thread 'shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt' (25004) panicked at crates\veil-ui\src\shell.rs:696:13:
+failures:
+failures:
+    shell::tests::real_event_loop::second_window_failure_event_loop_child
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1579 filtered out; finished in 1.07s
+thread 'shell::tests::real_event_loop::second_window_failure_event_loop_child' (25012) panicked at crates\veil-ui\src\shell.rs:633:17:
+assertion `left == right` failed
+  left: "0# 原始文档\n\n第二窗口失败后这段文字必须保留。"
+ right: "# 原始文档\n\n第二窗口失败后这段文字必须保留。"
+failures:
+    shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt
+test result: FAILED. 1564 passed; 1 failed; 15 ignored; 0 measured; 0 filtered out; finished in 8.44s
+--- tail ---
+failures:
+    shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt
+
+test result: FAILED. 1564 passed; 1 failed; 15 ignored; 0 measured; 0 filtered out; finished in 8.44s
+
+[1m[91merror[0m: test failed, to rerun pass `-p veil-ui --lib`
+
+## veil_lib
+$ cargo test -p veil --lib
+exit=0  elapsed=44.55s
+--- 结果行 / 失败断言 ---
+test result: ok. 307 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 27.87s
+--- tail ---
+test platform::mermaid_offline::tests::new_is_lazy_and_first_render_initializes_engine ... ok
+test export::mermaid::tests::offline_mermaid_corpus_html_is_self_contained ... ok
+test platform::pdf_layout::tests::media::offline_mermaid_corpus_pdf_uses_local_images ... ok
+
+test result: ok. 307 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 27.87s
+
+
+## docs_policy
+$ cargo test -p veil --test docs_policy
+exit=0  elapsed=8.47s
+--- 结果行 / 失败断言 ---
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
+--- tail ---
+test docs_policy_third_party_licenses_cover_bundled_assets ... ok
+test docs_policy_living_docs_code_paths_exist ... ok
+test docs_policy_hex40_hashes_are_frozen ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
+
+
+## probe_baseline
+$ cargo test -p veil-ui --test probe_pixel_baseline
+exit=0  elapsed=59.76s
+--- 结果行 / 失败断言 ---
+test pixel_baseline_assertions ... ok
+test result: ok. 9 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 51.13s
+--- tail ---
+test focus_dim_tiers_are_runtime_bound_and_persist ... ok
+test theme_dpi_matrix_is_measurable ... ok
+test pixel_baseline_assertions ... ok
+
+test result: ok. 9 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 51.13s
+
+
+## probe_matrix_ignored
+$ cargo test -p veil-ui --test probe_pixel_baseline probe_theme_dpi_matrix -- --ignored --nocapture
+exit=0  elapsed=2.40s
+--- PROBE 行数 48（明细见 03-matrix.txt）
+--- tail ---
+test probe_theme_dpi_matrix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 1.88s
+
+
+## `diag::ring_buffer` 偶发竞态的复查（lib 连跑 2 次）
+
+```text
+第 1 次：FAILED. 1564 passed; 1 failed; 15 ignored  → 唯一失败 shell::…second_window_failure_*（既有环境红）
+第 2 次：FAILED. 1564 passed; 1 failed; 15 ignored  → 唯一失败 shell::…second_window_failure_*（既有环境红）
+```
+
+- 本轮 **2/2 未复现** `diag::tests::ring_buffer_keeps_newest_and_seq_increases`。
+- 累计（三轮）共 12 次全量 `--lib`：仅第二轮 `af09e51` 的门禁首跑命中 1 次（`diag.rs:712`，`left: "e37"` vs `right: "e36"`）。
+- 归因不变：`crates/veil-ui/src/diag.rs` **不在任何 AC-1 提交内**（最近一次改动为 `a24191d`），
+  环形缓冲为进程级全局状态，而 `diag::record` 会被 `app/state.rs:67,70`、`app/mod.rs:313` 在**任意测试线程**调用，
+  `diag::test_lock()` 只覆盖 `diag::tests`。⇒ 既有 flaky，与 AC-1 无关，但会随机把 lib 门禁变红，建议单独立项（`cfg(test)` 下让 `record` 也取同一把锁）。
+
+## 汇总（第三轮，HEAD fe27e29）
+
+| 门禁 | 期望 | 实测 | 结论 |
+|---|---|---|---|
+| `cargo clippy --workspace --all-targets -- -D warnings` | 绿 | exit 0（12.14 s，真实重编译） | PASS |
+| `cargo test -p veil-ui --lib`（第 1 次） | 1564 passed / 1 failed（仅既有环境红） | `1564 passed; 1 failed` | PASS |
+| `cargo test -p veil-ui --lib`（第 2 次） | 同上 | `1564 passed; 1 failed` | PASS |
+| `cargo test -p veil --lib` | 307 passed | `307 passed; 0 failed; 2 ignored` | PASS |
+| `cargo test -p veil --test docs_policy` | 17 passed | `17 passed; 0 failed` | PASS |
+| `cargo test -p veil-ui --test probe_pixel_baseline` | **9 passed** | `9 passed; 0 failed; 4 ignored` | PASS |
+| `probe_theme_dpi_matrix -- --ignored --nocapture` | 48 条 PROBE | `1 passed`，PROBE 48 行 | PASS |
+
+既有环境红同一性（与任务书描述逐项一致，不计入失败）：`crates/veil-ui/src/shell.rs:633`，
+`left: "0# 原始文档…"` vs `right: "# 原始文档…"`（前缀多一个 `0`），
+失败用例 `shell::tests::real_event_loop::second_window_failure_real_event_loop_and_native_prompt`。
+
+## 收尾复跑：证据写盘后的 `docs_policy`（哈希冻结条款）
+
+本轮证据文件全部写盘后，在干净检出内复跑一次（确认证据里没有未登记的 40 位哈希）：
+
+```text
+$ cargo test -p veil --test docs_policy
+test docs_policy_hex40_hashes_are_frozen ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s
+```
+
+证据目录自检：`01`/`02`/`03`/`04`/`05`/`06` 六个文件内**均无 40 位十六进制哈希**（提交一律 7 位短哈希）。
+
+
+
+

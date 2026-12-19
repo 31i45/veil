@@ -1,0 +1,52 @@
+# AC-1 ST6 干净检出核对（01，第三轮）
+
+> 执行上下文：ST6 独立 QA，未参与任何 AC-1 实现；本轮为同一验证上下文的第三轮复核（实现者仍未参与验证）。
+
+## 检出方式（本轮刷新）
+
+```text
+$ rm -rf /c/Users/31i45/AppData/Local/Temp/veil-st6
+$ git clone --shared --branch main /d/VSCode/Veil /c/Users/31i45/AppData/Local/Temp/veil-st6
+Cloning into 'C:/Users/31i45/AppData/Local/Temp/veil-st6'...
+done.
+```
+
+## 命令与原样输出（提交一律 7 位短哈希）
+
+```text
+$ cd /c/Users/31i45/AppData/Local/Temp/veil-st6
+$ git rev-parse --short=7 HEAD
+fe27e29
+
+$ git status --porcelain
+（空输出：无任何改动/未跟踪文件）
+
+$ git log --oneline -3
+fe27e29 test(ui): 单层遮罩断言改用非空文档，堵住空跑（ST6 回退修复）
+af09e51 fix(ui): 补齐 EP-2 三条门禁绑定与单层遮罩抑制（ST6 回退修复）
+53cd087 fix(ui): 补齐退场态统计入口（契约 §十一 第 7 条）
+
+$ rustc -V
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+
+$ cargo -V
+cargo 1.99.1 (5f94df478 2026-08-27)
+```
+
+## 判定
+
+| 项 | 期望 | 实测 | 结论 |
+|---|---|---|---|
+| HEAD | `fe27e29` | `fe27e29` | PASS |
+| `git status --porcelain` | 空 | 空 | PASS |
+| 分支 | main | main | PASS |
+| rustc | 1.99.1 | 1.99.1 | PASS |
+| cargo | 1.99.1 | 1.99.1 | PASS |
+
+## 三轮历史（不被覆盖）
+
+| 轮次 | HEAD | 结论 | 未通过项 |
+|---|---|---|---|
+| 第一轮 | `53cd087` | FAIL | §十二 2/3/5 三项追溯缺口（其中 §十二 2 的突变存活） |
+| 第二轮 | `af09e51` | FAIL | 仅 §十二 3：用例用空文档导致断言空跑（突变 D 不红） |
+| 第三轮 | `fe27e29` | **PASS** | 无（A/B/C/D 四组突变全部变红） |

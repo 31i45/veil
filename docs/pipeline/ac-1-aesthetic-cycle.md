@@ -11,7 +11,7 @@
 | 项 | 值 |
 |---|---|
 | 周期 | **AC-1 审美周期**（Calmly Writer + Script + Online 参照） |
-| 当前阶段 | **ST5 实现窗完成（5/5），待进 ST6** |
+| 当前阶段 | **ST6 独立验证 PASS，待进 ST7** |
 | ST0 出口 | 已冻结（提交 `03fba42`，章程 §C） |
 | ST1 出口 | 已产出基线（本文 §1）；像素基线 v0 已实测（§1.3），覆盖缺口见 §1.4 |
 | ST2 出口 | 已冻结登记（R-07 / R-08 / R-24 / R-25 可排期；R-26 判 `参照保留`），见 §3 |
@@ -19,7 +19,8 @@
 | ST4 出口 | 已冻结三件产物：契约 **v4**（§十一 8 条 + §十二 5 条）、[`ADR-016`](../adr/ADR-016-chrome-auto-retreat.md)、[`ac-1-test-plan.md`](../design/ac-1-test-plan.md) |
 | ST5 出口 | 五包全部落地（WP-4 / EP-1 / EP-3 / EP-2 / DP-1），契约升 **v4.1**；证据见 §6 |
 | ST5 WIP | **5 / 5（EP-1 / EP-2 / EP-3 / WP-4 / DP-1 全部完成）** |
-| 下一条队列 | **ST6 独立验证**（必须由未参与实现的执行上下文完成） |
+| ST6 出口 | **独立验证 PASS**（三轮：FAIL → FAIL → PASS，13 条条款追溯全过，4 组突变全部可红）；报告 [`05-st6-report.md`](../qa/evidence/ac1-st6/05-st6-report.md) |
+| 下一条队列 | **ST7 集成与跨工作流回归**（按 core → visual → qa → docs 固定顺序） |
 | 基线 HEAD（测量时） | `03fba42`（2026-12-19，ST0 章程提交；ST1 文档提交后 HEAD 前进一格属预期） |
 | 工具链 | cargo / rustc `1.99.1`（本机，Windows 11） |
 | 参照树版本 | `docs/reference/calmly-parity-tree.md`（R24：新增 Script 枝 §3.O，Online 复验见「文首之二」） |
@@ -81,7 +82,7 @@
 | 1 | 三主题像素基线（Dark / HighContrast） | ST5 已关闭：`QaApp::set_flavor` 与 `probe_theme_dpi_matrix` 输出三主题矩阵 | 门面暴露主题选择，探针输出三主题矩阵 |
 | 2 | 四档 DPI（1.0 / 1.25 / 1.5 / 2.0） | ST5 已关闭：`QaApp::set_scale` 与矩阵探针输出四档节距与条带 | 门面暴露 scale；探针输出四档节距与条带 |
 | 3 | S-1「静止态可点击控件 ≤2」 | ST5 已关闭：`hit_regions()` / `painted_controls()` / `chrome_state()` 与 `retreat_after_delay_zeroes_resting_affordances` | 在 ST4 定义可测口径（命中区枚举，或"栏是否绘制"的等价判据） |
-| 4 | 真机窗口像素（装饰 / Mica / 字体回退） | ST5 仍**未关闭**（`NOT_RUN`，ST6 补） | 真机 150% DPI 截图 + 与 headless 帧比对差异归因 |
+| 4 | 真机窗口像素（装饰 / Mica / 字体回退） | ST6 复核仍 **`NOT_RUN`**（验证会话无法切换系统缩放；headless 四档矩阵已覆盖几何） | 真机 150% DPI 截图 + 与 headless 帧比对差异归因（ST9/实机） |
 | 5 | 探针的 golden 断言 | ST5 已关闭：`pixel_baseline_assertions` / `theme_dpi_matrix_is_measurable` 为常规门禁 | ST5 把基线转成断言（ST6 才可"曾红今绿"） |
 
 > 缺口 1/2 是**门面 API 缺失**，不是产品缺陷；但按"不能让验证等实现"的纪律，它们必须在 ST4 之前进设计，在 ST5 里由独立工作包关闭。
@@ -195,4 +196,6 @@ ST4 设计冻结 → ST5 实现窗（5/5）→ ST6 独立验证 → ST7 集成�
 | 失败与语法矩阵 | [`03-failure-and-syntax.txt`](../qa/evidence/ac1-st1/03-failure-and-syntax.txt) |
 | 探针源码 | [`crates/veil-ui/tests/probe_pixel_baseline.rs`](../../crates/veil-ui/tests/probe_pixel_baseline.rs) |
 | ST5 三主题 × 四档 DPI 矩阵 | [`docs/qa/evidence/ac1-st5/01-probe-matrix.txt`](../qa/evidence/ac1-st5/01-probe-matrix.txt) |
+| ST6 独立验证报告（PASS） | [`docs/qa/evidence/ac1-st6/05-st6-report.md`](../qa/evidence/ac1-st6/05-st6-report.md) |
+| ST6 门禁/矩阵/突变/性能 | [`02-gates.txt`](../qa/evidence/ac1-st6/02-gates.txt)、[`03-matrix.txt`](../qa/evidence/ac1-st6/03-matrix.txt)、[`04-mutation-redproof.txt`](../qa/evidence/ac1-st6/04-mutation-redproof.txt)、[`06-perf.csv`](../qa/evidence/ac1-st6/06-perf.csv) |
 | 参照树 | [`docs/reference/calmly-parity-tree.md`](../reference/calmly-parity-tree.md) |

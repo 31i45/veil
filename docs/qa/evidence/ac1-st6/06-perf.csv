@@ -1,0 +1,12 @@
+item,elapsed_s,note
+clippy,12.14,"cargo clippy --workspace --all-targets -- -D warnings；exit=0（真实重编译，非缓存命中）"
+veilui_lib_run1,29.18,"cargo test -p veil-ui --lib（第 1 次）；exit=101（1564 passed / 1 failed，唯一失败为既有环境红 shell）"
+veilui_lib_run2,8.95,"cargo test -p veil-ui --lib（第 2 次，已编译）；exit=101（1564 passed / 1 failed，唯一失败为既有环境红 shell；本轮未复现 diag 偶发）"
+veil_lib,44.55,"cargo test -p veil --lib；exit=0（307 passed / 2 ignored，进程内 27.87 s）"
+docs_policy,8.47,"cargo test -p veil --test docs_policy；exit=0（17 passed，进程内 1.34 s）"
+probe_baseline,59.76,"cargo test -p veil-ui --test probe_pixel_baseline；exit=0（9 passed / 4 ignored，进程内 51.13 s）"
+probe_matrix_ignored,2.40,"probe_theme_dpi_matrix -- --ignored --nocapture；exit=0（1 passed，48 条 PROBE，进程内 1.88 s）"
+mut_a_reveal_never_hides,8.82,"副本突变 A → retreat_after_delay_zeroes_resting_affordances；exit=101（预期红：:503 Revealed≠Hiding）"
+mut_b_hit_ignores_drawn,n/a,"副本突变 B → 同一用例；exit=101（预期红：:508 命中区 4≠0）。未单独计时"
+mut_c_focus_dim_48_to_p55,n/a,"副本突变 C → theme_matrix_tests::dim_overlay_keeps_text_above_secondary_contrast；exit=101（预期红：:310 [71,102,122]≠[71,102,140]）。未单独计时"
+mut_d_no_overlay_exclusion,n/a,"副本突变 D → focus_dim_is_single_layer_under_scrim；exit=101（预期红：:683，2976/480000 像素不同）。未单独计时"

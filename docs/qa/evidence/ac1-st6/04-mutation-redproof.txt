@@ -1,0 +1,142 @@
+# AC-1 ST6 门禁「曾红 / 可证伪」证据（04，第三轮，K5 反作弊）
+
+> 方法：干净检出整目录复制为突变副本，副本内做**最小单点突变** → 跑指定用例 → 摘录失败断言原文 → `git checkout --` 还原。
+> 副本：`C:/Users/31i45/AppData/Local/Temp/veil-st6-mut`（`cp -a` 自 `veil-st6`，HEAD 同为 `fe27e29`）
+> 构建：`CARGO_TARGET_DIR=D:/VSCode/Veil/target`（同一时刻只跑一条 cargo 命令）；主仓库未被构建。
+> 收尾：`git status --porcelain` 为空，HEAD 仍为 `fe27e29`。提交一律 7 位短哈希。
+
+## 总表：四组突变全部变红
+
+| 组 | 突变点 | 目标用例 | 期望 | 实测 | 结论 |
+|---|---|---|---|---|---|
+| A | `Reveal::update` 判定整段 → `let desired = true;` | `retreat_after_delay_zeroes_resting_affordances` | 红 | **红**：`:503` `Revealed ≠ Hiding` | 可证伪 |
+| B | `hit_rects`：`if drawn` → `if drawn \|\| true` | 同上 | 红 | **红**：`:508` 静止态命中区 `4 ≠ 0` | 可证伪 |
+| C | `focus_dim_alpha`：`48 => P55` | `theme_matrix_tests::dim_overlay_keeps_text_above_secondary_contrast` | 红 | **红**：`theme_matrix_tests.rs:310` `[71,102,122] ≠ [71,102,140]` | 可证伪 |
+| D | `focus_dim_layer_active` 去掉浮层互斥 | `focus_dim_is_single_layer_under_scrim` | 红 | **红**：`:683`「模态遮罩打开时焦点压暗必须被抑制」，2976/480000 像素不同 | **第二轮空跑 → 本轮已可证伪** |
+
+---
+
+## 组 A：`Reveal::update` 永不退场
+
+改动：`crates/veil-ui/src/chrome/mod.rs`（`impl Reveal::update`）
+
+```diff
+     pub(crate) fn update(&mut self, now: Instant, pointer_in_band: bool, suppressed: bool) {
+-        let desired = if suppressed || pointer_in_band {
+-            self.last_input = now;
+-            true
+-        } else if !self.target {
+-            false
+-        } else {
+-            now.saturating_duration_since(self.last_input) < HIDE_DELAY
+-        };
++        let desired = true;
+```
+
+```text
+$ cargo test -p veil-ui --test probe_pixel_baseline retreat_after_delay_zeroes_resting_affordances
+exit=101  elapsed=8.82s
+thread 'retreat_after_delay_zeroes_resting_affordances' (4740) panicked at crates\veil-ui\tests\probe_pixel_baseline.rs:503:5:
+assertion `left == right` failed
+  left: Revealed
+ right: Hiding
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.03s
+```
+**按预期变红（三轮一致）。**
+
+---
+
+## 组 B：`hit_rects` 忽略 `drawn`（隐形按钮）
+
+改动：`crates/veil-ui/src/chrome/mod.rs`（`chrome::hit_rects`）
+
+```diff
+     let mut out = Vec::new();
+-    if drawn {
++    if drawn || true {
+```
+
+```text
+$ cargo test -p veil-ui --test probe_pixel_baseline retreat_after_delay_zeroes_resting_affordances
+exit=101
+thread 'retreat_after_delay_zeroes_resting_affordances' (14836) panicked at crates\veil-ui\tests\probe_pixel_baseline.rs:508:5:
+assertion `left == right` failed: 静息时应用级命中区必须为 0
+  left: 4
+ right: 0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.03s
+```
+**按预期变红（三轮一致）**：本突变先触发静止态预算断言（`resting_affordances` 由 `hit_regions` 派生），
+一一对应断言（`:480`）在其后——两者都是 K3 的合法信号，第二轮已另用组 B′（只切断绘制登记）单独证明 `:480` 可红。
+
+---
+
+## 组 C：`focus_dim_alpha` 的 48 档改指 P55
+
+改动：`crates/veil-ui/src/tokens.rs`（`alpha::focus_dim_alpha`）
+
+```diff
+             28 => AlphaStep::P28.byte(),
+-            48 => AlphaStep::P48.byte(),
++            48 => AlphaStep::P55.byte(),
+             _ => AlphaStep::P40.byte(),
+```
+
+```text
+$ cargo test -p veil-ui --lib theme_matrix_tests::dim_overlay_keeps_text_above_secondary_contrast
+exit=101
+thread 'theme_matrix_tests::dim_overlay_keeps_text_above_secondary_contrast' (15812) panicked at crates\veil-ui\src\theme_matrix_tests.rs:310:5:
+assertion `left == right` failed: focus_dim_alpha 必须与档位闭集逐一对应
+  left: [71, 102, 122]
+ right: [71, 102, 140]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1579 filtered out; finished in 0.00s
+```
+**按预期变红**（第一轮存活 → 第二轮起可红，本轮复验仍红）。
+覆盖点：`theme_matrix_tests.rs:302–316` 既把 `dims` 改为经 `focus_dim_alpha()` 构造，又新增「闭集字节 ≡ `focus_dim_alpha` 逐项」交叉断言。
+
+---
+
+## 组 D：`focus_dim_layer_active` 去掉浮层互斥（本轮重点）
+
+改动：`crates/veil-ui/src/app/frame.rs`（`App::focus_dim_layer_active`）
+
+```diff
+     pub(crate) fn focus_dim_layer_active(&self) -> bool {
+-        self.window_state.print.is_none()
+-            && self.ui_state.writing.focus
+-            && self.ui_state.modal.is_none()
+-            && self.ui_state.settings.is_none()
+-            && self.ui_state.image_preview.is_none()
++        self.window_state.print.is_none() && self.ui_state.writing.focus
+     }
+```
+
+```text
+$ cargo test -p veil-ui --test probe_pixel_baseline focus_dim_is_single_layer_under_scrim
+exit=101
+thread 'focus_dim_is_single_layer_under_scrim' panicked at crates\veil-ui\tests\probe_pixel_baseline.rs:683:5:
+assertion `left == right` failed: 模态遮罩打开时焦点压暗必须被抑制（同屏只允许一层压暗）
+test result: FAILED. 0 passed; 1 failed
+逐像素统计：left / right 均 480000 个像素（800×600），其中 2976 个不同
+```
+
+**本轮按预期变红。** 与第二轮的差别只在用例数据：`focus_dim_is_single_layer_under_scrim` 已由空文档 `QaApp::new("")`
+改为正文 `QaApp::new(PARAS)`（`probe_pixel_baseline.rs:672–675`，提交 `fe27e29`），
+使「非光标块」真实存在，压暗才会落到像素上。第二轮记录的空跑（组 D 绿、组 E 恒 `true` 仍绿）由此关闭。
+
+---
+
+## 还原核对
+
+```text
+$ git -C C:/Users/31i45/AppData/Local/Temp/veil-st6-mut status --porcelain
+（空输出）
+$ git -C C:/Users/31i45/AppData/Local/Temp/veil-st6-mut rev-parse --short=7 HEAD
+fe27e29
+```
+每组突变跑完立即 `git checkout --` 还原该文件（A/B 各一次 `chrome/mod.rs`，C 一次 `tokens.rs`，D 一次 `app/frame.rs`）。
+
+## 结论
+
+- **A / B / C / D 四组全部可红**，对应 §十一 3/4（时序）、§十一 5/6（预算与同源）、§十二 2（压暗绑定量）、§十二 3（单层遮罩）。
+- K5（禁止靠重生基线吞差异）：`fe27e29` 只改 `crates/veil-ui/tests/probe_pixel_baseline.rs` 一个文件（改用例数据 + 注释），
+  未触碰 `docs/qa/golden/`、未改任何断言阈值；`03-matrix.txt` 的 48 条数值与第一、二轮逐项相同。

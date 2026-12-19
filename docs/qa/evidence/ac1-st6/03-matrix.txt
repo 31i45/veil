@@ -1,0 +1,69 @@
+# AC-1 ST6 像素矩阵证据（03，第三轮）
+# HEAD fe27e29 | date 2026-12-19T21:08:40+08:00
+$ cargo test -p veil-ui --test probe_pixel_baseline probe_theme_dpi_matrix -- --ignored --nocapture
+exit=0
+
+PROBE name=ac1_matrix metric=light@1:menu_band_h value=29 unit=px
+PROBE name=ac1_matrix metric=light@1:status_band_h value=25 unit=px
+PROBE name=ac1_matrix metric=light@1:para_pitch value=42 unit=px
+PROBE name=ac1_matrix metric=light@1:body_ink_contrast value=16.86 unit=ratio
+PROBE name=ac1_matrix metric=light@1.25:menu_band_h value=36 unit=px
+PROBE name=ac1_matrix metric=light@1.25:status_band_h value=32 unit=px
+PROBE name=ac1_matrix metric=light@1.25:para_pitch value=53 unit=px
+PROBE name=ac1_matrix metric=light@1.25:body_ink_contrast value=16.86 unit=ratio
+PROBE name=ac1_matrix metric=light@1.5:menu_band_h value=44 unit=px
+PROBE name=ac1_matrix metric=light@1.5:status_band_h value=38 unit=px
+PROBE name=ac1_matrix metric=light@1.5:para_pitch value=63 unit=px
+PROBE name=ac1_matrix metric=light@1.5:body_ink_contrast value=16.86 unit=ratio
+PROBE name=ac1_matrix metric=light@2:menu_band_h value=59 unit=px
+PROBE name=ac1_matrix metric=light@2:status_band_h value=51 unit=px
+PROBE name=ac1_matrix metric=light@2:para_pitch value=84 unit=px
+PROBE name=ac1_matrix metric=light@2:body_ink_contrast value=16.86 unit=ratio
+PROBE name=ac1_matrix metric=dark@1:menu_band_h value=29 unit=px
+PROBE name=ac1_matrix metric=dark@1:status_band_h value=25 unit=px
+PROBE name=ac1_matrix metric=dark@1:para_pitch value=42 unit=px
+PROBE name=ac1_matrix metric=dark@1:body_ink_contrast value=12.16 unit=ratio
+PROBE name=ac1_matrix metric=dark@1.25:menu_band_h value=36 unit=px
+PROBE name=ac1_matrix metric=dark@1.25:status_band_h value=32 unit=px
+PROBE name=ac1_matrix metric=dark@1.25:para_pitch value=53 unit=px
+PROBE name=ac1_matrix metric=dark@1.25:body_ink_contrast value=12.16 unit=ratio
+PROBE name=ac1_matrix metric=dark@1.5:menu_band_h value=44 unit=px
+PROBE name=ac1_matrix metric=dark@1.5:status_band_h value=38 unit=px
+PROBE name=ac1_matrix metric=dark@1.5:para_pitch value=63 unit=px
+PROBE name=ac1_matrix metric=dark@1.5:body_ink_contrast value=12.16 unit=ratio
+PROBE name=ac1_matrix metric=dark@2:menu_band_h value=59 unit=px
+PROBE name=ac1_matrix metric=dark@2:status_band_h value=51 unit=px
+PROBE name=ac1_matrix metric=dark@2:para_pitch value=84 unit=px
+PROBE name=ac1_matrix metric=dark@2:body_ink_contrast value=12.16 unit=ratio
+PROBE name=ac1_matrix metric=high-contrast@1:menu_band_h value=29 unit=px
+PROBE name=ac1_matrix metric=high-contrast@1:status_band_h value=25 unit=px
+PROBE name=ac1_matrix metric=high-contrast@1:para_pitch value=42 unit=px
+PROBE name=ac1_matrix metric=high-contrast@1:body_ink_contrast value=21.00 unit=ratio
+PROBE name=ac1_matrix metric=high-contrast@1.25:menu_band_h value=36 unit=px
+PROBE name=ac1_matrix metric=high-contrast@1.25:status_band_h value=32 unit=px
+PROBE name=ac1_matrix metric=high-contrast@1.25:para_pitch value=53 unit=px
+PROBE name=ac1_matrix metric=high-contrast@1.25:body_ink_contrast value=21.00 unit=ratio
+PROBE name=ac1_matrix metric=high-contrast@1.5:menu_band_h value=44 unit=px
+PROBE name=ac1_matrix metric=high-contrast@1.5:status_band_h value=38 unit=px
+PROBE name=ac1_matrix metric=high-contrast@1.5:para_pitch value=63 unit=px
+PROBE name=ac1_matrix metric=high-contrast@1.5:body_ink_contrast value=21.00 unit=ratio
+PROBE name=ac1_matrix metric=high-contrast@2:menu_band_h value=59 unit=px
+PROBE name=ac1_matrix metric=high-contrast@2:status_band_h value=51 unit=px
+PROBE name=ac1_matrix metric=high-contrast@2:para_pitch value=84 unit=px
+PROBE name=ac1_matrix metric=high-contrast@2:body_ink_contrast value=21.00 unit=ratio
+
+# PROBE 行数: 48
+# 结果行: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 1.88s
+
+## 逐项核对（三主题 × 四档，48 = 3 × 4 × 4）
+
+指标 / 档位        1.0   1.25   1.5    2.0     契约期望（容差）            判定
+menu_band_h        29    36     44     59      30×scale（±2）              PASS
+status_band_h      25    32     38     51      26×scale（±2）              PASS
+para_pitch         42    53     63     84      42×scale（±1，线性）        PASS
+body_ink_contrast  light 16.86 / dark 12.16 / high-contrast 21.00（不随 scale 变，均 ≥4.5）   PASS
+
+- 三主题逐档同值 ⇒ 几何只随 scale、不随主题，符合 §十一 第 1 条「几何不变」。
+- 与第一轮（53cd087）、第二轮（af09e51）的 48 条数值**逐项相同**：三轮修复都只动门禁用例与压暗抑制，未改动条带/节距/正文对比度像素（K5 无基线漂移）。
+- 条带比 `30/26×scale` 少 1（1.0× 时为 29/25）是既有口径：分隔线 1 px 计入条带、纯色行少 1（`pixel_baseline_assertions` 注释已定）。
+

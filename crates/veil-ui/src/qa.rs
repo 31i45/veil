@@ -103,6 +103,46 @@ impl QaApp {
             .unwrap_or_default()
     }
 
+    /// 渲染一帧并取回位图：`(宽, 高, XRGB u32 像素)`，与 `Frame::pixels` 同源。
+    /// headless 下无 surface，`render()` 仍产出完整帧（present 侧才是唯一外部副作用）。
+    pub fn render_pixels(&mut self) -> (u32, u32, Vec<u32>) {
+        let frame = self.app.render();
+        (frame.width, frame.height, frame.pixels.clone())
+    }
+
+    /// 把一条 winit 窗口事件喂给 headless App（与产品事件循环同一入口）。
+    /// 合成指针/滚轮/IME 事件因此可以走完整的状态机，而不是绕过它直调内部方法。
+    pub fn window_event(&mut self, event: winit::event::WindowEvent) {
+        self.app.handle_window_event(event);
+    }
+
+    /// 正文光标偏移（UTF-8 字节）。
+    pub fn caret_offset(&self) -> usize {
+        self.app.editor.caret()
+    }
+
+    /// 当前选区（半开区间，UTF-8 字节）；无选区为 None。
+    pub fn selection(&self) -> Option<(usize, usize)> {
+        self.app.editor.selection().map(|r| (r.start, r.end))
+    }
+
+    /// 当前 IME 组合串（文本 + 串内光标区间）；无组合态为 None。
+    pub fn preedit(&self) -> Option<(String, Option<(usize, usize)>)> {
+        self.app
+            .editor
+            .preedit()
+            .map(|p| (p.text.clone(), p.cursor))
+    }
+
+    /// 偏移所在块在 `blocks()` 中的下标；偏移落在所有块范围外为 None。
+    pub fn block_index_at(&self, offset: usize) -> Option<usize> {
+        self.app
+            .index
+            .blocks
+            .iter()
+            .position(|g| g.range.start <= offset && offset < g.range.end)
+    }
+
     pub fn toggle_focus(&mut self) {
         self.app.toggle_focus();
     }

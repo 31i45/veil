@@ -233,7 +233,7 @@ impl Frame {
     ) {
         let off = surface::shadow_offset_y(scale).round() as i32;
         // 自外向内叠：外层大而淡、内层小而浓；浮层背景后画，会盖住矩形本体区的阴影
-        for &(spread, base_alpha) in surface::SHADOW_LAYERS {
+        for &(spread, base_alpha) in surface::SHADOW_FLOAT {
             let e = (spread * scale).round() as i32;
             let a = surface::shadow_alpha(base_alpha, dark);
             self.fill_rounded_rect(
@@ -262,7 +262,7 @@ impl Frame {
         dark: bool,
     ) {
         let off = surface::shadow_offset_y(scale).round() as i32;
-        for &(spread, base_alpha) in surface::HIGH_SHADOW_LAYERS {
+        for &(spread, base_alpha) in surface::SHADOW_WINDOW {
             let e = (spread * scale).round() as i32;
             let a = surface::high_shadow_alpha(base_alpha, dark);
             self.fill_rounded_rect(

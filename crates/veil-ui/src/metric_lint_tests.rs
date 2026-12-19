@@ -241,3 +241,143 @@ fn scanner_flags_design_values_only() {
         assert!(hits.is_empty(), "`{line}` 不应命中: {hits:?}");
     }
 }
+
+/// 浮层绘制文件（弹层 / 浮层卡片 / 模态 / 设置面板）：不得新增 hairline 描边。
+fn overlay_paint_targets() -> Vec<PathBuf> {
+    let src = crate_src();
+    let mut files = vec![
+        src.join("paint_overlay.rs"),
+        src.join("chrome/paint.rs"),
+        src.join("view/modal.rs"),
+        src.join("view/settings/paint.rs"),
+    ];
+    files.retain(|p| p.is_file());
+    files.sort();
+    files
+}
+
+/// 逐条核准的 hairline 用途：（相对路径, 该行必须包含的片段, 出现次数, 理由）。
+///
+/// 口径同 `color_lint_tests`：条目一旦不再命中就失败，避免白名单变成永久后门。
+const ALLOWED_HAIRLINE: &[(&str, &str, usize, &str)] = &[(
+    "chrome/paint.rs",
+    "stroke::HAIRLINE as u32,",
+    2,
+    "菜单栏底边 + 状态栏顶边：chrome 分隔线（契约 §四 hairline 的正当用途），不是浮层描边",
+)];
+
+/// 取一行代码里所有「含 SHADOW 的全大写标识符」，用于枚举绘制层引用到的阴影令牌名。
+fn shadow_idents(line: &str) -> Vec<String> {
+    let code = strip_strings(strip_comment(line));
+    let mut out = Vec::new();
+    for token in code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        let uppercase = !token.chars().any(|c| c.is_ascii_lowercase());
+        if token.contains("SHADOW") && uppercase {
+            out.push(token.to_string());
+        }
+    }
+    out
+}
+
+/// 相对 crate `src/` 的路径（统一正斜杠）。
+fn rel_path(src: &Path, path: &Path) -> String {
+    path.strip_prefix(src)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// R-05 / V-C5：浮层两档阴影白名单 + 浮层零描边（不得新增 hairline）。
+///
+/// 三条判据：
+/// 1. `tokens::surface` 里类型为 `&[(f32, u8)]` 的阴影层数组恰好两个
+///    （`SHADOW_FLOAT` / `SHADOW_WINDOW`），新增第三档直接失败；
+/// 2. 绘制层投影原语（`view/frame.rs` 的 `fill_shadow` / `fill_shadow_high`）只引用这两个
+///    白名单名字，不得出现第二个阴影来源；
+/// 3. 浮层绘制文件不得用 `stroke::HAIRLINE` 画边框（白名单逐条给理由）。
+#[test]
+fn overlay_shadows_are_two_tier_whitelist_and_hairline_free() {
+    use crate::tokens::surface;
+    let src = crate_src();
+
+    // 判据 1：阴影层数组只有两档，且就是白名单的那两个名字。
+    let tokens = fs::read_to_string(src.join("tokens.rs")).expect("读取 tokens.rs 失败");
+    let mut tiers: Vec<String> = Vec::new();
+    for raw in tokens.lines() {
+        let code = strip_comment(raw);
+        if !code.contains("const ") || !code.contains(": &[(f32, u8)]") {
+            continue;
+        }
+        let after = &code[code.find("const ").expect("已含 const") + "const ".len()..];
+        tiers.push(
+            after
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect(),
+        );
+    }
+    assert_eq!(
+        tiers,
+        vec!["SHADOW_FLOAT".to_string(), "SHADOW_WINDOW".to_string()],
+        "浮层阴影只允许两档层数组；第三档请在既有两档上调参"
+    );
+    assert_eq!(
+        surface::SHADOW_TIERS.len(),
+        tiers.len(),
+        "白名单长度必须等于阴影层数组数"
+    );
+
+    // 判据 2：投影原语只消费白名单名字。
+    let frame = fs::read_to_string(src.join("view/frame.rs")).expect("读取 view/frame.rs 失败");
+    let mut used: Vec<String> = Vec::new();
+    for raw in frame.lines() {
+        for id in shadow_idents(raw) {
+            if !used.contains(&id) {
+                used.push(id);
+            }
+        }
+    }
+    used.sort();
+    assert_eq!(
+        used,
+        vec!["SHADOW_FLOAT".to_string(), "SHADOW_WINDOW".to_string()],
+        "投影原语只能引用白名单阴影（R-05）"
+    );
+
+    // 判据 3：白名单条目必须与代码一一对上（数量相同、理由留在常量里）。
+    for (path, snippet, expected, reason) in ALLOWED_HAIRLINE {
+        let text = fs::read_to_string(src.join(path)).expect("读取 hairline 白名单文件失败");
+        let found = text
+            .lines()
+            .filter(|l| strip_comment(l).contains(snippet))
+            .count();
+        assert_eq!(
+            found, *expected,
+            "白名单条目与代码不一致（{path}）：{reason}"
+        );
+    }
+
+    // 判据 3（续）：白名单之外不得出现 hairline。
+    let mut hits: Vec<String> = Vec::new();
+    for path in &overlay_paint_targets() {
+        let rel = rel_path(&src, path);
+        let text = fs::read_to_string(path).expect("读取浮层绘制文件失败");
+        let allowed: usize = ALLOWED_HAIRLINE
+            .iter()
+            .filter(|(p, _, _, _)| *p == rel)
+            .map(|(_, _, n, _)| *n)
+            .sum();
+        let found = text
+            .lines()
+            .filter(|l| strip_comment(l).contains("stroke::HAIRLINE"))
+            .count();
+        if found != allowed {
+            hits.push(format!("{rel}: hairline {found} 处（白名单 {allowed} 处）"));
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "浮层绘制出现未核准的 hairline 描边（R-05：浮层零描边，层次靠光）：\n{}",
+        hits.join("\n")
+    );
+}

@@ -233,7 +233,7 @@ cap = [2.0, 1.625, 1.375, 1.1875, 1.0, 1.0]（H1..H6）
 | 64 | `paint/text.rs` 的 Front Matter 折叠提示分隔线 | 25.1% | 28%（71） |
 | 170（滚动条闲置 alpha） | `chrome/paint.rs` 滚动条拇指（主视图与大纲） | 66.7% | 70%（179，已归位） |
 
-3. 阴影层的 alpha（`surface::SHADOW_LAYERS`）是叠层累积值，不属本阶梯，保持现状。
+3. 阴影层的 alpha（`surface::SHADOW_FLOAT` / `surface::SHADOW_WINDOW`）是叠层累积值，不属本阶梯，保持现状。
 4. **内容压制态**（专注模式压暗 `FOCUS_DIM_ALPHA`、拖放遮罩 `DROP_DIM_ALPHA`）同属本阶梯：
    二者统一取 40% 档（`alpha::SCRIM` = 102）。被压暗正文按**次要文字档 ≥ 3:1** 验收，
    **不适用正文 7:1**——压制态的设计目标就是让非当前内容退后，用全量正文对比度验收会

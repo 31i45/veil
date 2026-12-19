@@ -222,7 +222,7 @@ pwsh -NoProfile -File tools/verify/ac9_capture.ps1 -Exe $exe -Theme dark  -Regio
 |---|---|---|---|---|
 | I-1 | 滚动条 | thumb 两端为半圆、整体呈胶囊；宽度 `(SCROLL_W - space::XS)`（100% 下 8px，150% 下 12px），圆角等于宽度一半；轨道是与 chrome 区同色的连续色块；鼠标移入只变亮（alpha 170→255），thumb 的宽、长、位置都不变 | thumb 是直角矩形；两端有系统箭头按钮；轨道是系统固定灰；悬停时 thumb 变宽、变长或抖动 | `SCROLL_W = 12`、`space::XS = 4`；绘制圆角 `tw / 2`；轨道 `palette::surface_card`（即 `chrome_bg`）；hover alpha 170/255 |
 | I-2 | 菜单分组 | 弹层内所有快捷键提示右对齐成一条竖线；动作名与提示之间固定 24px（150% 下 36px）列距；**全菜单没有一条分隔线**，分组处只有 8px（150% 下 12px）空白 | 出现 1px 横分隔线；快捷键提示左右跳动；动作名被中段省略而提示保留 | 菜单布局 `gap = 24.0 * scale`；分隔项只累加 `space::S`，不画线；悬停底色只覆盖单项，不跨组 |
-| I-3 | 模态 vs 普通浮层 | 三个维度同时成立：(a) 同主题下模态底色与浮层不同——亮色模态 `[249,250,252]`、浮层白 `[255,255,255]`，ΔE≈2.7；暗色模态 `[49,49,49]`、浮层 `[45,45,45]`，ΔL≈3.5；(b) 模态阴影更宽更浓（7 层 High 对 5 层 Low）；(c) 150% 下量得模态圆角 12px、浮层 9px（基准 8px 对 6px），误差 ±1px | 两者底色相同；阴影强弱看不出差别；圆角相同或模态更小 | `theme.modal_bg` / `popup_bg`；`HIGH_SHADOW_LAYERS` 7 层 / `SHADOW_LAYERS` 5 层；`DIALOG_RADIUS = 8` / `CORNER_RADIUS = 6` |
+| I-3 | 模态 vs 普通浮层 | 三个维度同时成立：(a) 同主题下模态底色与浮层不同——亮色模态 `[249,250,252]`、浮层白 `[255,255,255]`，ΔE≈2.7；暗色模态 `[49,49,49]`、浮层 `[45,45,45]`，ΔL≈3.5；(b) 模态阴影更宽更浓（7 层 Window 对 5 层 Float）；(c) 150% 下量得模态圆角 12px、浮层 9px（基准 8px 对 6px），误差 ±1px | 两者底色相同；阴影强弱看不出差别；圆角相同或模态更小 | `theme.modal_bg` / `popup_bg`；`SHADOW_WINDOW` 7 层 / `SHADOW_FLOAT` 5 层；`DIALOG_RADIUS = 8` / `CORNER_RADIUS = 6` |
 
 逐项勾选（每项只能记 0 或 1）：
 

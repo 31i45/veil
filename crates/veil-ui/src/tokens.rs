@@ -7,7 +7,7 @@
 ///
 /// 字节值 = `round(percent × 255 / 100)`。散落的 80/110/120/170/180/210 一律就近
 /// 收敛到本阶梯（`sel` / `mark_bg` / 遮罩 / 焦点底），不得再写裸数字。
-/// 阴影层（`surface::SHADOW_LAYERS`）是叠层累积值，不属本阶梯。
+/// 阴影层（`surface::SHADOW_FLOAT` / `surface::SHADOW_WINDOW`）是叠层累积值，不属本阶梯。
 #[allow(dead_code)] // 阶梯需完整暴露：当前消费 SELECT/SCRIM/MARK/OPAQUE 与 P20（设置占位块），其余档位留给后续半透明色
 pub(crate) mod alpha {
     /// 阶梯档位（百分比 → alpha 字节）。
@@ -98,16 +98,20 @@ pub(crate) mod surface {
     pub const SCROLLBAR_MIN_THUMB: f32 = 24.0;
     /// 阴影整体向下偏移（px）
     pub const SHADOW_OFFSET_Y: f32 = 2.0;
-    /// Low 档阴影层（轻浮层：菜单/查找栏）：外扩 px + 基础 alpha，自外向内排列。
-    /// 叠加大致等效 8px 高斯模糊 + 2px 下移。alpha 总和 72（深色 ×1.25 ≈ 90），
-    /// 远低于「显脏」阈值（浅底上 alpha 和 >140 开始凝成灰团）。
-    pub const SHADOW_LAYERS: &[(f32, u8)] = &[(8.0, 4), (6.0, 8), (4.0, 14), (2.0, 20), (1.0, 26)];
-    /// Low 档深色主题阴影 alpha 增益
+    /// 浮层阴影白名单第 1 档「Float」（轻浮层：菜单/查找栏/大纲/链接提示）：
+    /// 外扩 px + 基础 alpha，自外向内排列。叠加大致等效 8px 高斯模糊 + 2px 下移。
+    /// alpha 总和 72（深色 ×1.25 ≈ 90），远低于「显脏」阈值
+    /// （浅底上 alpha 和 >140 开始凝成灰团）。
+    ///
+    /// R-05 / V-C5：浮层只允许本档与 `SHADOW_WINDOW` 两档阴影，禁止第三档。
+    pub const SHADOW_FLOAT: &[(f32, u8)] = &[(8.0, 4), (6.0, 8), (4.0, 14), (2.0, 20), (1.0, 26)];
+    /// Float 档深色主题阴影 alpha 增益
     pub const SHADOW_DARK_GAIN: f32 = 1.25;
-    /// High 档阴影层（模态对话框）：比 Low 档多两层、外扩更大、alpha 更浓，
-    /// 强化「应用内对话框」层级，叠加大致等效 10px 高斯模糊。
+    /// 浮层阴影白名单第 2 档「Window」（应用内窗口：模态对话框/设置面板）：
+    /// 比 Float 档多两层、外扩更大、alpha 更浓，强化「应用内窗口」层级，
+    /// 叠加大致等效 10px 高斯模糊。
     #[allow(dead_code)] // 模态对话框 paint 改造后消费（当前仅测试锁定形态）
-    pub const HIGH_SHADOW_LAYERS: &[(f32, u8)] = &[
+    pub const SHADOW_WINDOW: &[(f32, u8)] = &[
         (10.0, 4),
         (8.0, 6),
         (6.0, 10),
@@ -119,8 +123,28 @@ pub(crate) mod surface {
     /// High 档深色主题阴影 alpha 增益（模态在深底上需更强存在感）
     #[allow(dead_code)] // 模态对话框 paint 改造后消费（当前仅 high_shadow_alpha / 测试使用）
     pub const HIGH_SHADOW_DARK_GAIN: f32 = 1.35;
+    /// 浮层阴影白名单（R-05 / V-C5）：浮层只允许 Float / Window 两档，禁止第三档。
+    /// 绘制层的投影原语只消费这里的名字，`metric_lint_tests` 按本清单做白名单断言。
+    #[allow(dead_code)] // 白名单本身只用于断言（绘制层直接引用上面两个名字）
+    pub const SHADOW_TIERS: [&[(f32, u8)]; 2] = [SHADOW_FLOAT, SHADOW_WINDOW];
     /// 模态卡片圆角（px）：比普通浮层大一级，强调「应用内对话框」的层级。
     pub const DIALOG_RADIUS: f32 = 8.0;
+    /// 控件圆角半径（px）：圆角三档的下界（R-04 / V-C4）。
+    ///
+    /// 三档严格递增 `RADIUS_CONTROL(4) < CORNER_RADIUS(6) < DIALOG_RADIUS(8)`，
+    /// 禁止为圆角新增第四档；控件层次靠这三级几何表达，不靠描边。
+    #[allow(dead_code)] // 分段选择器等控件尚未落地（R-04 只交付令牌 + 断言）
+    pub const RADIUS_CONTROL: f32 = 4.0;
+    /// 分段控件内件与控件边界之间的内边距（px）：内件圆角的派生基数。
+    #[allow(dead_code)] // 同上：内件圆角消费方尚未落地
+    pub const SEGMENT_PAD: f32 = 3.0;
+    /// 分段控件内件圆角（px）：`RADIUS_CONTROL − SEGMENT_PAD = 1`，
+    /// 内外同心（内件 = 外件 − 内边距），不得写成裸数字。
+    #[allow(dead_code)] // 同上：内件圆角消费方尚未落地
+    pub const RADIUS_SEGMENT: f32 = RADIUS_CONTROL - SEGMENT_PAD;
+    /// 圆角三档（R-04 / V-C4）：严格递增且均为整数，`len()` 恒为 3。
+    #[allow(dead_code)] // 三档清单本身只用于断言（绘制层按语义引用各自的令牌）
+    pub const RADIUS_TIERS: [f32; 3] = [RADIUS_CONTROL, CORNER_RADIUS, DIALOG_RADIUS];
     /// 模态卡片内边距（px）
     pub const DIALOG_PADDING: f32 = 20.0;
     /// 模态卡片最小宽度（px）
@@ -582,8 +606,27 @@ pub(crate) mod paint {
 pub(crate) mod motion {
     use std::time::Duration;
 
-    /// 快速过渡时长。
+    /// 快速过渡时长（R-06 / V-C7 第 1 档）：交互反馈（悬停/按下/焦点块）。
     pub const FAST: Duration = Duration::from_millis(120);
+
+    /// 大面积淡化时长（R-06 / V-C7 第 2 档）：仅用于焦点/沉浸模式的全屏 alpha 变化。
+    /// 全屏面积大，120 ms 对整屏淡化偏硬，取 250 ms 让「光在动」而不跳。
+    #[allow(dead_code)] // 沉浸模式的全屏淡化尚未落地（R-06 只交付令牌 + 断言）
+    pub const DIM: Duration = Duration::from_millis(250);
+
+    /// 动效两档白名单（R-06 / V-C7）：交互 120 ms + 大面积淡化 250 ms，禁止第三档。
+    #[allow(dead_code)] // 清单本身只用于断言（消费方按语义引用 FAST / DIM）
+    pub const TIERS: [Duration; 2] = [FAST, DIM];
+
+    /// 按动画开关取实际时长：关闭动画时两档都退化为 0，与静态版本逐像素一致。
+    #[allow(dead_code)] // 关闭动画的现有路径直接走 `Fade::set_enabled(false)`，本函数供后续淡化路径与断言使用
+    pub const fn duration(tier: Duration, animations: bool) -> Duration {
+        if animations {
+            tier
+        } else {
+            Duration::ZERO
+        }
+    }
 
     /// 标准 cubic ease-out：1-(1-t)^3，输入夹到 [0,1]。
     pub fn ease_out_cubic(t: f32) -> f32 {
@@ -826,12 +869,85 @@ mod tests {
     #[test]
     #[allow(clippy::assertions_on_constants)]
     fn high_shadow_layers_are_seven_layers_and_have_stronger_dark_gain() {
-        use super::surface::{HIGH_SHADOW_DARK_GAIN, HIGH_SHADOW_LAYERS, SHADOW_DARK_GAIN};
-        assert_eq!(HIGH_SHADOW_LAYERS.len(), 7, "High 档阴影必须 7 层");
+        use super::surface::{HIGH_SHADOW_DARK_GAIN, SHADOW_DARK_GAIN, SHADOW_WINDOW};
+        assert_eq!(SHADOW_WINDOW.len(), 7, "Window 档阴影必须 7 层");
         assert!(
             HIGH_SHADOW_DARK_GAIN > SHADOW_DARK_GAIN,
-            "High 档 dark 增益 > Low 档"
+            "Window 档 dark 增益 > Float 档"
         );
+    }
+
+    /// R-05 / V-C5：浮层阴影只有两档且必须白名单化；浮层零描边由
+    /// `metric_lint_tests::overlay_shadows_are_whitelisted_and_hairline_free` 在绘制层锁定。
+    #[test]
+    #[allow(clippy::assertions_on_constants)] // 令牌为编译期常量，仍按运行时断言校验
+    fn shadow_tiers_are_exactly_two_and_whitelisted() {
+        use super::surface::{SHADOW_FLOAT, SHADOW_TIERS, SHADOW_WINDOW};
+        assert_eq!(SHADOW_TIERS.len(), 2, "浮层阴影只允许两档，禁止第三档");
+        assert_eq!(
+            SHADOW_TIERS,
+            [SHADOW_FLOAT, SHADOW_WINDOW],
+            "白名单顺序/内容必须与两档常量一致"
+        );
+        // 两档必须可区分（不同层数、不同 alpha 总和），否则等于只有一档。
+        assert_ne!(SHADOW_FLOAT.len(), SHADOW_WINDOW.len());
+        let sum = |t: &[(f32, u8)]| t.iter().map(|(_, a)| *a as u32).sum::<u32>();
+        assert!(
+            sum(SHADOW_WINDOW) > sum(SHADOW_FLOAT),
+            "Window 档必须比 Float 档更浓"
+        );
+    }
+
+    /// R-04 / V-C4：圆角三档严格递增、均为整数，内件圆角由控件圆角派生。
+    #[test]
+    #[allow(clippy::assertions_on_constants)] // 令牌为编译期常量，仍按运行时断言校验
+    fn radius_tiers_are_three_strictly_increasing_integers() {
+        use super::surface::{
+            CORNER_RADIUS, DIALOG_RADIUS, RADIUS_CONTROL, RADIUS_SEGMENT, RADIUS_TIERS, SEGMENT_PAD,
+        };
+        assert_eq!(RADIUS_CONTROL, 4.0);
+        assert_eq!(CORNER_RADIUS, 6.0);
+        assert_eq!(DIALOG_RADIUS, 8.0);
+        assert_eq!(RADIUS_TIERS.len(), 3, "圆角只允许三档，禁止第四档");
+        assert_eq!(
+            RADIUS_TIERS,
+            [RADIUS_CONTROL, CORNER_RADIUS, DIALOG_RADIUS],
+            "三档清单必须逐档等于具名令牌"
+        );
+        for w in RADIUS_TIERS.windows(2) {
+            assert!(w[0] < w[1], "圆角三档必须严格递增：{w:?}");
+        }
+        assert_eq!(
+            RADIUS_TIERS.map(|r| r as i32),
+            [4, 6, 8],
+            "三档必须是整数像素，禁止半档"
+        );
+        // 内件派生：SEGMENT = CONTROL − PAD(3) = 1，内外同心且内件不消失。
+        assert_eq!(SEGMENT_PAD, 3.0);
+        assert_eq!(RADIUS_SEGMENT, RADIUS_CONTROL - SEGMENT_PAD);
+        assert_eq!(RADIUS_SEGMENT, 1.0);
+        assert!(RADIUS_SEGMENT > 0.0, "内件圆角不得退化为直角");
+        assert!(RADIUS_SEGMENT < RADIUS_CONTROL, "内件圆角必须小于控件圆角");
+    }
+
+    /// R-06 / V-C7：动效只允许 120 ms / 250 ms 两档，关闭动画时两档归零。
+    #[test]
+    #[allow(clippy::assertions_on_constants)] // 令牌为编译期常量，仍按运行时断言校验
+    fn motion_has_two_tiers_and_zeroes_when_disabled() {
+        use super::motion::{duration, DIM, FAST, TIERS};
+        assert_eq!(FAST, Duration::from_millis(120));
+        assert_eq!(DIM, Duration::from_millis(250));
+        assert_eq!(TIERS.len(), 2, "动效只允许两档，禁止第三档");
+        let millis: Vec<u128> = TIERS.iter().map(Duration::as_millis).collect();
+        assert_eq!(millis, vec![120, 250], "两档时长必须恰为 120/250 ms");
+        for tier in TIERS {
+            assert_eq!(duration(tier, true), tier, "开启动画时按档位原值");
+            assert_eq!(
+                duration(tier, false),
+                Duration::ZERO,
+                "关闭动画时两档都必须归零"
+            );
+        }
     }
 
     #[test]

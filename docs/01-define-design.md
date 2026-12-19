@@ -153,7 +153,7 @@ session（facade：Session::apply(Edit) -> Events）
 #### 关键依赖声明
 
 - `surface::DIALOG_RADIUS > surface::CORNER_RADIUS`（模态比浮层大一级圆角，几何分离）
-- `surface::HIGH_SHADOW_LAYERS` 层数 ≥ `SHADOW_LAYERS` 层数 + 1，且 alpha 浓于 Low 档（模态阴影更重）
+- `surface::SHADOW_WINDOW` 层数 ≥ `surface::SHADOW_FLOAT` 层数 + 1，且 alpha 浓于 Float 档（模态阴影更重）
 - `surface::SCRIM_ALPHA_DARK > SCRIM_ALPHA_LIGHT`（深底遮罩需更重）
 - `palette::surface_modal()` ≠ `palette::surface_popup()`（modal 底色比 popup 更突一层）
 - `palette::surface_popup()` ≠ `palette::surface_card()`（popup 靠弹起，card 不弹）
@@ -173,7 +173,7 @@ session（facade：Session::apply(Edit) -> Events）
 3. **不得自行判断 hover/sel 状态色**：走 `state::hover_bg(theme)` / `state::pressed_bg(theme)`
 4. **不得在绘制调用里内联 `[255, 255, 255, 255]` 等颜色字面量**（除 HTML `<span style>` 透传、纯测试夹具、模态徽标几何派生色）
 5. **不得在绘制层内联间距数值**（如 `8.0 * scale`）：走 `space::S * scale` 或 `surface::*_padding(scale)`
-6. **不得自行定义浮层阴影层**：浮层一律用 `SHADOW_LAYERS`，模态一律用 `HIGH_SHADOW_LAYERS`
+6. **不得自行定义浮层阴影层**：浮层一律用 `SHADOW_FLOAT`，模态一律用 `SHADOW_WINDOW`（两档即白名单 `SHADOW_TIERS`，禁止第三档）
 7. **不得绕过 `scrim_alpha(dark)`** 直接写遮罩 alpha 硬编码（图片预览例外：预览遮罩语义独立，不是模态遮罩）
 8. **不得新增不属于 4 倍数刻度的 chrome 间距**（正文排版 `doc::*` 不受此约束）
 

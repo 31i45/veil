@@ -5,10 +5,10 @@
 
 use super::*;
 
-/// 浮层绘制范围（含投影外扩）：Low 档阴影最大外扩 + 向下偏移。
+/// 浮层绘制范围（含投影外扩）：Float 档阴影最大外扩 + 向下偏移。
 fn with_shadow(rect: crate::geometry::Rect, scale: f32) -> (i32, i32, i32, i32) {
     use crate::theme::surface;
-    let spread = (surface::SHADOW_LAYERS
+    let spread = (surface::SHADOW_FLOAT
         .iter()
         .map(|(s, _)| *s)
         .fold(0.0f32, f32::max)

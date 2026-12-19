@@ -41,9 +41,9 @@ V-C1…V-C9 九条合同 + 落点表。三者口径不同（叶子定义、证�
 | R-01 | 正文行高 26 px、段距单源派生 | Calmly V-C1 / TPT P4 | 长文可读性与节奏 | 不做「用户可调行高」 | `typography::BODY_LINE_HEIGHT=26`；段间 = 空行高 + `PARA_GAP` 两值相加 | P0 | `已落地` |
 | R-02 | 屏幕 H1 夹取 2.0，H5/H6 归并正文 | Calmly V-C2 / TPT P4 | 字阶收敛、标题不虚张 | 不做 1.6 以外的第三套阶梯 | `SCREEN_HEADING_CAP[0]=2.0`；H5=H6=1.0；相邻级比 ≥1.13 | P0 | `已落地` |
 | R-03 | 强调色填充与前景分离（`accent` / `accent_fg`） | Calmly V-C3 | 反色文字在 accent 上可读 | 不引入第二强调色 | 三主题 × 五底 ≥4.5:1；`accent_fg` 不作正文色 | P0 | `已落地` |
-| R-04 | 圆角三档严格递增且内件派生 | Calmly V-C4 | 控件层次不靠描边 | 不为圆角新增第四档 | `RADIUS_CONTROL(4) < CORNER(6) < DIALOG(8)`；`SEGMENT = RADIUS_CONTROL − PAD(3)`；整数断言 | P0 | `已规格·未实现` |
-| R-05 | 浮层零描边 + 两档阴影，且白名单化 | Calmly V-C5 | 去「表格感」，层次靠光 | 不为浮层加 hairline | 浮层只允许两档阴影常量；`paint` 白名单断言 | P1 | `已规格·未实现` |
-| R-06 | 动效只允许 120 ms 与 250 ms 两档 | Calmly V-C7 | 大面积淡化不「跳」 | 不做可配置动效时长 | `motion::FAST=120ms`、`motion::DIM=250ms`；关闭动画两者归零 | P1 | `已规格·未实现` |
+| R-04 | 圆角三档严格递增且内件派生 | Calmly V-C4 | 控件层次不靠描边 | 不为圆角新增第四档 | `RADIUS_CONTROL(4) < CORNER(6) < DIALOG(8)`；`SEGMENT = RADIUS_CONTROL − PAD(3)`；整数断言 | P0 | `已落地` |
+| R-05 | 浮层零描边 + 两档阴影，且白名单化 | Calmly V-C5 | 去「表格感」，层次靠光 | 不为浮层加 hairline | 浮层只允许两档阴影常量；`paint` 白名单断言 | P1 | `已落地` |
+| R-06 | 动效只允许 120 ms 与 250 ms 两档 | Calmly V-C7 | 大面积淡化不「跳」 | 不做可配置动效时长 | `motion::FAST=120ms`、`motion::DIM=250ms`；关闭动画两者归零 | P1 | `已落地` |
 
 ### G2 · Chrome 与克制纪律
 
@@ -66,8 +66,8 @@ V-C1…V-C9 九条合同 + 落点表。三者口径不同（叶子定义、证�
 | ID | 需求 | 来源 | 用户价值 | 非目标 | 验收口径 | 优先级 | 状态 |
 |---|---|---|---|---|---|---|---|
 | R-13 | CommonMark/GFM 基础语法零缺失 | MarkText 树 §10 读数 1 | 「源码真值」的底线 | 不为覆盖数量引入非标准语法 | 语法矩阵回归全绿；无 CommonMark/GFM 基础缺口 | P0 | `已落地`（契约语料 175 → **200** 条：补齐 `+` 标记、起始号/`)` 分隔符、`~~~` 围栏、夹空格分隔线、Setext-`---`、HTML 块类型 2/3/5/6、`[X]`、白名单标签全量、`\(…\)`、行内脚注、JSON front matter 等变体；逐叶对照见 [`syntax-coverage.md`](../qa/syntax-coverage.md)） |
-| R-14 | 非标准扩展逐项裁决（TeX 变体、Emoji、行内 diff、代码行号） | MarkText B 层 6 项缺失 | 避免「全开不可关」与「全缺」两个极端 | 不暴露 20+ 方言布尔开关 | 每项要么有实现，要么在 §3 有「不实现」理由 | P2 | `待拍板` |
-| R-15 | 相邻元素排列组合双向无干扰 | 用户既定要求 / TPT P3 | 解析渲染的稳定性 | 不做逐元素孤岛验收 | 相邻元素 AB 与 BA 全排列回归；golden 无未归因 diff | P0 | `已落地`（`docs/qa/adjacency-digest.txt` + `view/layout_tests.rs`；矩阵单元即闭集：`BlockKind` 18 × 18 两边界 + `InlineKind` 12 × 12 × 2/6 边界，合计 2009 条生成式用例，见 [`syntax-coverage.md`](../qa/syntax-coverage.md) §0） |
+| R-14 | 非标准扩展逐项裁决（TeX 变体、Emoji、行内 diff、代码行号） | MarkText B 层 6 项缺失 | 避免「全开不可关」与「全缺」两个极端 | 不暴露 20+ 方言布尔开关 | 每项要么有实现，要么在 §3 有「不实现」理由 | P2 | `部分落地`（TeX 行内别名 `\(…\)`、`;;;` JSON front matter、`^x^`/`~x~` 上下标已落地；Emoji 短代码、行内 diff `{++…++}`、代码行号仍未做，见 [`syntax-coverage.md`](../qa/syntax-coverage.md) §2/§3 与 §4） |
+| R-15 | 相邻元素排列组合双向无干扰 | 用户既定要求 / TPT P3 | 解析渲染的稳定性 | 不做逐元素孤岛验收 | 相邻元素 AB 与 BA 全排列回归；golden 无未归因 diff | P0 | `已落地`（`docs/qa/adjacency-digest.txt` + `view/layout_tests.rs`；矩阵单元即闭集：`BlockKind` 18 × 18 两边界 + `InlineKind` 12 × 12 × 2/6 边界 + 上下标 2 个语法单元，合计 2425 条生成式用例，见 [`syntax-coverage.md`](../qa/syntax-coverage.md) §0） |
 
 ### G5 · 工作面（文件树 / 搜索 / 标签 / 只读）
 

@@ -124,3 +124,12 @@ Filename: "{app}\veil.exe"; Description: "{cm:LaunchProgram,Veil}"; WorkingDir: 
 ; 只撤销当前用户的 HKCU 关联；机器级 HKLM 项由上面的 uninsdelete* 按安装记录删除。
 ; 程序不在时 skipifdoesntexist 保证卸载不因缺少 exe 失败。
 Filename: "{app}\veil.exe"; Parameters: "/unregister /quiet"; WorkingDir: "{app}"; RunOnceId: "VeilUnregister"; Flags: skipifdoesntexist
+
+[Code]
+// [Registry]/[Run] 的 Check 条件里用到 TaskSelected，Inno Setup 没有同名内置函数，
+// 必须在这里显式定义（Pascal Script 里注释用 //，不能用 Inno 脚本段的 ;）。
+function TaskSelected(const TaskName: String): Boolean;
+begin
+  Result := WizardIsTaskSelected(TaskName);
+end;
+

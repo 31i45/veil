@@ -229,14 +229,13 @@ if (-not (Test-Path -LiteralPath $ISCCPath -PathType Leaf)) {
 }
 $ISCCPath = (Resolve-Path -LiteralPath $ISCCPath -ErrorAction Stop).Path
 New-Item -ItemType Directory -Force -Path $OutputDirectory -ErrorAction Stop | Out-Null
-$IsccArguments = @('/Qp', '--no-ide-signtools')
+$IsccArguments = @('/Qp')
 if ($SigningRequested) {
   # $f is an Inno Setup placeholder and must stay literal for ISCC.
   # $q becomes a quote so the SDK path survives spaces in "Program Files (x86)".
   $SignToolCommand = ('$q{0}$q sign /sha1 {1} /fd SHA256 /tr {2} /td SHA256 $f' -f $SignToolExe, $Signing.Thumbprint, $TimestampUrl)
-  $IsccArguments += @("--signtool=veil=$SignToolCommand", '/DSigningToolName=veil', '/DSignUninstaller=yes')
-} else {
-  $IsccArguments += @('--no-signing')
+  # ISCC 的 Sign Tool 定义语法是 /S<name>=<command>（不是 --signtool）。
+  $IsccArguments += @("/Sveil=$SignToolCommand", '/DSigningToolName=veil', '/DSignUninstaller=yes')
 }
 $IsccArguments += @(
   "/DAppVersion=$Version",

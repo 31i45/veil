@@ -31,6 +31,9 @@ Veil 版本迭代记录。每个版本的详细修复清单见对应 git tag 的
   28 行 / 27 个测试函数（pr 4 + interactive 24）；修正两条永远无法命中的 `probe_pattern`。
 - `xtask probe` 在匹配 `probe_pattern` 前剥离 libtest 的 `test <name> ... ` 前缀，
   使 `^PROBE ...` 在 `--nocapture` 下真实命中；判定强度不变（1 行 test result、passed==1、禁 SKIP）。
+- **安装包修复**：删除 ISCC 不支持的 `--no-ide-signtools` / `--no-signing`，Sign Tool 定义改用
+  `/S<name>=<command>`；补齐 `installer/veil.iss` 缺失的 `TaskSelected`（`[Code]` 段），
+  这是 R23 合入的关联逻辑首次被真正编译时暴露的真实编译失败。
 
 ### Signing
 

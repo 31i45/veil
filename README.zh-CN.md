@@ -364,7 +364,7 @@ Veil 以 MIT 许可证免费分发。**设计上不包含遥测，也没有后�
 
 - **可信生产签名**：三条候选路径记录在 [docs/review/external-matters.md](docs/review/external-matters.md)：SignPath Foundation（合格开源项目免费 OV）、Azure Artifact Signing（US$9.99/月）、商业 OV/EV（US$129+/年）。所有路径都需要只能由维护者亲自完成的身份验证和/或付费。尚未申请或购买任何生产证书，也未配置签名 secrets。
 - **真实 SmartScreen + MotW 下载**：需要先有上面的可信生产证书。Microsoft SmartScreen 信誉系统随时间累积；即使有可信签名，首次发布仍可能警告。
-- **远端 GitHub Actions 证据**：v3.1.1 的 tag 触发 run `46159504267`；v3.1.3 的 run `46242745123` 与 v3.1.4 的 run `47964556386` 同样 PASS 并发布预期四件资产，v3.1.5 的 run `49245120083` 同样 PASS，均为 **UNSIGNED**。自 v3.1.6 起发布流程为单个 Windows job；Linux 线冻结，交互层与性能层为 `NOT_RUN`，均不作为门禁宣称。大小与 SHA 以各 Release 的 sidecar 为准。
+- **远端 GitHub Actions 证据**：v3.1.1 的 tag 触发 run `46159504267`；v3.1.3 的 run `46242745123` 与 v3.1.4 的 run `47964556386` 同样 PASS 并发布预期四件资产，v3.1.5 的 run `49245120083` 同样 PASS。**v3.1.6 的 run `50571536651`** 发布了同样的四件资产；`veil.exe` 与 `veil-setup-3.1.6.exe` 均已下载并复核 SHA-256 与 sidecar 一致，全部为 **UNSIGNED**。自 v3.1.6 起发布流程为单个 Windows job；Linux 线冻结，交互层与性能层为 `NOT_RUN`，均不作为门禁宣称。大小与 SHA 以各 Release 的 sidecar 为准。
 - **跨机信任吊销演练**：依赖于真实 CRL/AIA 基础设施，这只有在可信公共 CA 或企业 PKI 下才有。自签名证书没有公共同名吊销机制。
 
 ### 建议的下一步（当你准备好时）

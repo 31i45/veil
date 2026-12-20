@@ -44,7 +44,7 @@
 | D6-07 | 副屏与实体打印机 | `NOT_RUN` | 无设备；Print-to-PDF 已覆盖分页模型，不等于实体打印 |
 | SIGNING | 生产可信签名 | `NOT_RUN` | v3.1.6 为 `UNSIGNED`：发布流水线未配置证书时在 `release-record.json` 记录 `artifact_class=unsigned`，产物保持规范命名，发布说明与文档明示未签名；配置证书后同一流水线改为 Authenticode + RFC3161 并在发布前验签。未签名是显式状态，不是静默降级 |
 | SMARTSCREEN | 真实 SmartScreen 行为 | `NOT_RUN` | 无跨机签名产物可验证 |
-| ACTIONS | 远端 GitHub Actions 发布链 | `PASS` | v3.1.5 tag run `49245120083` 成功并发布四件资产；v3.1.6 的 run 记录在发布后回填（历史记录见 `docs/qa/release-facts-2026-11-27.md`） |
+| ACTIONS | 远端 GitHub Actions 发布链 | `PASS` | v3.1.6 tag run `50571536651` 成功并发布四件资产（UNSIGNED，已下载复核 SHA-256）；v3.1.5 run `49245120083` 同样 PASS |
 | NETCAP | 真实网络抓包归因 | `ATTESTED` | `PRIVACY.md` 记录范围受限的本机抓包；不代表全场景零出站 |
 
 历史文档中的 D6-02 / D6-03 若出现 `PARTIAL` 或 `NOT RUN`，属于未回填的旧口径，以本表为准。
@@ -53,9 +53,11 @@
 
 | 项 | 值 | 来源 |
 |---|---|---|
-| Release `veil.exe` | 发布后回填 | Release 资产与 `veil.exe.sha256` |
-| Release SHA-256 | 发布后回填 | 同上 |
-| `veil-setup-3.1.6.exe` | 发布后回填 | Release 资产与其 sidecar |
+| Release `veil.exe` | 14,582,272 B（13.91 MiB） | Release 资产与 `veil.exe.sha256` |
+| Release SHA-256 | `50e87776c0b6e5a83761e45e64b5d55ce4c2e1c60bd8e7d691bb604d593f17ef` | 同上（2026-12-20 下载复核一致） |
+| `veil-setup-3.1.6.exe` | 6,983,371 B；SHA-256 `4669d55ae44d30100e86de2eb03ac6b39b3642da8cc3aff5caad12a1290dfbda` | Release 资产与其 sidecar（复核一致） |
+
+发布 run：`50571536651`（单 Windows job，UNSIGNED，四件资产齐全）。
 
 本机与 CI 构建存在环境差异；对外以 Release 资产及其 sidecar 为准。
 
